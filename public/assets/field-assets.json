@@ -1,0 +1,21 @@
+{
+  "models": {
+    "tree": "assets/models/environment/tree.glb",
+    "pine": "assets/models/environment/tree-high.glb",
+    "rock": "assets/models/environment/rocks-low.glb",
+    "wall": "assets/models/props/wall.glb",
+    "tent": "assets/models/props/tent.glb",
+    "barrel": "assets/models/props/barrel.glb",
+    "chest": "assets/models/props/chest.glb",
+    "banner": "assets/models/props/flag.glb"
+  },
+  "sounds": {
+    "click": "assets/audio/ui/click.ogg",
+    "wave": "assets/audio/events/wave-bell.ogg",
+    "impact": "assets/audio/combat/armor-hit.ogg",
+    "upgrade": "assets/audio/economy/coins.ogg",
+    "victory": "assets/audio/events/victory.ogg",
+    "defeat": "assets/audio/events/defeat.ogg",
+    "collapse": "assets/audio/combat/building-hit.ogg"
+  }
+}
