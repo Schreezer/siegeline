@@ -207,7 +207,7 @@ function runOrders(state: GameState, side: Side) {
 }
 const DEPLOY_ORDER: readonly UnitKind[] = ['shieldbearer', 'footman', 'archer', 'cavalry', 'mage', 'healer', 'sapper', 'ram']
 const FORMATION_Z = [0, -1.3, 1.3, -2.6, 2.6, -.65, .65, -1.95, 1.95, -3.25, 3.25, 0]
-function deploy(state: GameState, side: Side) {
+function deploy(state: GameState, side: Side, visibleUnits: GameState['units']) {
   const player = state.players[side]
   if (player.pendingOrders) {
     player.orders = player.pendingOrders
@@ -215,7 +215,7 @@ function deploy(state: GameState, side: Side) {
     if (player.orders.composition) player.composition = { ...player.orders.composition }
     if (player.orders.posture) player.posture = player.orders.posture
   }
-  const condition = player.orders.conditions?.find(rule => state.units.filter(unit => unit.side !== side && unit.kind === rule.unit).length >= rule.atLeast)
+  const condition = player.orders.conditions?.find(rule => visibleUnits.filter(unit => unit.side !== side && unit.kind === rule.unit).length >= rule.atLeast)
   const composition = condition?.composition ?? player.composition
   let deployed = 0
   let short = false
@@ -273,24 +273,8 @@ export function stepGame(state: GameState) {
   if (state.tick >= state.nextWaveAt) {
     state.wave++
     state.nextWaveAt += WAVE_TICKS
-    const initialLength = state.units.length
-    // Both sides evaluate conditions against the formations present before deployment.
-    if (initialLength) {
-      const left = state.units
-      state.units = left.slice()
-      deploy(state, 0)
-      const firstWave = state.units.slice(initialLength)
-      state.units = left
-      deploy(state, 1)
-      state.units.push(...firstWave)
-    } else {
-      deploy(state, 0)
-      const firstWave = state.units
-      state.units = []
-      deploy(state, 1)
-      state.units.push(...firstWave)
-    }
-    state.units.sort((a, b) => a.id - b.id)
+    const visibleUnits = state.units.slice()
+    for (const side of SIDES) deploy(state, side, visibleUnits)
   }
   if (state.tick % TICK_RATE === 0) for (const side of SIDES) runOrders(state, side)
   for (const effect of state.effects) {

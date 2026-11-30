@@ -13,7 +13,8 @@ export type Composition = Partial<Record<UnitKind, number>>
 export type Purchase =
   | { kind: 'upgrade'; upgrade: Upgrade }
   | { kind: 'doctrine'; doctrine: Doctrine }
-  | { kind: 'turret-upgrade' | 'rebuild'; slot: TurretSlot }
+  | { kind: 'turret-upgrade'; slot: TurretSlot }
+  | { kind: 'rebuild'; slot: TurretSlot }
   | { kind: 'swap'; slot: TurretSlot; turret: TurretKind }
 export type Condition = { unit: UnitKind; atLeast: number; composition: Composition }
 export interface StandingOrders {

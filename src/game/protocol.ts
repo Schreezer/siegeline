@@ -1,5 +1,6 @@
 import type { Command, GameState, GeneralReply, Pair, Personality, Player, Side } from './types.js'
 
+export type Difficulty = 'scout' | 'captain' | 'marshal'
 export type PublicPlayer = Pick<Player, 'keep' | 'doctrine' | 'stats'>
 export interface MatchView extends Omit<GameState, 'players' | 'nextId'> {
   side: Side
@@ -8,6 +9,7 @@ export interface MatchView extends Omit<GameState, 'players' | 'nextId'> {
 }
 export type ClientMessage =
   | { type: 'create' | 'quick' | 'leave' }
+  | { type: 'solo'; difficulty: Difficulty }
   | { type: 'join'; room: string }
   | { type: 'resume'; room: string; token: string }
   | { type: 'command'; command: Command }
@@ -19,6 +21,7 @@ export type ServerMessage =
   | { type: 'status'; status: 'waiting' | 'queued' | 'active' | 'opponent-away' | 'left'; message?: string }
   | { type: 'state'; view: MatchView }
   | { type: 'general'; reply: GeneralReply }
+  | { type: 'rival'; message: string }
   | { type: 'error'; message: string; source?: 'general' | 'command' | 'lobby' }
 
 export function matchView(state: GameState, side: Side): MatchView {
