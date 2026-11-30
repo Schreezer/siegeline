@@ -14,3 +14,23 @@ export function scoutReport(state: Pick<GameState, 'units' | 'turrets'>, side: S
   const held = troops.filter(unit => unit.stance !== 'march').length
   return `Enemy has ${troops.length} on the field (${description})${held ? `, with ${held} assigned to hold` : ' and no troops holding'}.`
 }
+
+export type ScoutFocus = 'units' | 'midfield' | 'turrets' | 'keep'
+export function focusedScoutReport(state: GameState, side: Side, focus: ScoutFocus) {
+  const enemy = otherSide(side)
+  if (focus === 'keep') {
+    const keep = state.keeps[enemy]
+    return `The enemy Keep is tier ${state.players[enemy].keep} and at ${Math.ceil(keep.hp / keep.maxHp * 100)}% health.`
+  }
+  if (focus === 'turrets') {
+    const standing = state.turrets[enemy].filter(turret => turret.hp > 0)
+    if (!standing.length) return 'All enemy turrets are down.'
+    return `The enemy has ${standing.length} of three turrets standing, including ${standing.map(turret => turret.kind).join(', ')}.`
+  }
+  if (focus === 'midfield') {
+    const midfield = state.units.filter(unit => unit.side === enemy && Math.abs(unit.x) <= 8).length
+    const held = state.units.filter(unit => unit.side === enemy && unit.stance !== 'march').length
+    return `The enemy has ${midfield} troops near midfield and ${held} assigned to hold.`
+  }
+  return scoutReport(state, side)
+}
