@@ -12,7 +12,7 @@ export function createPlanner(dialog: HTMLDialogElement, send: (command: Command
       <fieldset><legend>Rebuild when safe</legend><div class="plan-slots">${SLOTS.map(slot => `<label><input type="checkbox" name="slot" value="${slot}"> ${TURRET_NAMES[slot]}</label>`).join('')}</div></fieldset>
       <fieldset><legend>Counter an enemy formation</legend><div data-conditions></div><button type="button" class="secondary" data-add-condition>Add condition</button></fieldset>
       <p class="plan-error" role="status"></p>
-      <div class="plan-footer"><button type="button" class="secondary" data-clear>Clear plan</button><button type="submit" class="primary">Queue plan</button></div>
+      <div class="plan-footer"><button type="button" class="secondary" data-undo hidden>Undo last plan</button><button type="button" class="secondary" data-clear>Clear plan</button><button type="submit" class="primary">Queue plan</button></div>
     </form>`
   const form = dialog.querySelector('form')!
   const posture = form.elements.namedItem('posture') as HTMLSelectElement
@@ -83,6 +83,7 @@ export function createPlanner(dialog: HTMLDialogElement, send: (command: Command
   }
   function close() { dialog.close() }
   button('[data-close]', close)
+  button('[data-undo]', () => { send({ type: 'undo' }); close() })
   button('[data-add-purchase]', () => {
     if (queue.length === 8) { error.textContent = 'The queue is full.'; return }
     queue.push(purchaseOptions[Number(purchases.value)].value)
@@ -126,6 +127,7 @@ export function createPlanner(dialog: HTMLDialogElement, send: (command: Command
     open(view: MatchView) {
       if (view.winner !== null) return
       current = view
+      dialog.querySelector<HTMLButtonElement>('[data-undo]')!.hidden = !view.own.undoOrders
       const plan = view.own.pendingOrders ?? view.own.orders
       form.reset()
       error.textContent = ''

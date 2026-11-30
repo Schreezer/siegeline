@@ -13,7 +13,7 @@ const loader = new GLTFLoader()
 const models = new Map<FigureName, Awaited<ReturnType<GLTFLoader['loadAsync']>>>()
 const gear = new Map<GearName, T.Object3D>()
 const teamRings = faction.map(color => new T.MeshBasicMaterial({ color, transparent: true, opacity: .72, side: T.DoubleSide, depthWrite: false }))
-const ring = new T.RingGeometry(.49, .61, 22)
+const ring = new T.RingGeometry(.45, .64, 22)
 
 export async function loadFigures() {
   const base = import.meta.env.BASE_URL
@@ -42,7 +42,7 @@ export function createFigure(kind: UnitKind, side: Side): Figure | null {
   emblem.rotation.x = -Math.PI / 2
   emblem.position.y = .045
   model.add(emblem)
-  piece(model, 'box', faction[side], -.24, .93, -.02, .16, .41, .49)
+  piece(model, 'box', faction[side], -.30, 1.05, -.02, .19, .55, .68)
   figure.traverse(child => {
     if ((child as T.Mesh).isMesh) child.castShadow = false
   })

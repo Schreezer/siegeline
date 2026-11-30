@@ -44,10 +44,10 @@ Optionally set `ANTHROPIC_RIVAL_MODEL` to a model ID for a rival that adjusts it
 ```sh
 npm run check
 npm test
-npm run balance
+npm run balance -- --seeds=8
 ```
 
-See [CREDITS.md](CREDITS.md) for asset sources and licenses.
+See [CREDITS.md](CREDITS.md) for asset licenses and the [local playtest notes](docs/playtest/README.md) for screenshots and results.
 
 ## Hosting
 

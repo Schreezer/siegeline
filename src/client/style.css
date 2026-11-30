@@ -387,18 +387,10 @@ p, h1, h2 { margin: 0; }
 .slc .slc-top { grid-template-columns: auto minmax(0, 1fr); }
 .slc-commandbar { border-bottom: 1px solid var(--line); }
 .slc:has(.slc-unitgrid) .slc-unit { min-height: 98px; }
-.without-general .slc-ai:has(.slc-undo[aria-disabled="true"]) { display: none; }
-.without-general .slc-body:has(.slc-undo[aria-disabled="true"]) { grid-template-columns: minmax(0, 1fr); }
-.without-general .slc-aihead span,
-.without-general .slc-readback,
-.without-general .slc-aiform select,
-.without-general .slc-aiform textarea,
-.without-general .slc-aiform .slc-send { display: none; }
-.without-general .slc-aiactions { grid-template-columns: 1fr; }
+.without-general .slc .slc-ai { display: none; }
+.without-general .slc .slc-body { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 1135px) {
-  .without-general .slc-body:has(.slc-undo[aria-disabled="true"]) .slc-unitgrid {
-    grid-template-columns: repeat(8, minmax(0, 1fr));
-  }
+  .without-general .slc-body .slc-unitgrid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
 }
 @media (max-width: 710px) {
   .short-label { display: inline; }

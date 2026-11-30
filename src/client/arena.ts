@@ -230,7 +230,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void)
   const cursor = new T.Vector3()
   const projected = new T.Vector3()
   const units = new Map<number, UnitMesh>()
-  const healthGeometry = new T.PlaneGeometry(1.10, .105)
+  const healthGeometry = new T.PlaneGeometry(1.16, .135)
   const healthMaterial = [new T.MeshBasicMaterial({ color: faction[0], side: T.DoubleSide }), new T.MeshBasicMaterial({ color: faction[1], side: T.DoubleSide })]
   const pulses: Pulse[] = []
   const projectiles: Projectile[] = []
@@ -397,7 +397,6 @@ export function createArena(root: HTMLElement, select: (target: Target) => void)
         group.add(model)
         const health = new T.Mesh(healthGeometry, healthMaterial[unit.side])
         health.position.y = unit.kind === 'cavalry' ? 4.70 : 3.30
-        health.visible = false
         group.add(health)
         scene.add(group)
         mesh = { figure, group, model, health, targetX: unit.x, targetZ: unit.z, unit, hit: 0 }
@@ -413,7 +412,6 @@ export function createArena(root: HTMLElement, select: (target: Target) => void)
       mesh.targetX = unit.x
       mesh.targetZ = unit.z
       mesh.unit = unit
-      mesh.health.visible = unit.hp < unit.maxHp
       mesh.health.scale.x = Math.max(.03, unit.hp / unit.maxHp)
     }
     for (const [id, mesh] of units) if (!active.has(id)) {
@@ -435,7 +433,9 @@ export function createArena(root: HTMLElement, select: (target: Target) => void)
     lastTime = time
     const easing = 1 - Math.exp(-delta / 55)
     for (const { figure, group, model, health, targetX, targetZ, unit, hit } of units.values()) {
-      const moving = Math.abs(targetX - group.position.x) > .08
+      const travel = targetX - group.position.x
+      const moving = Math.abs(travel) > .08
+      if (moving) model.rotation.y = travel > 0 ? 0 : Math.PI
       group.position.x += (targetX - group.position.x) * easing
       group.position.z += (targetZ - group.position.z) * easing
       figure?.animate(moving, time - hit < 110, delta / 1000)
