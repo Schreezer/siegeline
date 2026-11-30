@@ -35,6 +35,8 @@ export type Command =
   | { type: 'undo' }
 export type CommandResult = { ok: true } | { ok: false; reason: string }
 
+export interface Strike { x: number; z: number; tick: number }
+
 export interface Unit {
   id: number
   side: Side
@@ -45,6 +47,7 @@ export interface Unit {
   hp: number
   maxHp: number
   nextAttack: number
+  strike?: Strike
   slowUntil: number
   // hold = march to midfield and stop, recalled = walk to own gate and await release.
   stance: 'march' | 'hold' | 'recalled'
@@ -63,6 +66,7 @@ export interface Turret {
   hp: number
   maxHp: number
   nextAttack: number
+  strike?: Strike
   destroyedAt: number | null
   swap: { kind: TurretKind; readyAt: number } | null
 }
@@ -77,6 +81,7 @@ export interface Player {
   posture: 'march' | 'hold'
   lastRamWave: number
   rallyUntil: number
+  rallyWave: number | null
   cooldowns: Record<Ability, number> // absolute tick
   orders: StandingOrders
   pendingOrders: StandingOrders | null

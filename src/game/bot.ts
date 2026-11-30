@@ -1,0 +1,571 @@
+import {
+  ABILITY, GATE_X, SLOTS, TICK_RATE, UNIT, UNIT_KINDS, WAVE_TICKS, baseIncome, compositionCost, compositionSlots,
+  direction, isRamReady, otherSide, rebuildCost, rebuildTicks, swapCost, turretSafe, turretUpgradeCost, unitCost, upgradeCost, waveSlots,
+} from './catalog.js'
+import { applyCommand, compositionError, heldWaveCount } from './sim.js'
+import type { Composition, Doctrine, GameState, Player, Purchase, Side, Turret, TurretKind, TurretSlot, UnitKind } from './types.js'
+
+export type BotDifficulty = 'scout' | 'captain' | 'marshal'
+type Archetype = 'swarm' | 'siege' | 'fortress'
+type Counts = Record<UnitKind, number>
+
+interface Tuning {
+  thinkInterval: number
+  adaptation: number
+  noise: number
+  reserve: number
+  tech: number
+  hold: number
+  minCompWaves: number
+  repairAt: number
+  bombardScore: number
+  rallyUnits: number
+  swapDelay: number
+  defense: number
+}
+
+interface Memory {
+  seed: number
+  difficulty: BotDifficulty
+  archetype: Archetype
+  aggression: number
+  economy: number
+  nextThink: number
+  preparedForWave: number
+  lastCompositionWave: number
+  stackGoal: number
+  stackBlockedUntilWave: number
+  holdSince: number
+  pushUntil: number
+  observedWave: number
+  observedRoster: Counts
+  turretSignal: string
+  turretSignalSince: number
+  lastSwapAt: number
+  lastRecallAt: number
+}
+
+const TUNING: Record<BotDifficulty, Tuning> = {
+  scout: {
+    thinkInterval: 34, adaptation: .42, noise: .44, reserve: 72, tech: -.15, hold: .35, minCompWaves: 3,
+    repairAt: .42, bombardScore: 185, rallyUnits: 8, swapDelay: 80 * TICK_RATE, defense: .45,
+  },
+  captain: {
+    thinkInterval: 20, adaptation: .72, noise: .25, reserve: 42, tech: 0, hold: .65, minCompWaves: 2,
+    repairAt: .62, bombardScore: 125, rallyUnits: 6, swapDelay: 50 * TICK_RATE, defense: .72,
+  },
+  marshal: {
+    thinkInterval: 10, adaptation: 1, noise: .12, reserve: 22, tech: .18, hold: .9, minCompWaves: 1,
+    repairAt: .76, bombardScore: 86, rallyUnits: 5, swapDelay: 32 * TICK_RATE, defense: 1,
+  },
+}
+
+const BASE_WEIGHTS: Record<Archetype, Counts> = {
+  swarm: { footman: 1.22, archer: 1.16, shieldbearer: .7, cavalry: 1.02, mage: .68, healer: .58, sapper: .48, ram: .34 },
+  siege: { footman: .8, archer: .86, shieldbearer: 1.05, cavalry: .66, mage: .92, healer: .76, sapper: 1.12, ram: 1.3 },
+  fortress: { footman: .9, archer: 1.12, shieldbearer: 1.26, cavalry: .64, mage: 1.02, healer: .86, sapper: .46, ram: .32 },
+}
+
+const DIMINISHING: Counts = { footman: .78, archer: .8, shieldbearer: .82, cavalry: .76, mage: .74, healer: .48, sapper: .68, ram: .28 }
+const ZERO: Counts = { footman: 0, archer: 0, shieldbearer: 0, cavalry: 0, mage: 0, healer: 0, sapper: 0, ram: 0 }
+
+function hash01(seed: number, ...values: (string | number)[]) {
+  let h = (seed >>> 0) ^ 0x9e3779b9
+  for (const value of values) {
+    const text = String(value)
+    for (let index = 0; index < text.length; index++) {
+      h ^= text.charCodeAt(index)
+      h = Math.imul(h, 16777619)
+    }
+    h ^= h >>> 13
+    h = Math.imul(h, 2246822519)
+  }
+  h ^= h >>> 16
+  h = Math.imul(h, 2246822507)
+  h ^= h >>> 13
+  h = Math.imul(h, 3266489909)
+  h ^= h >>> 16
+  return (h >>> 0) / 4294967296
+}
+
+function compositionKey(composition: Composition) {
+  return UNIT_KINDS.map(kind => `${kind}:${composition[kind] ?? 0}`).join('|')
+}
+
+function sustainedCompositionCost(composition: Composition, doctrine: Doctrine | null) {
+  const total = compositionCost(composition, doctrine)
+  const rams = composition.ram ?? 0
+  if (!rams) return total
+  const interval = doctrine === 'siege' ? 2 : 3
+  return total - rams * unitCost('ram', doctrine) * (1 - 1 / interval)
+}
+
+function observeFormation(state: GameState, side: Side, memory: Memory) {
+  if (memory.observedWave === state.wave) return
+  memory.observedWave = state.wave
+  const seen = { ...ZERO }
+  for (const unit of state.units) {
+    if (unit.side !== side && unit.wave === state.wave) seen[unit.kind]++
+  }
+  memory.observedRoster = seen
+}
+
+function enemyCounts(state: GameState, side: Side, memory: Memory, anticipation: number): Counts {
+  const counts = { ...ZERO }
+  for (const unit of state.units) if (unit.side !== side) counts[unit.kind] += 1
+  for (const kind of UNIT_KINDS) counts[kind] += memory.observedRoster[kind] * anticipation
+  return counts
+}
+
+function ownUnits(state: GameState, side: Side) {
+  return state.units.filter(unit => unit.side === side)
+}
+
+function enemyUnits(state: GameState, side: Side) {
+  return state.units.filter(unit => unit.side !== side)
+}
+
+function pressureScore(state: GameState, side: Side) {
+  const dir = direction(side)
+  let score = 0
+  for (const unit of enemyUnits(state, side)) {
+    const progress = unit.x * dir
+    if (progress < 3) score += unitCost(unit.kind, null) * (1 + Math.max(0, -progress) / 42)
+  }
+  return score
+}
+
+function defensiveEmergency(state: GameState, side: Side) {
+  const dir = direction(side)
+  const gateProgress = -GATE_X + 5
+  const nearGate = state.units.some(unit => unit.side !== side && unit.x * dir < gateProgress)
+  const keepHurt = state.keeps[side].hp < state.keeps[side].maxHp * .72
+  const forwardDown = state.turrets[side][0].destroyedAt !== null && state.turrets[side][1].destroyedAt !== null
+  return nearGate || (keepHurt && pressureScore(state, side) > 80) || forwardDown
+}
+
+function addCounter(weights: Counts, enemy: Counts, amount: number) {
+  const add = (kind: UnitKind, value: number) => { weights[kind] += value * amount }
+  add('archer', enemy.footman * .34)
+  add('mage', enemy.footman * .2 + enemy.shieldbearer * .43 + enemy.ram * .18)
+  add('cavalry', enemy.archer * .48 + enemy.mage * .62 + enemy.healer * .28 + enemy.sapper * .2)
+  add('shieldbearer', enemy.cavalry * 1.16 + enemy.footman * .08)
+  add('sapper', enemy.shieldbearer * .22 + enemy.ram * .18)
+  add('archer', enemy.sapper * .3 + enemy.ram * .32 + enemy.cavalry * .1)
+  add('footman', enemy.cavalry * .12)
+}
+
+function compositionWeights(state: GameState, side: Side, memory: Memory, tuning: Tuning) {
+  const player = state.players[side]
+  const weights = { ...BASE_WEIGHTS[memory.archetype] }
+  const anticipation = memory.difficulty === 'scout' ? .25 : memory.difficulty === 'captain' ? .55 : .8
+  addCounter(weights, enemyCounts(state, side, memory, anticipation), tuning.adaptation)
+
+  const enemyTurrets = state.turrets[otherSide(side)].filter(turret => turret.destroyedAt === null).length
+  if (state.phase !== 'opening' && enemyTurrets) {
+    weights.sapper += (.18 + enemyTurrets * .1) * tuning.adaptation
+    weights.ram += (.16 + enemyTurrets * .12) * tuning.adaptation
+  }
+  if (state.phase === 'late' || state.phase === 'sudden') {
+    weights.sapper += .24
+    weights.ram += .3
+    weights.healer += .12
+  }
+  if (defensiveEmergency(state, side)) {
+    weights.ram *= .25
+    weights.sapper *= .5
+    weights.footman += .34 * tuning.defense
+    weights.archer += .28 * tuning.defense
+    weights.shieldbearer += .32 * tuning.defense
+  }
+  if (player.doctrine === 'swarm') {
+    weights.footman *= 1.16
+    weights.archer *= 1.16
+  }
+  if (player.doctrine === 'siege') {
+    weights.ram *= isRamReady(player, state.wave + 1) ? 1.28 : 1.08
+    weights.sapper *= 1.1
+  }
+
+  const incomePerWave = baseIncome(player.mine) * WAVE_TICKS / TICK_RATE
+  const currentCost = sustainedCompositionCost(player.composition, player.doctrine)
+  const stressed = player.gold < Math.max(70, currentCost * .48) || currentCost > incomePerWave + 34
+  if (stressed) for (const kind of UNIT_KINDS) {
+    const cost = unitCost(kind, player.doctrine)
+    weights[kind] *= cost > 65 ? .48 : cost > 40 ? .72 : 1.14
+  }
+
+  const waveBand = Math.floor(state.wave / (memory.difficulty === 'marshal' ? 1 : 2))
+  for (const kind of UNIT_KINDS) {
+    const jitter = 1 + (hash01(memory.seed, 'comp', kind, waveBand) - .5) * (tuning.noise + .18)
+    weights[kind] = Math.max(.03, weights[kind] * jitter)
+  }
+  return weights
+}
+
+
+function buildComposition(state: GameState, side: Side, memory: Memory, tuning: Tuning): Composition {
+  const player = state.players[side]
+  const slots = waveSlots(player.keep)
+  const incomePerWave = baseIncome(player.mine) * WAVE_TICKS / TICK_RATE
+  const bountyAllowance = memory.archetype === 'fortress' ? 16 : memory.aggression * (24 + tuning.adaptation * 34)
+  const budgetFactor = .72 + memory.aggression * .08 + (memory.archetype === 'swarm' ? .05 : 0) - (memory.archetype === 'fortress' ? .03 : 0)
+  const stockpileAllowance = Math.min(130, Math.max(0, player.gold - 160) * .16)
+  const lateAllowance = state.phase === 'late' || state.phase === 'sudden' ? 34 : 0
+  const budget = incomePerWave * budgetFactor + bountyAllowance + stockpileAllowance + lateAllowance
+  const weights = compositionWeights(state, side, memory, tuning)
+  const dynamic = { ...weights }
+  const composition: Composition = {}
+  const maxima: Counts = { footman: 4, archer: 4, shieldbearer: 2, cavalry: 2, mage: 2, healer: 2, sapper: 2, ram: 1 }
+  const wantsRam = player.keep >= 3 && isRamReady(player, state.wave + 1) && (memory.archetype === 'siege' || state.phase !== 'opening' || memory.aggression > .58)
+  const reserveRamSlots = wantsRam ? UNIT.ram.slots : 0
+  let usedSlots = 0
+  let cost = 0
+
+  const price = (kind: UnitKind) => {
+    const raw = unitCost(kind, player.doctrine)
+    return kind === 'ram' ? raw / (player.doctrine === 'siege' ? 2 : 3) : raw
+  }
+  const addUnit = (kind: UnitKind) => {
+    composition[kind] = (composition[kind] ?? 0) + 1
+    usedSlots += UNIT[kind].slots
+    cost += price(kind)
+    dynamic[kind] *= DIMINISHING[kind]
+  }
+
+  if (slots >= 6 && memory.archetype !== 'swarm') {
+    addUnit('shieldbearer')
+    dynamic.shieldbearer *= .42
+    if (memory.archetype === 'siege' && usedSlots < slots) addUnit('sapper')
+  } else if (memory.archetype === 'swarm') {
+    addUnit('footman')
+    dynamic.footman *= .72
+  }
+
+  for (let iteration = 0; iteration < 24; iteration++) {
+    let best: UnitKind | undefined
+    let bestScore = -Infinity
+    for (const kind of UNIT_KINDS) {
+      const definition = UNIT[kind]
+      if (definition.tier > player.keep) continue
+      if ((composition[kind] ?? 0) >= maxima[kind]) continue
+      const slotLimit = kind === 'ram' ? slots : slots - reserveRamSlots
+      if (usedSlots + definition.slots > slotLimit) continue
+      if (cost + price(kind) > budget && usedSlots > 0) continue
+      const score = dynamic[kind] / definition.slots
+      if (score > bestScore) {
+        bestScore = score
+        best = kind
+      }
+    }
+    if (!best) break
+    addUnit(best)
+    if (usedSlots >= slots - reserveRamSlots) break
+  }
+
+  if (wantsRam && (composition.ram ?? 0) === 0 && usedSlots + UNIT.ram.slots <= slots) addUnit('ram')
+  if ((composition.sapper ?? 0) === 0 && memory.archetype === 'siege' && player.keep >= 1 && state.phase !== 'opening' && usedSlots < slots) addUnit('sapper')
+
+  const frontline = (composition.footman ?? 0) + (composition.shieldbearer ?? 0) * 2 + (composition.cavalry ?? 0) + (composition.ram ?? 0) * 2
+  if (frontline < Math.max(1, Math.floor(slots * .28)) && usedSlots < slots) addUnit('footman')
+  const ranged = (composition.archer ?? 0) + (composition.mage ?? 0)
+  if (!ranged && usedSlots < slots && UNIT.archer.tier <= player.keep) composition.archer = (composition.archer ?? 0) + 1
+  if (!compositionError(player, composition) && compositionSlots(composition) <= slots) return composition
+  return { footman: Math.min(2, slots), archer: slots >= 4 ? 1 : 0, shieldbearer: slots >= 6 ? 1 : 0 }
+}
+
+function affordable(state: GameState, side: Side, cost: number, tuning: Tuning) {
+  const player = state.players[side]
+  const secondsToWave = Math.max(0, state.nextWaveAt - state.tick) / TICK_RATE
+  const expectedIncome = baseIncome(player.mine) * secondsToWave
+  const waveNeed = sustainedCompositionCost(player.composition, player.doctrine)
+  const reserve = Math.max(0, waveNeed - expectedIncome) + tuning.reserve
+  return player.gold - cost >= reserve
+}
+
+function buy(state: GameState, side: Side, purchase: Purchase, tuning: Tuning, cost: number) {
+  if (!affordable(state, side, cost, tuning)) return false
+  return applyCommand(state, side, { type: 'purchase', purchase }).ok
+}
+
+function upgradeAvailable(player: Player, upgrade: 'keep' | 'mine' | 'weapons' | 'armor') {
+  const cost = upgradeCost(player, upgrade)
+  return cost !== undefined && (upgrade === 'keep' || upgrade === 'mine' || player[upgrade] < player.keep) ? cost : undefined
+}
+
+function rebuildDefense(state: GameState, side: Side, tuning: Tuning) {
+  const player = state.players[side]
+  for (const slot of SLOTS) {
+    const turret = state.turrets[side][slot]
+    if (turret.destroyedAt === null) continue
+    if (state.tick - turret.destroyedAt < rebuildTicks(player.doctrine)) continue
+    if (!turretSafe(state.units, side, slot, turret.kind, turret.tier)) continue
+    if (buy(state, side, { kind: 'rebuild', slot }, tuning, rebuildCost(turret.kind, turret.tier))) return true
+  }
+  return false
+}
+
+function managePurchases(state: GameState, side: Side, memory: Memory, tuning: Tuning) {
+  const player = state.players[side]
+  if (rebuildDefense(state, side, tuning)) return
+
+  interface Candidate { purchase: Purchase; cost: number; priority: number }
+  const candidates: Candidate[] = []
+  const addUpgrade = (upgrade: 'keep' | 'mine' | 'weapons' | 'armor', priority: number) => {
+    const cost = upgradeAvailable(player, upgrade)
+    if (cost !== undefined) candidates.push({ purchase: { kind: 'upgrade', upgrade }, cost, priority })
+  }
+  const waveDelay = difficultyScalar(tuning) < 0 ? 2 : 0
+
+  if (player.mine === 0 && state.tick < 9 * 60 * TICK_RATE && state.wave >= waveDelay)
+    addUpgrade('mine', 92 + memory.economy * 32 - state.wave * 2 + tuning.tech * 30)
+  if (player.keep === 1 && state.wave >= 2 + waveDelay)
+    addUpgrade('keep', 100 + state.wave * 2 + tuning.tech * 35)
+  if (player.keep >= 2 && !player.doctrine) {
+    const doctrine: Doctrine = memory.archetype
+    candidates.push({ purchase: { kind: 'doctrine', doctrine }, cost: 135, priority: 96 + tuning.tech * 30 })
+  }
+  if (player.weapons < player.keep)
+    addUpgrade('weapons', 58 + memory.aggression * 28 + (memory.archetype === 'siege' ? 10 : 0) + tuning.tech * 25)
+  if (player.armor < player.keep)
+    addUpgrade('armor', 52 + (memory.archetype === 'fortress' ? 18 : 0) + tuning.defense * 12 + tuning.tech * 20)
+  if (player.mine === 1 && state.tick < 11 * 60 * TICK_RATE && memory.economy > .23)
+    addUpgrade('mine', 48 + memory.economy * 30 + tuning.tech * 25)
+  if (player.mine === 2 && state.tick < 14 * 60 * TICK_RATE && memory.economy > .5)
+    addUpgrade('mine', 44 + memory.economy * 28 + tuning.tech * 25)
+  if (player.keep === 2 && (state.tick > 7 * 60 * TICK_RATE || player.weapons + player.armor >= 3))
+    addUpgrade('keep', 82 + tuning.tech * 35 + (state.phase === 'late' ? 8 : 0))
+
+  for (const slot of SLOTS) {
+    const turret = state.turrets[side][slot]
+    if (turret.destroyedAt !== null || turret.swap || turret.tier >= player.keep) continue
+    const forwardBonus = slot === 0 ? 10 : slot === 1 ? 4 : 0
+    const threatened = pressureScore(state, side) > 110 ? 18 : 0
+    candidates.push({
+      purchase: { kind: 'turret-upgrade', slot },
+      cost: turretUpgradeCost(turret.kind, turret.tier),
+      priority: 34 + forwardBonus + threatened + (memory.archetype === 'fortress' ? 22 : 0) + tuning.defense * 8,
+    })
+  }
+
+  candidates.sort((a, b) => b.priority - a.priority)
+  for (const candidate of candidates) if (buy(state, side, candidate.purchase, tuning, candidate.cost)) return
+}
+
+function difficultyScalar(tuning: Tuning) {
+  return tuning.tech
+}
+
+function desiredTurretKind(slot: TurretSlot, enemy: Counts, current: TurretKind, memory: Memory) {
+  const swarm = enemy.footman + enemy.archer
+  const fast = enemy.cavalry + enemy.sapper
+  const heavy = enemy.shieldbearer + enemy.ram
+  if (slot === 0) {
+    if (fast >= 3.2 && fast > heavy * 1.1) return 'frost'
+    if (swarm >= 6.5 && heavy < 3) return 'mortar'
+    if (heavy >= 3.5) return 'arrow'
+  } else if (slot === 1) {
+    if (fast >= 4.5 && memory.aggression < .55) return 'frost'
+    if (heavy >= 5 && swarm < 4) return 'arrow'
+    return 'mortar'
+  } else {
+    if (fast >= 3.5) return 'frost'
+    if (heavy >= 3 || current !== 'arrow') return 'arrow'
+  }
+  return current
+}
+
+function manageTurretSwaps(state: GameState, side: Side, memory: Memory, tuning: Tuning) {
+  if (state.tick - memory.lastSwapAt < tuning.swapDelay) return
+  const enemy = enemyCounts(state, side, memory, .45)
+  const desired = state.turrets[side].map(turret => desiredTurretKind(turret.slot, enemy, turret.kind, memory)) as [TurretKind, TurretKind, TurretKind]
+  const actual = state.turrets[side].map(turret => turret.swap?.kind ?? turret.kind)
+  const key = desired.join(',') + '|' + actual.join(',')
+  if (key !== memory.turretSignal) {
+    memory.turretSignal = key
+    memory.turretSignalSince = state.tick
+    return
+  }
+  const requiredPatience = tuning.swapDelay / 4
+  if (state.tick - memory.turretSignalSince < requiredPatience) return
+  for (const slot of SLOTS) {
+    const turret = state.turrets[side][slot]
+    if (turret.destroyedAt !== null || turret.swap || turret.kind === desired[slot]) continue
+    const kind = desired[slot]
+    if (buy(state, side, { kind: 'swap', slot, turret: kind }, tuning, swapCost(kind))) {
+      memory.lastSwapAt = state.tick
+      return
+    }
+  }
+}
+
+function updateComposition(state: GameState, side: Side, memory: Memory, tuning: Tuning) {
+  const player = state.players[side]
+  const ramChanged = player.keep === 3 && isRamReady(player, state.wave + 1) !== Boolean(player.composition.ram)
+  if (!ramChanged && memory.lastCompositionWave >= 0 && state.wave - memory.lastCompositionWave < tuning.minCompWaves) return
+  const composition = buildComposition(state, side, memory, tuning)
+  if (compositionKey(composition) === compositionKey(player.composition)) return
+  if (applyCommand(state, side, { type: 'composition', composition }).ok) memory.lastCompositionWave = state.wave
+}
+
+function setPosture(state: GameState, side: Side, posture: 'march' | 'hold') {
+  if (state.players[side].posture !== posture) applyCommand(state, side, { type: 'posture', posture })
+}
+
+function manageHolding(state: GameState, side: Side, memory: Memory, tuning: Tuning) {
+  const player = state.players[side]
+  const held = heldWaveCount(state, side)
+  const arrived = heldWaveCount(state, side, true)
+  const emergency = defensiveEmergency(state, side)
+
+  if (player.posture === 'hold' || held) {
+    if (emergency && held && player.cooldowns.recall <= state.tick && state.tick - memory.lastRecallAt > 25 * TICK_RATE) {
+      if (applyCommand(state, side, { type: 'ability', ability: 'recall' }).ok) {
+        memory.lastRecallAt = state.tick
+        memory.holdSince = 0
+        setPosture(state, side, 'march')
+        memory.stackBlockedUntilWave = state.wave + 2
+        return
+      }
+    }
+    const patience = (memory.stackGoal - 1) * WAVE_TICKS + (58 - tuning.hold * 10) * TICK_RATE
+    const overdue = held > 0 && memory.holdSince > 0 && state.tick - memory.holdSince > patience
+    const lateRelease = (state.phase === 'late' || state.phase === 'sudden') && arrived >= Math.max(1, memory.stackGoal - 1)
+    if (arrived >= memory.stackGoal || lateRelease || overdue || (state.phase === 'sudden' && held)) {
+      if (applyCommand(state, side, { type: 'release' }).ok) {
+        memory.holdSince = 0
+        setPosture(state, side, 'march')
+        memory.pushUntil = state.tick + (72 + memory.aggression * 34) * TICK_RATE
+        memory.stackBlockedUntilWave = state.wave + 2 + Math.floor(hash01(memory.seed, 'pause', state.wave) * 2)
+      }
+    }
+    return
+  }
+
+  if (state.wave < 2 + (tuning.minCompWaves - 1) || state.wave < memory.stackBlockedUntilWave || emergency) return
+  if (state.phase === 'sudden') return
+  if (player.gold < 95 && player.mine === 0) return
+  const enemyHolding = heldWaveCount(state, otherSide(side)) > 0
+  const base = memory.archetype === 'siege' ? .72 : memory.archetype === 'swarm' ? .54 : .34
+  const chance = Math.min(.94, base * tuning.hold + (enemyHolding ? .18 : 0) + memory.aggression * .08)
+  if (hash01(memory.seed, 'hold', state.wave, memory.archetype) > chance) return
+  memory.stackGoal = 2 + (hash01(memory.seed, 'goal', state.wave) < (tuning.hold - .35) ? 1 : 0)
+  memory.holdSince = state.tick
+  setPosture(state, side, 'hold')
+}
+
+function bombardTarget(state: GameState, side: Side) {
+  const enemies = enemyUnits(state, side)
+  if (!enemies.length) return null
+  const bins = new Map<number, { score: number; weightedX: number; count: number }>()
+  for (const unit of enemies) {
+    const value = unitCost(unit.kind, null) * (.45 + unit.hp / unit.maxHp)
+    const bin = direction(side) * Math.round(unit.x * direction(side) / 4) * 4
+    for (const [key, scale] of [[bin, 1], [bin - 4 * direction(side), .45], [bin + 4 * direction(side), .45]] as const) {
+      const entry = bins.get(key) ?? { score: 0, weightedX: 0, count: 0 }
+      entry.score += value * scale
+      entry.weightedX += unit.x * value * scale
+      entry.count += scale
+      bins.set(key, entry)
+    }
+  }
+  let best: { x: number; score: number } | null = null
+  for (const entry of bins.values()) {
+    const x = entry.weightedX / Math.max(.001, entry.score)
+    if (!best || entry.score > best.score) best = { x, score: entry.score }
+  }
+  if (!best) return null
+  const enemySide = otherSide(side)
+  const engaged = enemies.some(enemy => state.units.some(unit => unit.side === side && Math.abs(unit.x - enemy.x) < 9))
+  const lead = engaged ? 1.2 : 4.8
+  return { x: Math.max(-64, Math.min(64, best.x + direction(enemySide) * lead)), score: best.score }
+}
+
+function manageAbilities(state: GameState, side: Side, memory: Memory, tuning: Tuning) {
+  const player = state.players[side]
+  if (player.cooldowns.repair <= state.tick) {
+    let damaged: Turret | undefined
+    for (const turret of state.turrets[side]) {
+      if (turret.destroyedAt !== null || turret.hp <= 0 || turret.hp >= turret.maxHp) continue
+      if (!damaged || turret.hp / turret.maxHp < damaged.hp / damaged.maxHp) damaged = turret
+    }
+    if (damaged && damaged.hp / damaged.maxHp <= tuning.repairAt)
+      applyCommand(state, side, { type: 'ability', ability: 'repair', slot: damaged.slot })
+  }
+
+  if (player.cooldowns.bombard <= state.tick) {
+    const target = bombardTarget(state, side)
+    const advancing = ownUnits(state, side).some(unit => unit.x * direction(side) > 8)
+    const breach = state.turrets[otherSide(side)].find(turret => turret.hp > 0) ?? state.keeps[otherSide(side)]
+    if ((state.phase === 'sudden' && (!target || target.score < tuning.bombardScore * 1.55))
+      || (state.phase === 'late' && advancing && breach.hp <= 230)) {
+      applyCommand(state, side, { type: 'ability', ability: 'bombard', x: breach.x })
+    } else if (target && target.score >= tuning.bombardScore) {
+      applyCommand(state, side, { type: 'ability', ability: 'bombard', x: target.x })
+    }
+  }
+
+  if (player.cooldowns.rally <= state.tick && player.rallyUntil <= state.tick) {
+    const own = ownUnits(state, side)
+    if (own.length >= tuning.rallyUnits) {
+      const enemies = enemyUnits(state, side)
+      const inCombat = own.some(unit => enemies.some(enemy => Math.abs(enemy.x - unit.x) < 10))
+      const attacking = own.some(unit => unit.x * direction(side) > -18)
+      if (memory.pushUntil > state.tick || (inCombat && (attacking || defensiveEmergency(state, side))))
+        applyCommand(state, side, { type: 'ability', ability: 'rally' })
+    }
+  }
+}
+
+function prepareNextWave(state: GameState, side: Side, memory: Memory, tuning: Tuning) {
+  const nextWave = state.wave + 1
+  if (memory.preparedForWave === nextWave || state.nextWaveAt - state.tick > 8) return
+  memory.preparedForWave = nextWave
+  updateComposition(state, side, memory, tuning)
+}
+
+export function createBot(
+  difficulty: BotDifficulty,
+  seed: number,
+  externalOrdersActive: (state: GameState) => boolean = () => false,
+): (state: GameState, side: Side) => void {
+  const tuning = TUNING[difficulty]
+  const archetypes: Archetype[] = ['swarm', 'siege', 'fortress']
+  const memory: Memory = {
+    seed: seed >>> 0,
+    difficulty,
+    archetype: archetypes[Math.floor(hash01(seed, 'archetype') * archetypes.length)] ?? 'swarm',
+    aggression: hash01(seed, 'aggression'),
+    economy: hash01(seed, 'economy'),
+    nextThink: 0,
+    preparedForWave: 0,
+    lastCompositionWave: -1,
+    stackGoal: 2,
+    stackBlockedUntilWave: 0,
+    holdSince: 0,
+    pushUntil: 0,
+    observedWave: -1,
+    observedRoster: { ...ZERO },
+    turretSignal: '',
+    turretSignalSince: 0,
+    lastSwapAt: -100000,
+    lastRecallAt: -100000,
+  }
+
+  return (state, side) => {
+    if (state.winner !== null) return
+    observeFormation(state, side, memory)
+    const externallyDirected = externalOrdersActive(state)
+    if (!externallyDirected) prepareNextWave(state, side, memory, tuning)
+    const emergency = defensiveEmergency(state, side) && pressureScore(state, side) > 110 * tuning.defense
+    if (state.tick < memory.nextThink && !emergency) return
+    memory.nextThink = state.tick + tuning.thinkInterval
+
+    manageAbilities(state, side, memory, tuning)
+    if (externallyDirected) return
+    if (memory.lastCompositionWave < 0) updateComposition(state, side, memory, tuning)
+    manageHolding(state, side, memory, tuning)
+    manageTurretSwaps(state, side, memory, tuning)
+    managePurchases(state, side, memory, tuning)
+  }
+}

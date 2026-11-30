@@ -1,7 +1,7 @@
 import {
   ABILITIES, ABILITY, BASE_KEEP_HP, DOCTRINE, FIRST_WAVE_AT, GATE_X, KEEP_X, MAX_TICKS, PHASE_NAMES, SIDES,
-  SLOTS, TICK_RATE, TURRET_NAMES, TURRET_X, UNIT, UNIT_KINDS, UPGRADE, WAVE_TICKS, baseIncome, compositionSlots,
-  direction, emit, getPhase, isRamReady, otherSide, rebuildCost, rebuildTicks, swapCost, turretMaxHp,
+  SLOTS, TICK_RATE, TURRET_NAMES, TURRET_X, UNIT, UNIT_KINDS, UPGRADE, WAVE_TICKS, incomeAfterUpkeep, compositionSlots,
+  direction, emit, getPhase, isRamReady, rebuildCost, rebuildTicks, swapCost, turretMaxHp,
   turretSafe, turretUpgradeCost, unitCost, upgradeCost, waveSlots,
 } from './catalog.js'
 import { stepCombat } from './combat.js'
@@ -13,7 +13,7 @@ const ok: CommandResult = { ok: true }
 const reject = (reason: string): CommandResult => ({ ok: false, reason })
 const createPlayer = (): Player => ({
   gold: 300, keep: 1, mine: 0, weapons: 0, armor: 0, doctrine: null, composition: { ...START_COMPOSITION },
-  posture: 'march', lastRamWave: -2, rallyUntil: 0,
+  posture: 'march', lastRamWave: -2, rallyUntil: 0, rallyWave: null,
   cooldowns: { rally: 0, bombard: 0, repair: 0, recall: 0 },
   orders: {}, pendingOrders: null, undoOrders: null, stats: { kills: 0, turretKills: 0, spawned: 0 },
 })
@@ -116,13 +116,17 @@ function ability(state: GameState, side: Side, kind: Ability, x?: number, slot?:
   const player = state.players[side]
   if (player.cooldowns[kind] > state.tick) return reject('Ability is on cooldown.')
   switch (kind) {
-    case 'rally':
-      if (!state.units.some(unit => unit.side === side)) return reject('Deploy a formation before rallying.')
+    case 'rally': {
+      const front = state.units.filter(unit => unit.side === side)
+        .sort((a, b) => (b.x - a.x) * direction(side) || a.id - b.id)[0]
+      if (!front) return reject('Deploy a formation before rallying.')
       player.rallyUntil = state.tick + 10 * TICK_RATE
+      player.rallyWave = front.wave
       break
+    }
     case 'bombard':
       if (x === undefined) return reject('Choose a position on the lane.')
-      state.effects.push({ side, ability: kind, until: state.tick + 2 * TICK_RATE, x: Math.round(x * 10) / 10 })
+      state.effects.push({ side, ability: kind, until: state.tick + 2 * TICK_RATE, x: Math.sign(x) * Math.round(Math.abs(x) * 10) / 10 })
       break
     case 'repair': {
       const turret = slot === undefined ? null : state.turrets[side][slot]
@@ -135,7 +139,8 @@ function ability(state: GameState, side: Side, kind: Ability, x?: number, slot?:
       for (const unit of state.units) if (unit.side === side && unit.stance === 'hold') unit.stance = 'recalled'
       break
   }
-  player.cooldowns[kind] = state.tick + ABILITY[kind].cooldown
+  const cooldown = kind === 'bombard' && state.phase === 'sudden' ? 48 * TICK_RATE : ABILITY[kind].cooldown
+  player.cooldowns[kind] = state.tick + cooldown
   emit(state, 'ability', ABILITY[kind].name, side, x)
   return ok
 }
@@ -195,12 +200,22 @@ export function applyCommand(state: GameState, side: Side, command: unknown): Co
     }
   }
 }
+function alreadyPurchased(state: GameState, side: Side, purchase: Purchase) {
+  const player = state.players[side]
+  switch (purchase.kind) {
+    case 'upgrade': return upgradeCost(player, purchase.upgrade) === undefined
+    case 'doctrine': return player.doctrine !== null
+    case 'turret-upgrade': return state.turrets[side][purchase.slot].tier === 3
+    case 'swap': return state.turrets[side][purchase.slot].kind === purchase.turret
+    case 'rebuild': return state.phase === 'sudden' || state.turrets[side][purchase.slot].hp > 0
+  }
+}
 function runOrders(state: GameState, side: Side) {
   const player = state.players[side]
   const { buyQueue, rebuild, releaseAt } = player.orders
   if (buyQueue?.length) {
     const result = buy(state, side, buyQueue[0])
-    if (result.ok || result.reason === 'Already at maximum level.') buyQueue.shift()
+    if (result.ok || alreadyPurchased(state, side, buyQueue[0])) buyQueue.shift()
   }
   if (rebuild) for (const slot of rebuild) buy(state, side, { kind: 'rebuild', slot })
   if (releaseAt && heldWaveCount(state, side, true) >= releaseAt) release(state, side)
@@ -264,10 +279,9 @@ export function stepGame(state: GameState) {
     // Holding remains useful for timing an attack. Sudden siege clears idle stacks.
     if (phase === 'sudden') for (const side of SIDES) release(state, side)
   }
-  const upkeep = SIDES.map(side => 1 - Math.min(.8, heldWaveCount(state, side, true) * .1))
   for (const side of SIDES) {
     const player = state.players[side]
-    player.gold += baseIncome(player.mine) * upkeep[side] / TICK_RATE
+    player.gold += incomeAfterUpkeep(player.mine, heldWaveCount(state, side, true)) / TICK_RATE
   }
   updateTurrets(state)
   if (state.tick >= state.nextWaveAt) {
@@ -283,11 +297,7 @@ export function stepGame(state: GameState) {
     if (turret.hp > 0) turret.hp = Math.min(turret.maxHp, turret.hp + turret.maxHp * .42 / (8 * TICK_RATE))
   }
   stepCombat(state)
-  state.effects = state.effects.filter(effect => effect.until > state.tick)
-  const fallen = SIDES.filter(side => state.keeps[side].hp <= 0)
-  if (fallen.length === 2) finishGame(state, 'draw', 'Both Keeps fell together')
-  else if (fallen.length === 1) finishGame(state, otherSide(fallen[0]))
-  else if (state.tick >= MAX_TICKS) finishGame(state, 'draw', 'Neither Keep fell before the siege ended')
+  if (state.tick >= MAX_TICKS) finishGame(state, 'draw', 'Neither Keep fell before the siege ended')
   return state
 }
 export const abilityReadyIn = (state: Pick<GameState, 'tick'>, player: Pick<Player, 'cooldowns'>, key: typeof ABILITIES[number]) =>

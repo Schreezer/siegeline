@@ -9,8 +9,8 @@ export const TURRET_X = [17, 34, 51] as const
 export const TURRET_NAMES = ['Outer', 'Inner', 'Gate'] as const
 export const FIRST_WAVE_AT = 8 * TICK_RATE
 export const SUDDEN_AT = 20 * 60 * TICK_RATE
-export const MAX_TICKS = 30 * 60 * TICK_RATE
-export const BASE_KEEP_HP = 2450
+export const MAX_TICKS = 25 * 60 * TICK_RATE
+export const BASE_KEEP_HP = 4000
 export const SIDES = [0, 1] as const
 export const SLOTS = [0, 1, 2] as const
 export const UNIT_KINDS = ['footman', 'archer', 'shieldbearer', 'cavalry', 'mage', 'healer', 'sapper', 'ram'] as const
@@ -26,13 +26,13 @@ export const UNIT: Record<UnitKind, { name: string; role: string; slots: number;
   cavalry: { name: 'Cavalry', role: 'Flanks ranged units', slots: 2, cost: 59, tier: 2, hp: 142, damage: 28, range: 1.8, speed: 5.1, interval: 12 },
   mage: { name: 'Mage', role: 'Area damage', slots: 2, cost: 70, tier: 2, hp: 73, damage: 25, range: 7.2, speed: 2.8, interval: 17 },
   healer: { name: 'Healer', role: 'Restores allies', slots: 1, cost: 40, tier: 2, hp: 65, damage: 16, range: 6.7, speed: 2.85, interval: 12 },
-  sapper: { name: 'Sapper', role: 'Demolishes structures', slots: 1, cost: 41, tier: 1, hp: 76, damage: 115, range: 1.85, speed: 3.7, interval: 10 },
+  sapper: { name: 'Sapper', role: 'Breaks structures and shields', slots: 1, cost: 41, tier: 1, hp: 76, damage: 115, range: 1.85, speed: 3.7, interval: 10 },
   ram: { name: 'Siege Ram', role: 'Breaks towers', slots: 4, cost: 118, tier: 3, hp: 377, damage: 93, range: 2.1, speed: 2.05, interval: 17 },
 }
 export const TURRET: Record<TurretKind, { name: string; role: string; cost: number; hp: number; damage: number; range: number; minRange: number; interval: number }> = {
-  arrow: { name: 'Arrow', role: 'Single target', cost: 165, hp: 640, damage: 22, range: 10.5, minRange: 0, interval: 12 },
-  mortar: { name: 'Mortar', role: 'Area damage', cost: 195, hp: 650, damage: 30, range: 12, minRange: 3.6, interval: 20 },
-  frost: { name: 'Frost', role: 'Slows the advance', cost: 190, hp: 670, damage: 14, range: 10.5, minRange: 0, interval: 13 },
+  arrow: { name: 'Arrow', role: 'Single target', cost: 165, hp: 780, damage: 22, range: 10.5, minRange: 0, interval: 12 },
+  mortar: { name: 'Mortar', role: 'Area damage', cost: 195, hp: 765, damage: 30, range: 12, minRange: 3.6, interval: 20 },
+  frost: { name: 'Frost', role: 'Slows the advance', cost: 190, hp: 802, damage: 14, range: 10.5, minRange: 0, interval: 13 },
 }
 export const DOCTRINE: Record<Doctrine, { name: string; role: string; cost: number }> = {
   swarm: { name: 'Swarm', role: 'Footmen and archers cost 20% less', cost: 135 },
@@ -40,8 +40,8 @@ export const DOCTRINE: Record<Doctrine, { name: string; role: string; cost: numb
   fortress: { name: 'Fortress', role: 'Turrets gain 30% HP and rebuild sooner', cost: 135 },
 }
 export const ABILITY: Record<Ability, { name: string; role: string; cooldown: number }> = {
-  rally: { name: 'Rally', role: '+30% movement and attack speed for 10 seconds', cooldown: 75 * TICK_RATE },
-  bombard: { name: 'Bombard', role: 'Strike a lane position after 2 seconds', cooldown: 95 * TICK_RATE },
+  rally: { name: 'Rally', role: 'Lead wave gains 30% speed for 10 seconds', cooldown: 75 * TICK_RATE },
+  bombard: { name: 'Bombard', role: 'Strike enemy troops and structures after 2 seconds', cooldown: 95 * TICK_RATE },
   repair: { name: 'Repair', role: 'Restore a turret over 8 seconds', cooldown: 85 * TICK_RATE },
   recall: { name: 'Recall', role: 'Pull held formations back to your gate', cooldown: 65 * TICK_RATE },
 }
@@ -64,9 +64,11 @@ export const rebuildCost = (kind: TurretKind, tier: Tier) => Math.ceil(TURRET[ki
 export const turretUpgradeCost = (kind: TurretKind, tier: Tier) => Math.ceil(TURRET[kind].cost * (.85 + (tier - 1) * .35))
 export const swapCost = (kind: TurretKind) => Math.ceil(TURRET[kind].cost * .6)
 export const baseIncome = (mine: number) => 8 + [0, 2, 5, 9][mine]
+export const incomeAfterUpkeep = (mine: number, held: number) => baseIncome(mine) * Math.max(0, 1 - .1 * held)
 export const upgradeCost = (player: Pick<Player, Upgrade>, kind: Upgrade) => UPGRADE[kind].costs[kind === 'keep' ? player.keep - 1 : player[kind]] as number | undefined
 export const isRamReady = (player: Pick<Player, 'lastRamWave' | 'doctrine'>, wave: number) => wave - player.lastRamWave >= (player.doctrine === 'siege' ? 2 : 3)
 export const structuresMultiplier = (tick: number) => tick >= SUDDEN_AT ? 1 + .1 * (1 + Math.floor((tick - SUDDEN_AT) / (60 * TICK_RATE))) : 1
+export const keepVulnerability = (tick: number) => Math.min(1, .1 + tick / (23 * 60 * TICK_RATE) * .9)
 export const getPhase = (tick: number): Phase => tick >= SUDDEN_AT ? 'sudden' : tick >= 12 * 60 * TICK_RATE ? 'late' : tick >= 4 * 60 * TICK_RATE ? 'mid' : 'opening'
 export function emit(state: GameState, kind: GameEventKind, text: string, side?: Side, x?: number) {
   state.events.push({ id: state.nextId++, tick: state.tick, kind, text, side, x })
