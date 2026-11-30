@@ -1,0 +1,125 @@
+export type Side = 0 | 1
+export type Pair<T> = [T, T]
+export type UnitKind = 'footman' | 'archer' | 'shieldbearer' | 'cavalry' | 'mage' | 'healer' | 'sapper' | 'ram'
+export type TurretKind = 'arrow' | 'mortar' | 'frost'
+export type TurretSlot = 0 | 1 | 2 // Outer, Inner, Gate
+export type Tier = 1 | 2 | 3
+export type Doctrine = 'swarm' | 'siege' | 'fortress'
+export type Upgrade = 'keep' | 'mine' | 'weapons' | 'armor'
+export type Ability = 'rally' | 'bombard' | 'repair' | 'recall'
+export type Personality = 'cautious' | 'aggressive' | 'economist'
+export type Phase = 'opening' | 'mid' | 'late' | 'sudden'
+export type Composition = Partial<Record<UnitKind, number>>
+export type Purchase =
+  | { kind: 'upgrade'; upgrade: Upgrade }
+  | { kind: 'doctrine'; doctrine: Doctrine }
+  | { kind: 'turret-upgrade' | 'rebuild'; slot: TurretSlot }
+  | { kind: 'swap'; slot: TurretSlot; turret: TurretKind }
+export type Condition = { unit: UnitKind; atLeast: number; composition: Composition }
+export interface StandingOrders {
+  composition?: Composition
+  posture?: 'march' | 'hold'
+  releaseAt?: number // Release when this many held formations have reached midfield
+  buyQueue?: Purchase[]
+  conditions?: Condition[]
+  rebuild?: TurretSlot[]
+}
+export type Command =
+  | { type: 'composition'; composition: Composition }
+  | { type: 'posture'; posture: 'march' | 'hold' }
+  | { type: 'release' }
+  | { type: 'purchase'; purchase: Purchase }
+  | { type: 'ability'; ability: Ability; x?: number; slot?: TurretSlot }
+  | { type: 'orders'; orders: StandingOrders }
+  | { type: 'undo' }
+export type CommandResult = { ok: true } | { ok: false; reason: string }
+
+export interface Unit {
+  id: number
+  side: Side
+  kind: UnitKind
+  wave: number
+  x: number
+  z: number
+  hp: number
+  maxHp: number
+  nextAttack: number
+  slowUntil: number
+  // hold = march to midfield and stop, recalled = walk to own gate and await release.
+  stance: 'march' | 'hold' | 'recalled'
+}
+export interface Keep {
+  x: number
+  hp: number
+  maxHp: number
+}
+export interface Turret {
+  side: Side
+  slot: TurretSlot
+  kind: TurretKind
+  tier: Tier
+  x: number
+  hp: number
+  maxHp: number
+  nextAttack: number
+  destroyedAt: number | null
+  swap: { kind: TurretKind; readyAt: number } | null
+}
+export interface Player {
+  gold: number
+  keep: Tier
+  mine: number
+  weapons: number
+  armor: number
+  doctrine: Doctrine | null
+  composition: Composition
+  posture: 'march' | 'hold'
+  lastRamWave: number
+  rallyUntil: number
+  cooldowns: Record<Ability, number> // absolute tick
+  orders: StandingOrders
+  pendingOrders: StandingOrders | null
+  // Prior orders and manual settings saved so undo works across the wave boundary.
+  undoOrders: OrderUndo | null
+  stats: { kills: number; turretKills: number; spawned: number }
+}
+export interface OrderUndo {
+  orders: StandingOrders
+  pendingOrders: StandingOrders | null
+  composition: Composition
+  posture: Player['posture']
+}
+export type GameEventKind = 'wave' | 'release' | 'turretDown' | 'rebuild' | 'upgrade' | 'ability' | 'impact' | 'phase' | 'victory' | 'starved' | 'orders'
+export interface GameEvent {
+  id: number
+  tick: number
+  kind: GameEventKind
+  side?: Side
+  x?: number
+  text: string
+}
+export interface PendingAbility {
+  side: Side
+  ability: 'bombard' | 'repair'
+  until: number
+  x?: number
+  slot?: TurretSlot
+}
+export interface GameState {
+  tick: number
+  nextWaveAt: number
+  wave: number
+  phase: Phase
+  winner: Side | 'draw' | null
+  players: Pair<Player>
+  keeps: Pair<Keep>
+  turrets: Pair<[Turret, Turret, Turret]>
+  units: Unit[]
+  events: GameEvent[]
+  effects: PendingAbility[]
+  nextId: number
+}
+export interface GeneralReply {
+  message: string
+  orders?: StandingOrders
+}

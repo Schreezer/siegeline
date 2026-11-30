@@ -1,0 +1,54 @@
+import { ABILITIES, DOCTRINES, SLOTS, TURRET_KINDS, UNIT_KINDS, UPGRADES } from './catalog.js'
+import type { Command, Composition, Purchase, StandingOrders } from './types.js'
+
+export function object(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+function member<T extends string | number>(choices: readonly T[], value: unknown): value is T {
+  return choices.some(choice => choice === value)
+}
+function integer(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+}
+function keys(value: Record<string, unknown>, allowed: readonly string[]) {
+  return Object.keys(value).every(key => allowed.includes(key))
+}
+export function isComposition(value: unknown): value is Composition {
+  return object(value) && Object.entries(value).every(([key, count]) => member(UNIT_KINDS, key) && integer(count, 0, key === 'ram' ? 1 : 12))
+}
+function isPurchase(value: unknown): value is Purchase {
+  if (!object(value)) return false
+  switch (value.kind) {
+    case 'upgrade': return keys(value, ['kind', 'upgrade']) && member(UPGRADES, value.upgrade)
+    case 'doctrine': return keys(value, ['kind', 'doctrine']) && member(DOCTRINES, value.doctrine)
+    case 'turret-upgrade':
+    case 'rebuild': return keys(value, ['kind', 'slot']) && member(SLOTS, value.slot)
+    case 'swap': return keys(value, ['kind', 'slot', 'turret']) && member(SLOTS, value.slot) && member(TURRET_KINDS, value.turret)
+    default: return false
+  }
+}
+export function isStandingOrders(value: unknown): value is StandingOrders {
+  if (!object(value) || !keys(value, ['composition', 'posture', 'releaseAt', 'buyQueue', 'conditions', 'rebuild'])) return false
+  return (value.composition === undefined || isComposition(value.composition))
+    && (value.posture === undefined || value.posture === 'hold' || value.posture === 'march')
+    && (value.releaseAt === undefined || integer(value.releaseAt, 1, 4))
+    && (value.buyQueue === undefined || (Array.isArray(value.buyQueue) && value.buyQueue.length <= 8 && value.buyQueue.every(isPurchase)))
+    && (value.rebuild === undefined || (Array.isArray(value.rebuild) && value.rebuild.length <= 3 && new Set(value.rebuild).size === value.rebuild.length && value.rebuild.every(slot => member(SLOTS, slot))))
+    && (value.conditions === undefined || (Array.isArray(value.conditions) && value.conditions.length <= 4 && value.conditions.every(condition =>
+      object(condition) && keys(condition, ['unit', 'atLeast', 'composition']) && member(UNIT_KINDS, condition.unit) && integer(condition.atLeast, 1, 48) && isComposition(condition.composition))))
+}
+export function isCommand(value: unknown): value is Command {
+  if (!object(value)) return false
+  switch (value.type) {
+    case 'composition': return keys(value, ['type', 'composition']) && isComposition(value.composition)
+    case 'posture': return keys(value, ['type', 'posture']) && (value.posture === 'hold' || value.posture === 'march')
+    case 'purchase': return keys(value, ['type', 'purchase']) && isPurchase(value.purchase)
+    case 'ability': return keys(value, ['type', 'ability', 'x', 'slot']) && member(ABILITIES, value.ability)
+      && (value.x === undefined || (typeof value.x === 'number' && Number.isFinite(value.x) && Math.abs(value.x) <= 65))
+      && (value.slot === undefined || member(SLOTS, value.slot))
+    case 'orders': return keys(value, ['type', 'orders']) && isStandingOrders(value.orders)
+    case 'undo':
+    case 'release': return keys(value, ['type'])
+    default: return false
+  }
+}
