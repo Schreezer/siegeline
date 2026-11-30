@@ -1,0 +1,54 @@
+# Siegeline
+
+Siegeline is a browser strategy duel. Set a recurring formation, decide when to push, and break the other side's Keep. The Ashenfall Pass battlefield runs in Three.js. The same deterministic 10 Hz simulation powers local rivals, online matches, and headless balance tests.
+
+## Start a battle
+
+Requires Node.js 22.12 or newer.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open **http://localhost:5173**. Choose Scout, Captain, or Marshal and select **Play vs rival**. Without an Anthropic key, the rival runs in your browser.
+
+For a friend on the same local network, run the build and start the game server:
+
+```sh
+npm run build
+npm start
+```
+
+Open the app using the host computer's LAN address on port **8787**. Select **Invite a friend**, copy the invite, and open it on the second device. The copied link uses the hostname from the current page, so start from the LAN address when sharing across devices. For two windows on the host computer, use **http://localhost:8787** and open the copied link in a separate window or browser profile. **Quick match** pairs the next two players online. A dropped connection can resume its original seat within 45 seconds.
+
+## Command
+
+- **Army** changes the draft for the next wave. The first wave leaves at eight seconds, with a new wave every 30 seconds after that. Each unit occupies slots and costs gold at deployment.
+- **Hold at midfield** stages your formations. **Release** sends them together. Held formations lower passive income.
+- **Keep** upgrades open troops and slots. Mines add income. At Keep II, choose one doctrine.
+- **Defenses** lets you refit, upgrade, and rebuild turrets. Rebuilds require a safe area and end at sudden siege. Abilities include Rally, Bombard, Repair, and Recall.
+- **Scout** reports enemy activity. Use Zoom to get a closer view of the fighting.
+- At 20 minutes, sudden siege increases structure damage, speeds up Bombard, and ends rebuilding. A destroyed Keep decides the battle. A match with two standing Keeps ends in a draw at 25 minutes.
+
+## Anthropic general
+
+Copy `.env.example` to `.env` and set `ANTHROPIC_API_KEY` on the server. The order and scouting models default to `claude-haiku-5-5` and can be changed using `ANTHROPIC_GENERAL_MODEL` and `ANTHROPIC_SCOUT_MODEL`. When a key is enabled, solo games run through the arena server so orders use authoritative match data.
+
+Try “Field four archers and one shieldbearer, hold at midfield, and release once two waves are there.” The console displays the validated readback. Standing orders begin on the next wave. Undo restores the preceding standing order and draft settings. Purchases already completed, deployed units, and released formations retain their battlefield effect.
+
+Optionally set `ANTHROPIC_RIVAL_MODEL` to a model ID for a rival that adjusts its standing plan and comments on the fight periodically. The corresponding scripted difficulty always handles tactics and provides a fallback on API failure. The key stays on the server. A blank key disables model calls.
+
+## Development
+
+```sh
+npm run check
+npm test
+npm run balance
+```
+
+See [CREDITS.md](CREDITS.md) for asset sources and licenses.
+
+## Hosting
+
+For an external playtest, run the built app and its WebSocket endpoint together on a Node host behind a TLS reverse proxy. Set the public origin in `SIEGE_ALLOWED_ORIGINS` if the proxy changes the request host. Start with a single instance since rooms and reconnect state live in memory. Public sharing needs a host and hostname plus the owner's decision on enabling Anthropic calls and their spending limit.
