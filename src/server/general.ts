@@ -1,13 +1,15 @@
 import Anthropic from '@anthropic-ai/sdk'
 import {
-  DOCTRINE, DOCTRINES, ENDGAME_WAVE_SECONDS, MAX_MINUTE, MAX_TICKS, OVERTIME_MINUTE, SUDDEN_AT, SUDDEN_MINUTE,
-  TURRET_KINDS, TURRET_NAMES, UNIT, UNIT_KINDS, UPGRADES, TICK_RATE, WAVE_SECONDS, otherSide, ramCooldownTicks, waveSlots, waveTicks,
+  DOCTRINES, ENDGAME_WAVE_SECONDS, MAX_MINUTE, MAX_TICKS, OVERTIME_MINUTE, SUDDEN_AT, SUDDEN_MINUTE,
+  TURRET_KINDS, UNIT, UNIT_KINDS, UPGRADES, TICK_RATE, WAVE_SECONDS, otherSide, ramCooldownTicks, waveSlots, waveTicks,
 } from '../game/catalog.js'
 import { fieldCounts, focusedScoutReport, scoutReport } from '../game/scout.js'
 import { object, isStandingOrders } from '../game/validate.js'
-import type { Composition, GameState, GeneralReply, Personality, Side, StandingOrders } from '../game/types.js'
-import { dispatchChoiceOrder, jevDispatch } from './jev.js'
-import { openAiChoices } from './openai.js'
+import type { GameState, GeneralReply, Personality, Side } from '../game/types.js'
+import { dispatchDecisionOrder } from './decision-orders.js'
+import { readback } from './order-readback.js'
+
+export { readback } from './order-readback.js'
 
 const composition = {
   type: 'object', additionalProperties: false,
@@ -62,14 +64,14 @@ March sends future waves onward, hold stops them at midfield. Use releaseAt only
 For an explicitly detailed player request, follow it exactly if legal. Use the personality only to interpret vague goals: cautious favors protection and mixed lines, aggressive favors immediate pressure and structure damage, economist favors spending efficiently and purchasing mines. Speak briefly in concrete in-game terms. Do not include markdown or a second plan in the message.`
 
 const defaultModel = 'claude-haiku-5-5'
-export type GeneralProvider = 'anthropic' | 'jev' | 'openai'
-const keyNames: Record<GeneralProvider, string> = { anthropic: 'ANTHROPIC_API_KEY', jev: 'TYPESAFE_API_KEY', openai: 'OPENAI_API_KEY' }
+export type GeneralProvider = 'anthropic' | 'openai'
+const keyNames: Record<GeneralProvider, string> = { anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY' }
 let sdk: Anthropic | undefined
 let windowStart = 0
 let calls = 0
 
 function selectedProvider(): GeneralProvider | null {
-  const provider = process.env.GENERAL_PROVIDER?.trim().toLowerCase() || 'anthropic'
+  const provider = process.env.GENERAL_PROVIDER?.trim().toLowerCase() || 'openai'
   return Object.hasOwn(keyNames, provider) ? provider as GeneralProvider : null
 }
 
@@ -115,27 +117,6 @@ export function generalSnapshot(state: GameState, side: Side) {
     },
     enemy: describeSide(enemy),
   }
-}
-function formatComposition(value: Composition) {
-  return UNIT_KINDS.filter(kind => value[kind]).map(kind => `${value[kind]} ${UNIT[kind].name}`).join(', ') || 'empty wave'
-}
-export function readback(orders: StandingOrders) {
-  const parts: string[] = []
-  if (orders.composition) parts.push(`field ${formatComposition(orders.composition)}`)
-  if (orders.posture) parts.push(orders.posture === 'hold' ? 'hold at midfield' : 'march on contact')
-  if (orders.releaseAt) parts.push(`release at ${orders.releaseAt} held formations`)
-  if (orders.buyQueue?.length) {
-    const labels = orders.buyQueue.map(item => {
-      if (item.kind === 'upgrade') return item.upgrade
-      if (item.kind === 'doctrine') return DOCTRINE[item.doctrine].name
-      if (item.kind === 'swap') return `${TURRET_NAMES[item.slot]} to ${item.turret}`
-      return `${item.kind === 'rebuild' ? 'rebuild' : 'upgrade'} ${TURRET_NAMES[item.slot]}`
-    })
-    parts.push(`queue ${labels.join(' → ')}`)
-  }
-  if (orders.conditions?.length) parts.push(...orders.conditions.map(rule => `at ${rule.atLeast}+ enemy ${UNIT[rule.unit].name}, field ${formatComposition(rule.composition)}`))
-  if (orders.rebuild?.length) parts.push(`rebuild ${orders.rebuild.map(slot => TURRET_NAMES[slot]).join(', ')} when clear`)
-  return parts.length ? `Next wave · ${parts.join(' · ')}.` : 'Next wave · clear standing instructions.'
 }
 export function parseDispatch(result: unknown, mode: 'player' | 'scout' | 'rival'): GeneralReply {
   if (!object(result) || typeof result.message !== 'string') throw new Error('The general returned an unreadable response.')
@@ -188,12 +169,10 @@ export async function orderWithProvider(provider: GeneralProvider, state: GameSt
   if (!apiKey) throw new Error('The general is disabled.')
   reserveModelCall()
   const request = { text, personality, field: generalSnapshot(state, side) }
-  const input = provider === 'jev'
-    ? await jevDispatch({ ...request, apiKey, model: process.env.TYPESAFE_MODEL?.trim() || 'jev-latest' })
-    : await dispatchChoiceOrder(request, (evidence, questions) => openAiChoices(
-      apiKey, process.env.OPENAI_DECISIONS_MODEL?.trim() || 'gpt-6-luna', evidence, questions,
-    ), 'OpenAI Decisions')
-  return groundedReply(input, state, side, 'player')
+  const result = await dispatchDecisionOrder(request, apiKey, process.env.OPENAI_DECISIONS_MODEL?.trim() || 'gpt-6-luna')
+  if (result.intent === 'order') return { orders: result.orders, message: readback(result.orders) }
+  if (result.intent === 'scout') return { message: focusedScoutReport(state, side, result.scoutFocus) }
+  return { message: result.message }
 }
 
 export async function generalOrder(state: GameState, side: Side, text: string, personality: Personality) {

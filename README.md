@@ -37,11 +37,10 @@ Open the app using the host computer's LAN address on port **8787**. Select **In
 
 Use `.env.example` as the template for `.env` and restart the server after changing it. Both keys stay on the server.
 
-- `GENERAL_PROVIDER=anthropic` is the default. Set `ANTHROPIC_API_KEY`. `ANTHROPIC_GENERAL_MODEL` and `ANTHROPIC_SCOUT_MODEL` both default to `claude-haiku-5-5`.
-- `GENERAL_PROVIDER=jev` uses TypeSafe System One. Set `TYPESAFE_API_KEY`. `TYPESAFE_MODEL` defaults to `jev-latest`. [TypeSafe System One API](https://docs.typesafe.ai/api/system-one.md)
-- `GENERAL_PROVIDER=openai` uses OpenAI Decisions. Set `OPENAI_API_KEY`. `OPENAI_DECISIONS_MODEL` defaults to `gpt-6-luna`. [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions)
+- OpenAI Decisions is the default. Set `OPENAI_API_KEY`. `OPENAI_DECISIONS_MODEL` defaults to `gpt-6-luna`. [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions)
+- Set `GENERAL_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` to use Anthropic instead. `ANTHROPIC_GENERAL_MODEL` and `ANTHROPIC_SCOUT_MODEL` both default to `claude-haiku-5-5`.
 
-Jev and OpenAI Decisions classify orders into typed choices. The server assembles those choices into game orders and asks for clarification when a decision is uncertain or the plan cannot be represented. With the selected provider enabled, solo games run through the arena server so orders use authoritative match data. A missing key for the selected provider leaves manual play available.
+The server builds candidate plans for explicit orders and asks OpenAI Decisions whether the full request matches the plan. For more flexible wording, the model selects troop counts, actions, or a scouting target from structured choices. The game validates the result and generates its own confirmation from the plan. A missing key for the selected provider leaves manual play available.
 
 Try “Field four archers and one shieldbearer, hold at midfield, and release once two waves are there.” The console displays the validated readback. Standing orders begin on the next wave. Undo restores the preceding standing order and draft settings. Purchases already completed, deployed units, and released formations retain their battlefield effect.
 
@@ -57,7 +56,7 @@ When there is no OpenAI key, supported browsers can use their own speech recogni
 
 ### Compare the generals
 
-With both keys in `.env`, run `npm run benchmark:generals`. It sends the same 11 orders to each provider and reports exact plan matches, errors, and median and p95 latency for completed responses. It checks for both keys before making any model calls.
+With `OPENAI_API_KEY` set, run `npm run benchmark:generals -- /path/to/baseline-checkout`. Use `e28a9c3` with its Node.js dependencies installed to reproduce the baseline. The runner sends the same 11 orders to both versions and reports exact plan matches, errors, and median and p95 latency for completed responses.
 
 ## Development
 

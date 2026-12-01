@@ -11,15 +11,14 @@ import {
   UNIT,
   UNIT_KINDS,
   UPGRADES,
-  compositionSlots,
+  isEndgame,
   waveSlots,
 } from '../game/catalog.js'
-import { isComposition, isStandingOrders, object } from '../game/validate.js'
+import { isStandingOrders, object } from '../game/validate.js'
 import type {
   Composition,
   Doctrine,
   Personality,
-  Player,
   Purchase,
   StandingOrders,
   Tier,
@@ -28,9 +27,12 @@ import type {
   UnitKind,
   Upgrade,
 } from '../game/types.js'
+import { compositionError } from '../game/sim.js'
+import type { ScoutFocus } from '../game/scout.js'
+import { openAiDecisions, type DecisionQuestion } from './openai.js'
+import { candidateOrder, normalizeOrder, type OrderField } from './order-candidates.js'
+import { readback } from './order-readback.js'
 
-const ENDPOINT = 'https://api.typesafe.ai/v1/systemone'
-const TIMEOUT_MS = 10_000
 const MIN_SELECTED_PROBABILITY = 0.55
 const MIN_CONFIDENCE = 0.34
 
@@ -38,36 +40,18 @@ const COMPLEX_MESSAGE = 'I need a complete standing order. Specify exact unit co
 const UNCERTAIN_MESSAGE = 'I am not confident enough about the exact order to apply it safely. Please restate the exact unit counts, posture, release threshold, or purchase sequence.'
 const EMPTY_MESSAGE = 'I could not identify a standing-order change to apply.'
 
-interface ChoiceOrderInput {
+interface OrderInput {
   text: string
   personality: Personality
-  field: {
-    own: {
-      composition: Composition
-      keep: Tier
-      posture: Player['posture']
-      [key: string]: unknown
-    }
-    [key: string]: unknown
-  }
+  field: OrderField
 }
 
-export interface JevDispatchInput extends ChoiceOrderInput {
-  apiKey: string
-  model: string
-  fetch?: typeof fetch
-}
-
-export type JevDispatchResult =
-  | { intent: 'order'; message: string; orders: StandingOrders }
-  | { intent: 'scout'; message: string; scoutFocus: 'units' | 'midfield' | 'turrets' | 'keep' }
+type DecisionOrder =
+  | { intent: 'order'; orders: StandingOrders }
+  | { intent: 'scout'; scoutFocus: ScoutFocus }
   | { intent: 'clarify'; message: string }
 
-type ChoiceQuestion = {
-  type: 'choice'
-  instructions: string
-  criteria: Record<string, string>
-}
+type ChoiceQuestion = Extract<DecisionQuestion, { type: 'choice' }>
 type ChoiceAnswer = {
   type: 'choice'
   choice: string
@@ -79,11 +63,10 @@ type ChoiceAnswers = {
   optional(name: string): ChoiceAnswer | undefined
 }
 class ClarificationNeeded extends Error {}
-class MalformedChoices extends Error {}
 function clarify(message: string): never {
   throw new ClarificationNeeded(message)
 }
-const malformed = () => new MalformedChoices('The TypeSafe service returned an unreadable response.')
+const malformed = () => new Error('OpenAI Decisions returned an unreadable response.')
 
 const upgradeKey = (upgrade: Upgrade) => `upgrade:${upgrade}`
 const doctrineKey = (doctrine: Doctrine) => `doctrine:${doctrine}`
@@ -130,7 +113,7 @@ function maxCount(kind: UnitKind, keep: Tier) {
 const compositionCountName = (kind: UnitKind) => `composition_count_${kind}`
 const conditionCountName = (kind: UnitKind) => `condition_count_${kind}`
 
-function buildQuestions(own: JevDispatchInput['field']['own']) {
+function buildQuestions(own: OrderField['own']) {
   const keep = own.keep
   const capacity = waveSlots(keep)
   const legalUnits = UNIT_KINDS.filter(kind => UNIT[kind].tier <= keep)
@@ -270,14 +253,10 @@ function buildQuestions(own: JevDispatchInput['field']['own']) {
   return { questions, legalUnits, lockedUnits, capacity }
 }
 
-function buildState(input: ChoiceOrderInput, legalUnits: readonly UnitKind[], lockedUnits: readonly UnitKind[], capacity: number) {
+function buildState(input: OrderInput, legalUnits: readonly UnitKind[], lockedUnits: readonly UnitKind[], capacity: number) {
   const request = input.text.trim()
-  const numbers = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
-  const normalizedRequest = request.replace(/\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi,
-    word => String(numbers.indexOf(word.toLowerCase())))
-    .replace(/\bshield[ -]bearers?\b/gi, word => word.replace(/[ -]/, ''))
   return {
-    normalizedRequest,
+    normalizedRequest: normalizeOrder(request),
     request,
     personality: input.personality,
     interpretation: {
@@ -293,16 +272,6 @@ function buildState(input: ChoiceOrderInput, legalUnits: readonly UnitKind[], lo
       noPartialApplication: 'If any requested part cannot be represented exactly, the whole request must be marked partial_or_unsupported or clarify.',
     },
     field: input.field,
-  }
-}
-
-function validTier(value: unknown): value is Tier {
-  return value === 1 || value === 2 || value === 3
-}
-function validateInput(input: ChoiceOrderInput) {
-  const own = input.field?.own
-  if (!own || !isComposition(own.composition) || !validTier(own.keep) || (own.posture !== 'march' && own.posture !== 'hold')) {
-    throw new Error('The field snapshot is invalid.')
   }
 }
 
@@ -343,53 +312,6 @@ function choiceAnswers(rawAnswers: Record<string, unknown>, questions: Record<st
   }
 }
 
-async function postSystemOne(apiKey: string, model: string, state: unknown, questions: Record<string, ChoiceQuestion>, fetchImpl: typeof fetch) {
-  const controller = new AbortController()
-  let timedOut = false
-  const timer = setTimeout(() => {
-    timedOut = true
-    controller.abort()
-  }, TIMEOUT_MS)
-  let response: Response
-  try {
-    response = await fetchImpl(ENDPOINT, {
-      method: 'POST',
-      redirect: 'error',
-      cache: 'no-store',
-      signal: controller.signal,
-      headers: {
-        accept: 'application/json',
-        'content-type': 'application/json',
-        authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({ model, state, questions }),
-    })
-  } catch {
-    clearTimeout(timer)
-    if (timedOut) throw new Error('The TypeSafe service timed out.')
-    throw new Error('The TypeSafe service is temporarily unavailable.')
-  }
-  if (!response.ok) {
-    clearTimeout(timer)
-    void response.body?.cancel().catch(() => undefined)
-    throw new Error(`The TypeSafe service returned HTTP ${response.status}.`)
-  }
-  let payload: unknown
-  try {
-    payload = await response.json()
-  } catch {
-    if (timedOut) throw new Error('The TypeSafe service timed out.')
-    throw malformed()
-  } finally {
-    clearTimeout(timer)
-  }
-  if (!object(payload) || typeof payload.model !== 'string' || !payload.model.trim() || !object(payload.answers) || !object(payload.usage)) throw malformed()
-  const inputTokens = payload.usage.input_tokens
-  const outputTokens = payload.usage.output_tokens
-  if (typeof inputTokens !== 'number' || !Number.isInteger(inputTokens) || inputTokens < 0 || typeof outputTokens !== 'number' || !Number.isInteger(outputTokens) || outputTokens < 0) throw malformed()
-  return payload.answers
-}
-
 function selectedProbability(answer: ChoiceAnswer) {
   return answer.probabilities[answer.choice] ?? 0
 }
@@ -401,12 +323,16 @@ function requireCertain(answer: ChoiceAnswer) {
   return answer.choice
 }
 
-function ensureCompositionLegal(composition: Composition, keep: Tier, label: string) {
-  const locked = UNIT_KINDS.find(kind => (composition[kind] ?? 0) > 0 && UNIT[kind].tier > keep)
-  if (locked) clarify(`${UNIT[locked].name} requires Keep ${UNIT[locked].tier} and cannot be ordered at the current Keep.`)
-  const slots = compositionSlots(composition)
-  const capacity = waveSlots(keep)
-  if (slots > capacity) clarify(`${label} uses ${slots} wave slots, but the current Keep allows only ${capacity}.`)
+function validatePlan(orders: StandingOrders, field: OrderField) {
+  if (isEndgame(field.phase) && (orders.rebuild?.length || orders.buyQueue?.some(item => item.kind === 'rebuild'))) {
+    clarify('Rebuilding ends when overtime starts.')
+  }
+  for (const composition of [orders.composition, ...(orders.conditions ?? []).map(rule => rule.composition)]) {
+    if (!composition) continue
+    const error = compositionError(field.own, composition)
+    if (error) clarify(error)
+  }
+  if (!isStandingOrders(orders)) clarify(COMPLEX_MESSAGE)
 }
 
 function readComposition(answers: ChoiceAnswers, prefix: (kind: UnitKind) => string, legalUnits: readonly UnitKind[]) {
@@ -420,46 +346,15 @@ function readComposition(answers: ChoiceAnswers, prefix: (kind: UnitKind) => str
   return composition
 }
 
-function purchaseMessage(purchase: Purchase) {
-  if (purchase.kind === 'upgrade') return `${purchase.upgrade} upgrade`
-  if (purchase.kind === 'doctrine') return `${DOCTRINE[purchase.doctrine].name} doctrine`
-  if (purchase.kind === 'swap') return `${TURRET_NAMES[purchase.slot]} to ${purchase.turret}`
-  return `${purchase.kind === 'rebuild' ? 'rebuild' : 'upgrade'} ${TURRET_NAMES[purchase.slot]}`
-}
-function compositionMessage(composition: Composition) {
-  return UNIT_KINDS.filter(kind => composition[kind]).map(kind => `${composition[kind]} ${UNIT[kind].name}`).join(', ') || 'an empty wave'
-}
-function orderMessage(orders: StandingOrders) {
-  const parts: string[] = []
-  if (orders.composition !== undefined) parts.push(`field ${compositionMessage(orders.composition)}`)
-  if (orders.posture) parts.push(orders.posture === 'hold' ? 'hold at midfield' : 'march onward')
-  if (orders.releaseAt) parts.push(`release at ${orders.releaseAt} held formations`)
-  if (orders.buyQueue?.length) parts.push(`queue ${orders.buyQueue.map(purchaseMessage).join(' then ')}`)
-  if (orders.rebuild?.length) parts.push(`rebuild ${orders.rebuild.map(slot => TURRET_NAMES[slot]).join(', ')} when clear`)
-  if (orders.conditions?.length) {
-    for (const condition of orders.conditions) parts.push(`at ${condition.atLeast}+ enemy ${UNIT[condition.unit].name}, field ${compositionMessage(condition.composition)}`)
-  }
-  return `Next wave: ${parts.join('; ')}.`
-}
-
-function scoutMessage(focus: 'units' | 'midfield' | 'turrets' | 'keep') {
-  return {
-    units: 'Observing visible enemy units.',
-    midfield: 'Observing the midfield.',
-    turrets: 'Observing enemy turrets.',
-    keep: 'Observing the enemy keep.',
-  }[focus]
-}
-
-function decodeAnswers(input: ChoiceOrderInput, answers: ChoiceAnswers, legalUnits: readonly UnitKind[]): JevDispatchResult {
+function decodeAnswers(input: OrderInput, answers: ChoiceAnswers, legalUnits: readonly UnitKind[]): DecisionOrder {
   const intentAnswer = answers.read('intent')
   if (intentAnswer.choice === 'clarify') clarify(COMPLEX_MESSAGE)
   const intent = requireCertain(intentAnswer)
   const support = requireCertain(answers.read('support'))
   if (support !== 'complete') clarify(COMPLEX_MESSAGE)
   if (intent === 'scout') {
-    const focus = requireCertain(answers.read('scout_focus')) as 'units' | 'midfield' | 'turrets' | 'keep'
-    return { intent: 'scout', message: scoutMessage(focus), scoutFocus: focus }
+    const focus = requireCertain(answers.read('scout_focus')) as ScoutFocus
+    return { intent: 'scout', scoutFocus: focus }
   }
 
   const orders: StandingOrders = {}
@@ -469,7 +364,6 @@ function decodeAnswers(input: ChoiceOrderInput, answers: ChoiceAnswers, legalUni
   if (locked !== 'no') clarify('That order requires a unit locked at the current Keep. Upgrade the Keep first or choose unlocked units.')
   if (compositionChange === 'yes') {
     const composition = readComposition(answers, compositionCountName, legalUnits)
-    ensureCompositionLegal(composition, input.field.own.keep, 'The requested draft')
     orders.composition = composition
   }
 
@@ -519,38 +413,50 @@ function decodeAnswers(input: ChoiceOrderInput, answers: ChoiceAnswers, legalUni
     if (threshold === 'unsupported') clarify(COMPLEX_MESSAGE)
     const atLeast = Number(threshold)
     const composition = readComposition(answers, conditionCountName, legalUnits)
-    ensureCompositionLegal(composition, input.field.own.keep, 'The conditional draft')
     orders.conditions = [{ unit, atLeast, composition }]
   }
 
   if (!Object.keys(orders).length) clarify(EMPTY_MESSAGE)
-  if (!isStandingOrders(orders)) throw malformed()
-  return { intent: 'order', message: orderMessage(orders).slice(0, 260), orders }
+  validatePlan(orders, input.field)
+  return { intent: 'order', orders }
 }
 
-export async function dispatchChoiceOrder(
-  input: ChoiceOrderInput,
-  ask: (state: Record<string, unknown>, questions: Record<string, ChoiceQuestion>) => Promise<Record<string, unknown>>,
-  service: string,
-): Promise<JevDispatchResult> {
-  validateInput(input)
+export async function dispatchDecisionOrder(
+  input: OrderInput,
+  apiKey: string,
+  model: string,
+  transport = fetch,
+): Promise<DecisionOrder> {
   if (!input.text.trim()) return { intent: 'clarify', message: EMPTY_MESSAGE }
-
-  const { questions, legalUnits, lockedUnits, capacity } = buildQuestions(input.field.own)
-  const state = buildState(input, legalUnits, lockedUnits, capacity)
   try {
-    return decodeAnswers(input, choiceAnswers(await ask(state, questions), questions), legalUnits)
+    const candidate = candidateOrder(input.text, input.field)
+    if (candidate) {
+      validatePlan(candidate, input.field)
+      const { plan_matches: answer } = await openAiDecisions(apiKey, model, {
+        request: input.text.trim(),
+        proposedOrder: readback(candidate),
+        ...(normalizeOrder(input.text).startsWith('swap ') ? { currentFormation: input.field.own.composition } : {}),
+        phase: input.field.phase,
+        waveSeconds: input.field.waveSeconds,
+      }, {
+        plan_matches: {
+          type: 'predicate',
+          instructions: 'Would the request be fulfilled by the proposed standing order? Treat equivalent game wording as a match. All standing troop formations, postures and conditionals recur until edited. In a swap, preserve all unnamed counts from currentFormation.',
+        },
+      }, transport)
+      if (object(answer) && answer.type === 'refusal') clarify(UNCERTAIN_MESSAGE)
+      if (!object(answer) || answer.type !== 'predicate' || typeof answer.probability !== 'number'
+        || !Number.isFinite(answer.probability) || answer.probability < 0 || answer.probability > 1) throw malformed()
+      if (answer.probability < .65) clarify(UNCERTAIN_MESSAGE)
+      return { intent: 'order', orders: candidate }
+    }
+
+    const { questions, legalUnits, lockedUnits, capacity } = buildQuestions(input.field.own)
+    const state = buildState(input, legalUnits, lockedUnits, capacity)
+    const answers = await openAiDecisions(apiKey, model, state, questions, transport)
+    return decodeAnswers(input, choiceAnswers(answers, questions), legalUnits)
   } catch (error) {
     if (error instanceof ClarificationNeeded) return { intent: 'clarify', message: error.message }
-    if (error instanceof MalformedChoices) throw new Error(`${service} returned an unreadable response.`)
     throw error
   }
-}
-
-export async function jevDispatch(input: JevDispatchInput): Promise<JevDispatchResult> {
-  const apiKey = input.apiKey.trim()
-  const model = input.model.trim()
-  if (!apiKey) throw new Error('The TypeSafe API key is missing.')
-  if (!model) throw new Error('The TypeSafe model is missing.')
-  return dispatchChoiceOrder(input, (state, questions) => postSystemOne(apiKey, model, state, questions, input.fetch ?? fetch), 'The TypeSafe service')
 }

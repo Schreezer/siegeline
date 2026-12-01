@@ -1,6 +1,9 @@
 import { object } from '../game/validate.js'
 
-export type ChoiceQuestions = Record<string, { type: 'choice'; instructions: string; criteria: Record<string, string> }>
+export type DecisionQuestion =
+  | { type: 'choice'; instructions: string; criteria: Record<string, string> }
+  | { type: 'predicate'; instructions: string }
+export type DecisionQuestions = Record<string, DecisionQuestion>
 const api = 'https://api.openai.com/v1'
 
 async function requestOpenAi(path: string, apiKey: string, body: BodyInit, label: string, transport: typeof fetch, signal?: AbortSignal) {
@@ -32,13 +35,13 @@ async function requestOpenAi(path: string, apiKey: string, body: BodyInit, label
   }
 }
 
-export async function openAiChoices(apiKey: string, model: string, state: Record<string, unknown>, questions: ChoiceQuestions, transport = fetch) {
+export async function openAiDecisions(apiKey: string, model: string, state: Record<string, unknown>, questions: DecisionQuestions, transport = fetch) {
   const request = {
     model,
     input: [{ role: 'user', content: [{ type: 'input_json', data: state }] }],
-    questions: Object.entries(questions).map(([name, { instructions, criteria }]) => ({
-      type: 'choice', name, instructions,
-      choices: Object.entries(criteria).map(([value, description]) => ({ value, description })),
+    questions: Object.entries(questions).map(([name, question]) => ({
+      type: question.type, name, instructions: question.instructions,
+      ...(question.type === 'choice' ? { choices: Object.entries(question.criteria).map(([value, description]) => ({ value, description })) } : {}),
     })),
   }
   const payload = await requestOpenAi('decisions', apiKey, JSON.stringify(request), 'OpenAI Decisions', transport)
@@ -48,6 +51,10 @@ export async function openAiChoices(apiKey: string, model: string, state: Record
   for (const answer of payload.answers) {
     if (!object(answer) || typeof answer.name !== 'string' || !Object.hasOwn(questions, answer.name)) continue
     if (Object.hasOwn(answers, answer.name)) throw new Error('OpenAI Decisions returned duplicate answers.')
+    if (answer.type === 'predicate' || answer.type === 'refusal') {
+      answers[answer.name] = answer.type === 'predicate' ? { type: 'predicate', probability: answer.probability } : { type: 'refusal' }
+      continue
+    }
     const probabilities = Array.isArray(answer.probabilities)
       ? Object.fromEntries(answer.probabilities.filter(entry => object(entry) && typeof entry.value === 'string')
         .map(entry => [entry.value, entry.probability]))

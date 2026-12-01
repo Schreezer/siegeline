@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { openAiChoices, transcribeOrder } from '../src/server/openai.js'
+import { openAiDecisions, transcribeOrder } from '../src/server/openai.js'
 
 test('OpenAI Decisions sends the named choices and normalizes provider probabilities', async () => {
   const state = { order: 'Hold at midfield.', wave: 4 }
@@ -18,7 +18,7 @@ test('OpenAI Decisions sends the named choices and normalizes provider probabili
       probabilities: [{ value: 'hold', probability: .98 }, { value: 'march', probability: .02 }] }] })
   }
 
-  const answers = await openAiChoices('test-openai', 'gpt-6-luna', state, questions, transport)
+  const answers = await openAiDecisions('test-openai', 'gpt-6-luna', state, questions, transport)
   assert.deepEqual(answers.posture, { type: 'choice', choice: 'hold', confidence: .94, probabilities: { hold: .98, march: .02 } })
 })
 

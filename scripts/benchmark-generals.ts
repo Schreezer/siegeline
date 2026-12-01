@@ -1,10 +1,11 @@
 import { performance } from 'node:perf_hooks'
+import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import { focusedScoutReport, type ScoutFocus } from '../src/game/scout.js'
 import { applyCommand, createGame } from '../src/game/sim.js'
 import type { Composition, GameState, GeneralReply, Personality, StandingOrders, Tier } from '../src/game/types.js'
-import { generalProviderEnabled, orderWithProvider, type GeneralProvider } from '../src/server/general.js'
+import { generalProviderEnabled, orderWithProvider } from '../src/server/general.js'
 
 type Expected = { orders: StandingOrders } | { scout: ScoutFocus } | { clarify: true }
 type TestOrder = { name: string; text: string; expected: Expected; keep?: Tier; hold?: boolean }
@@ -67,12 +68,12 @@ export function latencyStats(samples: readonly number[]) {
   }
 }
 
-async function measure(provider: GeneralProvider, order: TestOrder): Promise<Result> {
+async function measure(dispatch: typeof orderWithProvider, order: TestOrder): Promise<Result> {
   const state = fixtureState(order)
   const personality: Personality = 'cautious'
   const start = performance.now()
   try {
-    const reply = await orderWithProvider(provider, state, 0, order.text, personality)
+    const reply = await dispatch('openai', state, 0, order.text, personality)
     const elapsed = performance.now() - start
     return { elapsed, status: matchesExpected(state, reply, order.expected) ? 'match' : 'mismatch' }
   } catch {
@@ -81,33 +82,32 @@ async function measure(provider: GeneralProvider, order: TestOrder): Promise<Res
 }
 
 async function main() {
-  const missing = [
-    ...(!generalProviderEnabled('anthropic') ? ['ANTHROPIC_API_KEY'] : []),
-    ...(!generalProviderEnabled('jev') ? ['TYPESAFE_API_KEY'] : []),
-  ]
-  if (missing.length) {
-    console.error(`Live comparison requires ${missing.join(' and ')}. No model calls made.`)
+  const baselineDir = process.argv[2]
+  if (!baselineDir || !generalProviderEnabled('openai')) {
+    console.error('Usage: npm run benchmark:generals -- <baseline checkout>. Requires OPENAI_API_KEY.')
     process.exitCode = 1
     return
   }
 
-  const providers = ['anthropic', 'jev'] as const
-  const results = { anthropic: [] as Result[], jev: [] as Result[] }
+  const baseline: { orderWithProvider: typeof orderWithProvider } = await import(pathToFileURL(resolve(baselineDir, 'src/server/general.ts')).href)
+  const paths = ['previous', 'current'] as const
+  const dispatchers = { previous: baseline.orderWithProvider, current: orderWithProvider }
+  const results = { previous: [] as Result[], current: [] as Result[] }
   const rows = []
   for (const [index, order] of testOrders.entries()) {
-    const orderOfCalls = index % 2 ? providers.toReversed() : providers
-    for (const provider of orderOfCalls) results[provider].push(await measure(provider, order))
-    rows.push({ order: order.name, anthropic: results.anthropic[index].status, jev: results.jev[index].status })
+    const orderOfCalls = index % 2 ? paths.toReversed() : paths
+    for (const path of orderOfCalls) results[path].push(await measure(dispatchers[path], order))
+    rows.push({ order: order.name, previous: results.previous[index].status, current: results.current[index].status })
   }
 
   console.table(rows)
-  console.table(providers.map(provider => {
-    const values = results[provider]
+  console.table(paths.map(path => {
+    const values = results[path]
     const correct = values.filter(result => result.status === 'match').length
     const completed = values.filter(result => result.status !== 'error')
     const { median, p95 } = latencyStats(completed.map(result => result.elapsed))
     return {
-      provider, correct, total: values.length, accuracy: `${Math.round(100 * correct / values.length)}%`,
+      path, correct, total: values.length, accuracy: `${(100 * correct / values.length).toFixed(1)}%`,
       errors: values.length - completed.length,
       medianMs: median === null ? null : Math.round(median), p95Ms: p95 === null ? null : Math.round(p95),
     }

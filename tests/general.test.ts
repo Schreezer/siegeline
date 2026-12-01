@@ -31,24 +31,26 @@ test('the general sees the opening countdown and the recurring wave countdown', 
 })
 
 test('provider selection uses its own key and leaves the Anthropic rival independent', async () => {
-  const keys = ['GENERAL_PROVIDER', 'ANTHROPIC_API_KEY', 'ANTHROPIC_RIVAL_MODEL', 'TYPESAFE_API_KEY'] as const
+  const keys = ['GENERAL_PROVIDER', 'ANTHROPIC_API_KEY', 'ANTHROPIC_RIVAL_MODEL', 'OPENAI_API_KEY'] as const
   const previous = keys.map(key => [key, process.env[key]] as const)
   try {
     delete process.env.GENERAL_PROVIDER
     process.env.ANTHROPIC_API_KEY = 'test-anthropic'
     process.env.ANTHROPIC_RIVAL_MODEL = 'test-rival-model'
-    delete process.env.TYPESAFE_API_KEY
-    assert.equal(generalEnabled(), true)
-
-    process.env.GENERAL_PROVIDER = 'jev'
+    delete process.env.OPENAI_API_KEY
     assert.equal(generalEnabled(), false)
     assert.equal(rivalEnabled(), true)
     const state = createGame()
     await assert.rejects(generalOrder(state, 0, 'Hold at midfield.', 'cautious'), /disabled/)
     assert.match((await generalScout(state, 0)).message, /off the field/)
 
+    process.env.GENERAL_PROVIDER = 'anthropic'
+    assert.equal(generalEnabled(), true)
+
     delete process.env.ANTHROPIC_API_KEY
-    process.env.TYPESAFE_API_KEY = 'test-typesafe'
+    assert.equal(generalEnabled(), false)
+    delete process.env.GENERAL_PROVIDER
+    process.env.OPENAI_API_KEY = 'test-openai'
     assert.equal(generalEnabled(), true)
     assert.equal(rivalEnabled(), false)
 
