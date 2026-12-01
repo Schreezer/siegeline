@@ -1,4 +1,4 @@
-import { FIRST_WAVE_AT, PHASE_NAMES, TICK_RATE, UNIT, incomeAfterUpkeep } from '../game/catalog.js'
+import { FIRST_WAVE_AT, HOLD_UPKEEP, PHASE_NAMES, REBUILD_HEALTH, SUDDEN_MINUTE, TICK_RATE, UNIT, WAVE_SECONDS, WAVE_TICKS, incomeAfterUpkeep } from '../game/catalog.js'
 import { createBot } from '../game/bot.js'
 import { matchView } from '../game/protocol.js'
 import type { Difficulty, MatchView, ServerMessage } from '../game/protocol.js'
@@ -99,7 +99,7 @@ root.innerHTML = `
     </div>
     <div id="orders" hidden></div>
     <div role="status" id="toast" class="toast" hidden></div>
-    <footer class="lobby-footer" id="lobby-footer"><span>1v1 strategy</span><span>30-second waves</span><span>15–25 minute battles</span></footer>
+    <footer class="lobby-footer" id="lobby-footer"><span>1v1 strategy</span><span>${WAVE_SECONDS}-second waves</span><span>15–25 minute battles</span></footer>
   </div>
   <dialog id="guide" class="guide">
     <form method="dialog"><button type="submit" class="utility close-guide" aria-label="Close field guide">×</button></form>
@@ -108,11 +108,11 @@ root.innerHTML = `
     <p>Destroy the rival keep. Three towers stand between your army and its gate.</p>
     <dl>
       <dt>Draft a wave</dt><dd>Choose a recurring formation in Army. Units are paid for when they deploy. Leave enough gold in the bank for the next wave.</dd>
-      <dt>Time the push</dt><dd>March through midfield or hold there and release several waves together. Each formation holding at midfield costs 10% of passive income.</dd>
+      <dt>Time the push</dt><dd>March through midfield or hold there and release several waves together. Each formation holding at midfield costs ${HOLD_UPKEEP * 100}% of passive income.</dd>
       <dt>Counter their line</dt><dd>Shieldbearers draw tower fire. Archers punish footmen. Cavalry hunt ranged troops. Mages hit clusters. Sappers and rams break structures.</dd>
-      <dt>Grow the keep</dt><dd>Spend gold on income or upgrades. Higher Keep tiers unlock slots, troops, defenses and a doctrine.</dd>
+      <dt>Grow the keep</dt><dd>Spend gold on income or upgrades. Higher Keep tiers unlock slots, troops, defenses and a doctrine. Rebuilt turrets return with ${REBUILD_HEALTH * 100}% health.</dd>
       <dt>Command the field</dt><dd>Fire Bombard by choosing a point on the lane. Aim Repair at one of your own damaged turrets. Rally and Recall act immediately.</dd>
-      <dt>Sudden siege</dt><dd>Keep defenses soften as the match goes on. After 20 minutes, structures take increasing damage, Bombard recharges faster, and fallen towers stay down.</dd>
+      <dt>Sudden siege</dt><dd>Keep defenses soften as the match goes on. At minute ${SUDDEN_MINUTE}, structures take increasing damage, Bombard hits structures harder and recharges faster, and Repair restores less. Fallen towers stay down during sudden siege.</dd>
     </dl>
   </dialog>
   <dialog class="guide planner" id="planner"></dialog>`
@@ -256,7 +256,7 @@ function render(view: MatchView) {
   const nextWave = Math.max(0, view.nextWaveAt - view.tick)
   text('wave-index', `WAVE ${String(view.wave + 1).padStart(2, '0')}`)
   text('next-wave', mmss(Math.ceil(nextWave / TICK_RATE)))
-  element('wave-progress').style.width = `${100 - nextWave / (view.wave ? 300 : FIRST_WAVE_AT) * 100}%`
+  element('wave-progress').style.width = `${100 - nextWave / (view.wave ? WAVE_TICKS : FIRST_WAVE_AT) * 100}%`
   if (lastUpdateSeconds !== second) {
     lastUpdateSeconds = second
     const friendly = view.units.filter(unit => unit.side === view.side).length

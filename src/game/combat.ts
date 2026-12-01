@@ -36,6 +36,7 @@ const RALLY_MULTIPLIER = 1.3
 const BOMBARD_RADIUS = 4.2
 const BOMBARD_DAMAGE = 105
 const BOMBARD_STRUCTURE_DAMAGE = 170
+const SUDDEN_BOMBARD_STRUCTURE_DAMAGE = 450
 const TURRET_TIER_DAMAGE = .22
 const BLOCK_SEPARATION = .45
 const CAVALRY_FLANK_AHEAD = 9
@@ -354,11 +355,12 @@ function collectEffectActions(state: GameState, units: Unit[], damage: DamageInt
       const falloff = 1 - .45 * laneDistance(unit.x, x) / BOMBARD_RADIUS
       damage.push({ target: { type: 'unit', unit }, amount: quantize(BOMBARD_DAMAGE * falloff), sourceSide: effect.side })
     }
+    const bombardDamage = state.phase === 'sudden' ? SUDDEN_BOMBARD_STRUCTURE_DAMAGE : BOMBARD_STRUCTURE_DAMAGE
     for (const target of enemyStructures(state, effect.side)) {
       const distance = laneDistance(target.x, x)
       if (distance > BOMBARD_RADIUS) continue
       const falloff = 1 - .45 * distance / BOMBARD_RADIUS
-      const structureDamage = target.type === 'keep' ? BOMBARD_STRUCTURE_DAMAGE * .52 * keepVulnerability(state.tick) : BOMBARD_STRUCTURE_DAMAGE
+      const structureDamage = target.type === 'keep' ? bombardDamage * .52 * keepVulnerability(state.tick) : bombardDamage
       damage.push({ target, amount: structureDamage * falloff * structuresMultiplier(state.tick), sourceSide: effect.side })
     }
     emit(state, 'impact', 'Bombard hits the lane', effect.side, x)

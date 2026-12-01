@@ -5,7 +5,6 @@ import {
   ABILITY,
   DOCTRINE,
   DOCTRINES,
-  GATE_X,
   SLOTS,
   TICK_RATE,
   TURRET,
@@ -14,10 +13,9 @@ import {
   UNIT,
   UNIT_KINDS,
   UPGRADES,
-  baseIncome,
+  incomeAfterUpkeep,
   compositionCost,
   compositionSlots,
-  direction,
   isRamReady,
   rebuildCost,
   rebuildTicks,
@@ -28,6 +26,7 @@ import {
   upgradeCost,
   waveSlots,
 } from '../game/catalog.js'
+import { heldWaveCount } from '../game/sim.js'
 import type { MatchView } from '../game/protocol.js'
 import type {
   Ability,
@@ -294,11 +293,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
   }
 
   function heldWaves(arrived = false) {
-    if (!view) return 0
-    const sign = direction(view.side)
-    return new Set(view.units.filter(unit => unit.side === view!.side && unit.stance !== 'march'
-      && (!arrived || (unit.stance === 'hold' ? unit.x * sign >= -1 : unit.x * sign <= -GATE_X + 1)))
-      .map(unit => unit.wave)).size
+    return view ? heldWaveCount(view, view.side, arrived) : 0
   }
 
   function currentComposition() {
@@ -775,8 +770,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     const used = compositionSlots(composition)
     const capacity = waveSlots(own.keep)
     const cost = compositionCost(composition, own.doctrine)
-    const upkeep = 1 - Math.min(.8, heldWaves(true) * .1)
-    const income = baseIncome(own.mine) * upkeep
+    const income = incomeAfterUpkeep(own.mine, heldWaves(true))
     refs.gold.textContent = String(Math.floor(own.gold))
     refs.wave.textContent = `${view.wave + 1} · ${seconds(view.nextWaveAt - view.tick)}s`
     refs.income.textContent = `+${Number(income.toFixed(1))}/s`
@@ -807,8 +801,8 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
       card.meta.textContent = `${definition.slots} slot${definition.slots === 1 ? '' : 's'} · Keep ${ROMAN[definition.tier]}`
       card.root.classList.toggle('is-locked', locked)
       card.root.classList.toggle('is-empty', count === 0)
-      card.root.classList.toggle('is-waiting', kind === 'ram' && !locked && !isRamReady(own, view.wave))
-      card.note.textContent = locked ? `Requires Keep ${ROMAN[definition.tier]}` : kind === 'ram' && !isRamReady(own, view.wave) ? 'Not eligible next wave' : addReason === 'Wave full' ? 'Wave full' : ''
+      card.root.classList.toggle('is-waiting', kind === 'ram' && !locked && !isRamReady(own, view.wave + 1))
+      card.note.textContent = locked ? `Requires Keep ${ROMAN[definition.tier]}` : kind === 'ram' && !isRamReady(own, view.wave + 1) ? 'Not eligible next wave' : addReason === 'Wave full' ? 'Wave full' : ''
       setActionable(card.add, addReason)
       setActionable(card.remove, removeReason)
       card.chip.hidden = count === 0

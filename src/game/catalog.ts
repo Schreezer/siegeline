@@ -1,16 +1,21 @@
 import type { Ability, Composition, Doctrine, GameEventKind, GameState, Phase, Player, Side, Tier, TurretKind, TurretSlot, UnitKind, Upgrade } from './types.js'
 
 export const TICK_RATE = 10
-export const WAVE_TICKS = 30 * TICK_RATE
+export const WAVE_SECONDS = 15
+export const WAVE_TICKS = WAVE_SECONDS * TICK_RATE
+export const HOLD_UPKEEP = .06
+export const REBUILD_HEALTH = .65
 export const KEEP_X = 65
 export const GATE_X = 51
 export const MIDFIELD = 0
 export const TURRET_X = [17, 34, 51] as const
 export const TURRET_NAMES = ['Outer', 'Inner', 'Gate'] as const
 export const FIRST_WAVE_AT = 8 * TICK_RATE
-export const SUDDEN_AT = 20 * 60 * TICK_RATE
+export const SUDDEN_MINUTE = 19
+export const SUDDEN_AT = SUDDEN_MINUTE * 60 * TICK_RATE
+export const SUDDEN_BOMBARD_COOLDOWN = 35 * TICK_RATE
 export const MAX_TICKS = 25 * 60 * TICK_RATE
-export const BASE_KEEP_HP = 4000
+export const BASE_KEEP_HP = 6000
 export const SIDES = [0, 1] as const
 export const SLOTS = [0, 1, 2] as const
 export const UNIT_KINDS = ['footman', 'archer', 'shieldbearer', 'cavalry', 'mage', 'healer', 'sapper', 'ram'] as const
@@ -20,23 +25,23 @@ export const DOCTRINES = ['swarm', 'siege', 'fortress'] as const
 export const UPGRADES = ['keep', 'mine', 'weapons', 'armor'] as const
 export const PHASE_NAMES: Record<Phase, string> = { opening: 'Opening', mid: 'Midgame', late: 'Late game', sudden: 'Sudden siege' }
 export const UNIT: Record<UnitKind, { name: string; role: string; slots: number; cost: number; tier: Tier; hp: number; damage: number; range: number; speed: number; interval: number }> = {
-  footman: { name: 'Footman', role: 'Front line', slots: 1, cost: 27, tier: 1, hp: 104, damage: 18, range: 1.55, speed: 3.25, interval: 10 },
-  archer: { name: 'Archer', role: 'Ranged', slots: 1, cost: 30, tier: 1, hp: 61, damage: 17, range: 8.2, speed: 3.0, interval: 12 },
-  shieldbearer: { name: 'Shieldbearer', role: 'Draws turret fire', slots: 2, cost: 52, tier: 1, hp: 250, damage: 18, range: 1.5, speed: 2.55, interval: 13 },
-  cavalry: { name: 'Cavalry', role: 'Flanks ranged units', slots: 2, cost: 59, tier: 2, hp: 142, damage: 28, range: 1.8, speed: 5.1, interval: 12 },
-  mage: { name: 'Mage', role: 'Area damage', slots: 2, cost: 70, tier: 2, hp: 73, damage: 25, range: 7.2, speed: 2.8, interval: 17 },
-  healer: { name: 'Healer', role: 'Restores allies', slots: 1, cost: 40, tier: 2, hp: 65, damage: 16, range: 6.7, speed: 2.85, interval: 12 },
-  sapper: { name: 'Sapper', role: 'Breaks structures and shields', slots: 1, cost: 41, tier: 1, hp: 76, damage: 115, range: 1.85, speed: 3.7, interval: 10 },
-  ram: { name: 'Siege Ram', role: 'Breaks towers', slots: 4, cost: 118, tier: 3, hp: 377, damage: 93, range: 2.1, speed: 2.05, interval: 17 },
+  footman: { name: 'Footman', role: 'Front line', slots: 1, cost: 14, tier: 1, hp: 104, damage: 18, range: 1.55, speed: 3.25, interval: 10 },
+  archer: { name: 'Archer', role: 'Ranged', slots: 1, cost: 15, tier: 1, hp: 61, damage: 17, range: 8.2, speed: 3.0, interval: 12 },
+  shieldbearer: { name: 'Shieldbearer', role: 'Draws turret fire', slots: 2, cost: 26, tier: 1, hp: 250, damage: 18, range: 1.5, speed: 2.55, interval: 13 },
+  cavalry: { name: 'Cavalry', role: 'Flanks ranged units', slots: 2, cost: 30, tier: 2, hp: 142, damage: 28, range: 1.8, speed: 5.1, interval: 12 },
+  mage: { name: 'Mage', role: 'Area damage', slots: 2, cost: 35, tier: 2, hp: 73, damage: 25, range: 7.2, speed: 2.8, interval: 17 },
+  healer: { name: 'Healer', role: 'Restores allies', slots: 1, cost: 20, tier: 2, hp: 65, damage: 16, range: 6.7, speed: 2.85, interval: 12 },
+  sapper: { name: 'Sapper', role: 'Breaks structures and shields', slots: 1, cost: 21, tier: 1, hp: 76, damage: 115, range: 1.85, speed: 3.7, interval: 10 },
+  ram: { name: 'Siege Ram', role: 'Breaks towers', slots: 4, cost: 59, tier: 3, hp: 377, damage: 93, range: 2.1, speed: 2.05, interval: 17 },
 }
 export const TURRET: Record<TurretKind, { name: string; role: string; cost: number; hp: number; damage: number; range: number; minRange: number; interval: number }> = {
-  arrow: { name: 'Arrow', role: 'Single target', cost: 165, hp: 780, damage: 22, range: 10.5, minRange: 0, interval: 12 },
-  mortar: { name: 'Mortar', role: 'Area damage', cost: 195, hp: 765, damage: 30, range: 12, minRange: 3.6, interval: 20 },
-  frost: { name: 'Frost', role: 'Slows the advance', cost: 190, hp: 802, damage: 14, range: 10.5, minRange: 0, interval: 13 },
+  arrow: { name: 'Arrow', role: 'Single target', cost: 165, hp: 1365, damage: 22, range: 10.5, minRange: 0, interval: 12 },
+  mortar: { name: 'Mortar', role: 'Area damage', cost: 195, hp: 1339, damage: 30, range: 12, minRange: 3.6, interval: 20 },
+  frost: { name: 'Frost', role: 'Slows the advance', cost: 190, hp: 1404, damage: 14, range: 10.5, minRange: 0, interval: 13 },
 }
 export const DOCTRINE: Record<Doctrine, { name: string; role: string; cost: number }> = {
   swarm: { name: 'Swarm', role: 'Footmen and archers cost 20% less', cost: 135 },
-  siege: { name: 'Siege', role: 'Rams deploy every 2 waves', cost: 135 },
+  siege: { name: 'Siege', role: 'Rams deploy every 60 seconds', cost: 135 },
   fortress: { name: 'Fortress', role: 'Turrets gain 30% HP and rebuild sooner', cost: 135 },
 }
 export const ABILITY: Record<Ability, { name: string; role: string; cooldown: number }> = {
@@ -63,12 +68,13 @@ export const rebuildTicks = (doctrine: Doctrine | null) => (doctrine === 'fortre
 export const rebuildCost = (kind: TurretKind, tier: Tier) => Math.ceil(TURRET[kind].cost * (1 + (tier - 1) * .35) * .6)
 export const turretUpgradeCost = (kind: TurretKind, tier: Tier) => Math.ceil(TURRET[kind].cost * (.85 + (tier - 1) * .35))
 export const swapCost = (kind: TurretKind) => Math.ceil(TURRET[kind].cost * .6)
-export const baseIncome = (mine: number) => 8 + [0, 2, 5, 9][mine]
-export const incomeAfterUpkeep = (mine: number, held: number) => baseIncome(mine) * Math.max(0, 1 - .1 * held)
+export const baseIncome = (mine: number) => 9 + [0, 2, 4, 7][mine]
+export const incomeAfterUpkeep = (mine: number, held: number) => baseIncome(mine) * Math.max(0, 1 - HOLD_UPKEEP * held)
 export const upgradeCost = (player: Pick<Player, Upgrade>, kind: Upgrade) => UPGRADE[kind].costs[kind === 'keep' ? player.keep - 1 : player[kind]] as number | undefined
-export const isRamReady = (player: Pick<Player, 'lastRamWave' | 'doctrine'>, wave: number) => wave - player.lastRamWave >= (player.doctrine === 'siege' ? 2 : 3)
-export const structuresMultiplier = (tick: number) => tick >= SUDDEN_AT ? 1 + .1 * (1 + Math.floor((tick - SUDDEN_AT) / (60 * TICK_RATE))) : 1
-export const keepVulnerability = (tick: number) => Math.min(1, .1 + tick / (23 * 60 * TICK_RATE) * .9)
+export const ramWaveInterval = (doctrine: Doctrine | null) => Math.ceil((doctrine === 'siege' ? 60 : 90) / WAVE_SECONDS)
+export const isRamReady = (player: Pick<Player, 'lastRamWave' | 'doctrine'>, wave: number) => wave - player.lastRamWave >= ramWaveInterval(player.doctrine)
+export const structuresMultiplier = (tick: number) => tick >= SUDDEN_AT ? 1 + .35 * (1 + Math.floor((tick - SUDDEN_AT) / (60 * TICK_RATE))) : 1
+export const keepVulnerability = (tick: number) => Math.min(1, .08 + (tick / (23 * 60 * TICK_RATE)) ** 2 * .92)
 export const getPhase = (tick: number): Phase => tick >= SUDDEN_AT ? 'sudden' : tick >= 12 * 60 * TICK_RATE ? 'late' : tick >= 4 * 60 * TICK_RATE ? 'mid' : 'opening'
 export function emit(state: GameState, kind: GameEventKind, text: string, side?: Side, x?: number) {
   state.events.push({ id: state.nextId++, tick: state.tick, kind, text, side, x })

@@ -35,8 +35,8 @@ test('mirrored lethal attacks resolve simultaneously and credit both sides', () 
   assert.equal(state.units.length, 0)
   assert.equal(state.players[0].stats.kills, 1)
   assert.equal(state.players[1].stats.kills, 1)
-  assert.equal(state.players[0].gold, 306)
-  assert.equal(state.players[1].gold, 306)
+  assert.equal(state.players[0].gold, 303)
+  assert.equal(state.players[1].gold, 303)
 })
 
 test('hold formations stop at midfield and recalled formations walk to their gate', () => {
@@ -169,7 +169,7 @@ test('bombard resolves at its marked position, awards the kill, and expires', ()
 
   assert.equal(state.units.includes(target), false)
   assert.equal(state.players[0].stats.kills, 1)
-  assert.equal(state.players[0].gold, 306)
+  assert.equal(state.players[0].gold, 303)
   assert.equal(state.effects.length, 0)
   assert.ok(state.events.some(event => event.kind === 'impact' && event.x === 0))
 })
@@ -210,7 +210,7 @@ test('the losing side earns the comeback bounty when two towers behind', () => {
   addUnit(state, 0, 'archer', 0)
   addUnit(state, 1, 'footman', 1, { hp: 3 })
   stepCombat(state)
-  assert.equal(state.players[0].gold, 307)
+  assert.equal(state.players[0].gold, 304)
 })
 
 test('rally increases movement and shortens attack cooldowns while active', () => {

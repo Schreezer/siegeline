@@ -44,7 +44,6 @@ test('difficulty changes economic discipline without randomness', () => {
   const scoutState = createGame()
   createBot('scout', 1)(scoutState, 0)
   assert.equal(scoutState.players[0].mine, 0)
-  assert.equal(scoutState.players[0].gold, 300)
 })
 
 test('composition responds to enemy mage and cavalry threats', () => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { FIRST_WAVE_AT, SUDDEN_AT, TICK_RATE, UNIT } from '../src/game/catalog.js'
+import { ABILITY, FIRST_WAVE_AT, REBUILD_HEALTH, SUDDEN_AT, SUDDEN_BOMBARD_COOLDOWN, TICK_RATE, UNIT } from '../src/game/catalog.js'
 import { applyCommand, createGame, stepGame } from '../src/game/sim.js'
 import type { GameState, Unit } from '../src/game/types.js'
 
@@ -54,11 +54,11 @@ test('midfield stacks reduce passive income and release the whole stack', () => 
   const state = createGame()
   state.units.push(holding(state, 1), holding(state, 2))
   advance(state, TICK_RATE)
-  assert.ok(Math.abs(state.players[0].gold - 306.4) < 1e-6)
+  assert.ok(Math.abs(state.players[0].gold - 307.92) < 1e-6)
   assert.ok(applyCommand(state, 0, { type: 'release' }).ok)
   assert.ok(state.units.every(unit => unit.stance === 'march'))
   advance(state, 2 * TICK_RATE)
-  assert.ok(Math.abs(state.players[0].gold - 314.4) < 1e-6)
+  assert.ok(Math.abs(state.players[0].gold - 316.92) < 1e-6)
 })
 test('turret swaps complete after the refit and rebuilds require a safe cooldown', () => {
   const state = createGame()
@@ -77,9 +77,39 @@ test('turret swaps complete after the refit and rebuilds require a safe cooldown
   assert.equal(applyCommand(state, 0, rebuild).ok, false)
   state.units = []
   assert.ok(applyCommand(state, 0, rebuild).ok)
+  assert.equal(turret.hp, turret.maxHp * REBUILD_HEALTH)
   turret.hp = 0
   turret.destroyedAt = state.tick - 50 * TICK_RATE
   state.tick = SUDDEN_AT - 1
   stepGame(state)
   assert.equal(applyCommand(state, 0, rebuild).ok, false)
+})
+
+test('sudden siege accelerates attacks on structures and reduces turret repair', () => {
+  function exchange(tick: number) {
+    const state = createGame()
+    state.tick = tick - 1
+    state.nextWaveAt = tick + 10 * TICK_RATE
+    stepGame(state)
+    const target = state.turrets[1][0]
+    const repaired = state.turrets[0][0]
+    repaired.hp = repaired.maxHp / 2
+    const beforeRepair = repaired.hp
+    assert.ok(applyCommand(state, 0, { type: 'ability', ability: 'bombard', x: target.x }).ok)
+    assert.ok(applyCommand(state, 0, { type: 'ability', ability: 'repair', slot: 0 }).ok)
+    advance(state, tick + 8 * TICK_RATE)
+    return {
+      cooldown: state.players[0].cooldowns.bombard - tick,
+      damage: target.maxHp - target.hp,
+      repaired: repaired.hp - beforeRepair,
+    }
+  }
+
+  const opening = exchange(1)
+  const sudden = exchange(SUDDEN_AT)
+  assert.equal(opening.cooldown, ABILITY.bombard.cooldown)
+  assert.equal(sudden.cooldown, SUDDEN_BOMBARD_COOLDOWN)
+  assert.equal(opening.damage, 170)
+  assert.equal(sudden.damage, 607.5)
+  assert.ok(sudden.repaired < opening.repaired)
 })

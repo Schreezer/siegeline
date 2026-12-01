@@ -24,12 +24,12 @@ Open the app using the host computer's LAN address on port **8787**. Select **In
 
 ## Command
 
-- **Army** changes the draft for the next wave. The first wave leaves at eight seconds, with a new wave every 30 seconds after that. Each unit occupies slots and costs gold at deployment.
-- **Hold at midfield** stages your formations. **Release** sends them together. Held formations lower passive income.
-- **Keep** upgrades open troops and slots. Mines add income. At Keep II, choose one doctrine.
-- **Defenses** lets you refit, upgrade, and rebuild turrets. Rebuilds require a safe area and end at sudden siege. Abilities include Rally, Bombard, Repair, and Recall.
+- **Army** changes the draft for the next wave. The first wave leaves at eight seconds, with a new wave every 15 seconds after that. Each unit occupies slots and costs gold at deployment.
+- **Hold at midfield** stages your formations. **Release** sends them together. Each formation held at midfield reduces passive income by 6%.
+- **Keep** upgrades open troops and slots. Base income is 9 gold per second, rising to 11, 13, and 16 with mine upgrades. At Keep II, choose one doctrine.
+- **Defenses** lets you refit, upgrade, and rebuild turrets. Rebuilds require a safe area, restore 65% health, and end at sudden siege. Abilities include Rally, Bombard, Repair, and Recall.
 - **Scout** reports enemy activity. Use Zoom to get a closer view of the fighting.
-- At 20 minutes, sudden siege increases structure damage, speeds up Bombard, and ends rebuilding. A destroyed Keep decides the battle. A match with two standing Keeps ends in a draw at 25 minutes.
+- At 19 minutes, sudden siege increases structure damage, strengthens and speeds up Bombard against structures, and weakens Repair. A destroyed Keep decides the battle. A match with two standing Keeps ends in a draw at 25 minutes.
 
 ## Anthropic general
 

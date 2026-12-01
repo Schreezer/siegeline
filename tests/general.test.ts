@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseDispatch, readback } from '../src/server/general.js'
+import { setImmediate } from 'node:timers/promises'
+import { FIRST_WAVE_AT, TICK_RATE, WAVE_SECONDS } from '../src/game/catalog.js'
+import { createGame, stepGame } from '../src/game/sim.js'
+import { generalSnapshot, parseDispatch, readback } from '../src/server/general.js'
+import { createRival } from '../src/server/rival.js'
 
 test('accepts a validated standing order and builds the readback from its actual settings', () => {
   const orders = { posture: 'hold', releaseAt: 2, composition: { archer: 4, shieldbearer: 1 } } as const
@@ -15,4 +19,39 @@ test('rejects malformed plans and scouting attempts to issue orders', () => {
   assert.throws(() => parseDispatch({ ...input, orders: { composition: { archer: -1 } } }, 'player'))
   assert.throws(() => parseDispatch({ ...input, orders: { execute: 'arbitrary' } }, 'rival'))
   assert.deepEqual(parseDispatch({ intent: 'scout', message: 'No enemy troops are on the field.' }, 'scout'), { message: 'No enemy troops are on the field.' })
+})
+
+test('the general sees the opening countdown and the recurring wave countdown', () => {
+  const state = createGame()
+  assert.equal(generalSnapshot(state, 0).secondsUntilWave, FIRST_WAVE_AT / TICK_RATE)
+  while (state.tick < FIRST_WAVE_AT) stepGame(state)
+  assert.equal(generalSnapshot(state, 0).wave, 1)
+  assert.equal(generalSnapshot(state, 0).secondsUntilWave, WAVE_SECONDS)
+})
+
+test('a rival plan stays in charge for all six waves before its next dispatch', async () => {
+  const state = createGame()
+  let dispatches = 0
+  const draft = { archer: 4, shieldbearer: 1 }
+  const rival = createRival('marshal', 1, {
+    enabled: () => true,
+    async order() {
+      dispatches++
+      return { orders: { composition: draft, posture: 'hold', releaseAt: 2 }, message: 'Hold the line.' }
+    },
+  })
+  while (state.tick < 36 * TICK_RATE) stepGame(state)
+  rival.step(state, () => undefined)
+  await setImmediate()
+  assert.deepEqual(state.players[1].pendingOrders?.composition, draft)
+
+  const finalWave = state.wave + 6
+  while (state.wave < finalWave) {
+    rival.step(state, () => undefined)
+    stepGame(state)
+  }
+  assert.equal(dispatches, 1)
+  assert.deepEqual(state.players[1].composition, draft)
+  assert.equal(state.players[1].orders.releaseAt, 2)
+  rival.dispose()
 })
