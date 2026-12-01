@@ -407,7 +407,7 @@ export function createVoiceInput(options: VoiceInputOptions): VoiceInputHandle {
   function onSurfaceKeyDown(event: KeyboardEvent) {
     if (event.key === 'Escape' && session.state() !== 'idle') cancelEveryHold()
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || !isVoiceKey(event) || isEditableTarget(event.target)) return
-    if (!event.repeat && !surfaceKeyHeld && supported()) surfaceKeyHeld = session.press()
+    if (!event.repeat && !surfaceKeyHeld) surfaceKeyHeld = session.press()
     if (surfaceKeyHeld) event.preventDefault()
   }
 

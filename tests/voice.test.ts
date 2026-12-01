@@ -154,7 +154,7 @@ class FakeField extends FakeElement {
   }
 }
 
-function domVoiceInput() {
+function domVoiceInput(options: { supported?: boolean; factory?: () => VoiceRecognitionLike | null } = {}) {
   const documentRef = new FakeDocument()
   const button = new FakeButton(documentRef) as unknown as HTMLButtonElement
   const keyTarget = new FakeElement(documentRef) as unknown as HTMLElement
@@ -170,7 +170,8 @@ function domVoiceInput() {
     label,
     status,
     feedback: message => feedback.push(message),
-    createRecognition: () => recognition,
+    createRecognition: options.factory ?? (() => recognition),
+    isSupported: () => options.supported ?? true,
     focusOnTranscript: true,
   })
   return { documentRef, button, keyTarget, label, status, field, recognition, feedback, input }
@@ -341,6 +342,17 @@ test('holding V outside editable controls starts capture and release inserts int
   assert.equal(field.focusCount, 1)
   assert.equal(label.textContent, 'Mic')
   assert.equal((button as unknown as FakeButton).attributes.get('aria-pressed'), 'false')
+  assert.equal(input.state(), 'idle')
+  input.destroy()
+})
+
+test('the V hotkey reports unsupported input without swallowing the key', () => {
+  const { keyTarget, recognition, feedback, input } = domVoiceInput({ supported: false, factory: () => null })
+  const down = keyEvent('keydown', 'v')
+  keyTarget.dispatchEvent(down)
+  assert.equal(recognition.starts, 0)
+  assert.equal(down.defaultPrevented, false)
+  assert.deepEqual(feedback, ['Voice input is not supported in this browser'])
   assert.equal(input.state(), 'idle')
   input.destroy()
 })
