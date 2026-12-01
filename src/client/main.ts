@@ -1,5 +1,9 @@
-import { FIRST_WAVE_AT, HOLD_UPKEEP, PHASE_NAMES, REBUILD_HEALTH, SUDDEN_MINUTE, TICK_RATE, UNIT, WAVE_SECONDS, WAVE_TICKS, incomeAfterUpkeep } from '../game/catalog.js'
+import {
+  ENDGAME_WAVE_SECONDS, FIRST_WAVE_AT, HOLD_UPKEEP, MAX_MINUTE, MAX_TICKS, OVERTIME_MINUTE, OVERTIME_SPEED_BOOST,
+  PHASE_NAMES, REBUILD_HEALTH, SUDDEN_AT, SUDDEN_MINUTE, TICK_RATE, UNIT, WAVE_SECONDS, incomeAfterUpkeep, isEndgame, otherSide, waveTicks,
+} from '../game/catalog.js'
 import { createBot } from '../game/bot.js'
+import { keepDamageDealt } from '../game/outcome.js'
 import { matchView } from '../game/protocol.js'
 import type { Difficulty, MatchView, ServerMessage } from '../game/protocol.js'
 import { scoutReport } from '../game/scout.js'
@@ -16,6 +20,8 @@ import './style.css'
 
 const root = document.querySelector<HTMLElement>('#app')!
 const crest = '<span class="crest" aria-hidden="true"><i></i><i></i><i></i></span>'
+const phaseKeys = Object.keys(PHASE_NAMES)
+const damageFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
 root.innerHTML = `
   <header class="topbar">
     <a class="brand" href="/" aria-label="Siegeline home">${crest}<span>SIEGELINE</span></a>
@@ -37,7 +43,7 @@ root.innerHTML = `
         <span id="phase" class="eyebrow">OPENING</span>
         <strong id="clock">00:00</strong>
         <ol class="phases" id="phases" aria-label="Match phases">
-          <li class="current" title="Opening"></li><li title="Midgame"></li><li title="Late game"></li><li title="Sudden siege"></li>
+          ${Object.values(PHASE_NAMES).map((name, index) => `<li ${index === 0 ? 'class="current" ' : ''}title="${name}"></li>`).join('')}
         </ol>
       </div>
       <div class="faction faction-right">
@@ -45,6 +51,10 @@ root.innerHTML = `
         <div><span id="right-status" class="eyebrow">EMBER</span><strong id="right-name">Ember Keep</strong></div>
         <div class="keep-health"><b id="right-health"></b><span id="right-hp">100%</span></div>
       </div>
+    </section>
+    <section class="endgame-banner" id="endgame-banner" aria-label="Endgame phase" hidden>
+      <div role="status"><strong id="endgame-phase"></strong><span id="endgame-rule"></span></div>
+      <span class="endgame-timer" id="endgame-timer" role="timer" aria-label="Time remaining in phase"></span>
     </section>
     <div class="field-layout">
       <section id="field" class="field" aria-label="Ashenfall battlefield">
@@ -81,6 +91,10 @@ root.innerHTML = `
         </section>
         <section class="result" id="result" aria-label="Match result" hidden>
           <div><span class="eyebrow">THE SIEGE ENDS</span><h2 id="result-title"></h2><p id="result-copy"></p>
+          <dl class="result-damage" id="result-damage" aria-label="Damage dealt to enemy Keep" hidden>
+            <div><dt>Keep damage you dealt</dt><dd id="result-own-damage"></dd></div>
+            <div><dt>Keep damage rival dealt</dt><dd id="result-enemy-damage"></dd></div>
+          </dl>
           <div class="lobby-actions"><button class="primary" id="return" type="button">Back to lobby</button>
           <button class="secondary" id="review-field" type="button">Review battlefield</button></div></div>
         </section>
@@ -101,7 +115,7 @@ root.innerHTML = `
     </div>
     <div id="orders" hidden></div>
     <div role="status" id="toast" class="toast" hidden></div>
-    <footer class="lobby-footer" id="lobby-footer"><span>1v1 strategy</span><span>${WAVE_SECONDS}-second waves</span><span>15–25 minute battles</span></footer>
+    <footer class="lobby-footer" id="lobby-footer"><span>1v1 strategy</span><span>${WAVE_SECONDS}-second waves</span><span>Up to ${MAX_MINUTE} minutes</span></footer>
   </div>
   <dialog id="guide" class="guide">
     <form method="dialog"><button type="submit" class="utility close-guide" aria-label="Close field guide">×</button></form>
@@ -115,7 +129,8 @@ root.innerHTML = `
       <dt>Grow the keep</dt><dd>Spend gold on income or upgrades. Higher Keep tiers unlock slots, troops, defenses and a doctrine. Rebuilt turrets return with ${REBUILD_HEALTH * 100}% health.</dd>
       <dt>Command the field</dt><dd>Fire Bombard by choosing a point on the lane. Aim Repair at one of your own damaged turrets. Rally and Recall act immediately.</dd>
       <dt>Speak an order</dt><dd>With the general enabled, hold V or the microphone button, speak, then release. Review and send the transcript to queue the order for the next wave.</dd>
-      <dt>Sudden siege</dt><dd>Keep defenses soften as the match goes on. At minute ${SUDDEN_MINUTE}, structures take increasing damage, Bombard hits structures harder and recharges faster, and Repair restores less. Fallen towers stay down during sudden siege.</dd>
+      <dt>Overtime at ${OVERTIME_MINUTE}:00</dt><dd>For five minutes, waves arrive every ${ENDGAME_WAVE_SECONDS} seconds and troops move ${OVERTIME_SPEED_BOOST * 100}% faster. Units cost less, Bombard strengthens, and fallen turrets stay down.</dd>
+      <dt>Sudden death at ${SUDDEN_MINUTE}:00</dt><dd>Keep damage escalates while ${ENDGAME_WAVE_SECONDS}-second waves continue. If both Keeps stand at ${MAX_MINUTE}:00, the player who dealt more damage to the enemy Keep wins.</dd>
     </dl>
   </dialog>
   <dialog class="guide planner" id="planner"></dialog>`
@@ -195,6 +210,7 @@ function selectMode(mode: typeof gameStatus.mode) {
   setHidden('lobby', !inLobby)
   for (const id of ['back', 'plans', 'dispatch', 'orders', 'zoom', 'field-bottom']) setHidden(id, inLobby)
   setHidden('lobby-footer', !inLobby)
+  if (inLobby) setHidden('endgame-banner', true)
 }
 function setWaiting(active: boolean, message = '') {
   waiting = active
@@ -252,11 +268,23 @@ function render(view: MatchView) {
   const second = Math.floor(view.tick / TICK_RATE)
   text('clock', formatTime(second))
   text('phase', PHASE_NAMES[view.phase])
+  const phaseIndex = phaseKeys.indexOf(view.phase)
   element('phases').querySelectorAll('li').forEach((mark, index) => {
-    const phaseIndex = ['opening', 'mid', 'late', 'sudden'].indexOf(view.phase)
     mark.classList.toggle('current', index === phaseIndex)
     mark.classList.toggle('past', index < phaseIndex)
   })
+  const showEndgame = isEndgame(view.phase) && view.winner === null
+  setHidden('endgame-banner', !showEndgame)
+  if (showEndgame) {
+    const sudden = view.phase === 'sudden'
+    element('endgame-banner').classList.toggle('sudden', sudden)
+    text('endgame-phase', PHASE_NAMES[view.phase])
+    text('endgame-rule', sudden
+      ? `Keep damage escalates · Damage tiebreak at ${MAX_MINUTE}:00`
+      : `${ENDGAME_WAVE_SECONDS}-second waves · Troops move ${OVERTIME_SPEED_BOOST * 100}% faster`)
+    const deadline = sudden ? MAX_TICKS : SUDDEN_AT
+    text('endgame-timer', formatTime(Math.max(0, Math.ceil((deadline - view.tick) / TICK_RATE))))
+  }
   for (const side of [0, 1] as const) {
     const name = side === 0 ? 'left' : 'right'
     const percent = Math.max(0, view.keeps[side].hp / view.keeps[side].maxHp * 100)
@@ -271,7 +299,7 @@ function render(view: MatchView) {
   const nextWave = Math.max(0, view.nextWaveAt - view.tick)
   text('wave-index', `WAVE ${String(view.wave + 1).padStart(2, '0')}`)
   text('next-wave', mmss(Math.ceil(nextWave / TICK_RATE)))
-  element('wave-progress').style.width = `${100 - nextWave / (view.wave ? WAVE_TICKS : FIRST_WAVE_AT) * 100}%`
+  element('wave-progress').style.width = `${Math.max(0, 100 - nextWave / (view.wave ? waveTicks(view.phase) : FIRST_WAVE_AT) * 100)}%`
   if (lastUpdateSeconds !== second) {
     lastUpdateSeconds = second
     const friendly = view.units.filter(unit => unit.side === view.side).length
@@ -294,6 +322,11 @@ function render(view: MatchView) {
     text('result-title', view.winner === 'draw' ? 'Draw' : won ? 'Victory' : 'Defeat')
     const end = view.events.findLast(event => event.kind === 'victory')
     text('result-copy', `${end?.text ?? 'The siege has ended'} · ${formatTime(second)}`)
+    setHidden('result-damage', view.endReason !== 'tiebreak')
+    if (view.endReason === 'tiebreak') {
+      text('result-own-damage', damageFormat.format(keepDamageDealt(view, view.side)))
+      text('result-enemy-damage', damageFormat.format(keepDamageDealt(view, otherSide(view.side))))
+    }
     setHidden('result', false)
     sound.play(won ? 'victory' : 'defeat')
     setAim(null)

@@ -1,10 +1,11 @@
 import {
-  ABILITIES, ABILITY, BASE_KEEP_HP, DOCTRINE, FIRST_WAVE_AT, GATE_X, KEEP_X, MAX_TICKS, PHASE_NAMES, REBUILD_HEALTH,
-  SIDES, SLOTS, SUDDEN_BOMBARD_COOLDOWN, TICK_RATE, TURRET_NAMES, TURRET_X, UNIT, UNIT_KINDS, UPGRADE, WAVE_TICKS,
-  compositionSlots, direction, emit, getPhase, incomeAfterUpkeep, isRamReady, ramWaveInterval, rebuildCost, rebuildTicks, swapCost, turretMaxHp,
-  turretSafe, turretUpgradeCost, unitCost, upgradeCost, waveSlots,
+  ABILITIES, ABILITY, BASE_KEEP_HP, DOCTRINE, ENDGAME_WAVE_TICKS, FIRST_WAVE_AT, GATE_X, KEEP_X, MAX_TICKS, PHASE_NAMES, REBUILD_HEALTH,
+  SIDES, SLOTS, ENDGAME_BOMBARD_COOLDOWN, TICK_RATE, TURRET_NAMES, TURRET_X, UNIT, UNIT_KINDS, UPGRADE, WAVE_TICKS,
+  compositionSlots, direction, emit, getPhase, incomeAfterUpkeep, isEndgame, isRamReady, rebuildCost, rebuildTicks, swapCost, turretMaxHp,
+  turretSafe, turretUpgradeCost, unitCost, upgradeCost, waveSlots, waveTicks,
 } from './catalog.js'
 import { stepCombat } from './combat.js'
+import { finishByDamage } from './outcome.js'
 import type { Ability, CommandResult, Composition, GameState, Player, Purchase, Side, Tier, Turret, TurretSlot, UnitKind } from './types.js'
 import { isCommand } from './validate.js'
 
@@ -13,7 +14,7 @@ const ok: CommandResult = { ok: true }
 const reject = (reason: string): CommandResult => ({ ok: false, reason })
 const createPlayer = (): Player => ({
   gold: 300, keep: 1, mine: 0, weapons: 0, armor: 0, doctrine: null, composition: { ...START_COMPOSITION },
-  posture: 'march', lastRamWave: 1 - ramWaveInterval(null), rallyUntil: 0, rallyWave: null,
+  posture: 'march', lastRamAt: null, rallyUntil: 0, rallyWave: null,
   cooldowns: { rally: 0, bombard: 0, repair: 0, recall: 0 },
   orders: {}, pendingOrders: null, undoOrders: null, stats: { kills: 0, turretKills: 0, spawned: 0 },
 })
@@ -24,7 +25,7 @@ function createTurret(side: Side, slot: TurretSlot): Turret {
 }
 export function createGame(): GameState {
   return {
-    tick: 0, nextWaveAt: FIRST_WAVE_AT, wave: 0, phase: 'opening', winner: null,
+    tick: 0, nextWaveAt: FIRST_WAVE_AT, wave: 0, phase: 'opening', winner: null, endReason: null,
     players: [createPlayer(), createPlayer()],
     keeps: [{ x: -KEEP_X, hp: BASE_KEEP_HP, maxHp: BASE_KEEP_HP }, { x: KEEP_X, hp: BASE_KEEP_HP, maxHp: BASE_KEEP_HP }],
     turrets: [[createTurret(0, 0), createTurret(0, 1), createTurret(0, 2)], [createTurret(1, 0), createTurret(1, 1), createTurret(1, 2)]],
@@ -83,7 +84,7 @@ function buy(state: GameState, side: Side, purchase: Purchase): CommandResult {
   const turret = turrets[purchase.slot]
   const name = TURRET_NAMES[turret.slot]
   if (purchase.kind === 'rebuild') {
-    if (state.phase === 'sudden') return reject('Rebuilding ends in sudden siege.')
+    if (isEndgame(state.phase)) return reject('Rebuilding ends when overtime starts.')
     if (turret.destroyedAt === null) return reject('This turret is intact.')
     if (state.tick - turret.destroyedAt < rebuildTicks(player.doctrine)) return reject('Rebuild cooldown is active.')
     if (!turretSafe(state.units, side, turret.slot, turret.kind, turret.tier)) return reject('Enemy units are in turret range.')
@@ -139,7 +140,7 @@ function ability(state: GameState, side: Side, kind: Ability, x?: number, slot?:
       for (const unit of state.units) if (unit.side === side && unit.stance === 'hold') unit.stance = 'recalled'
       break
   }
-  const cooldown = kind === 'bombard' && state.phase === 'sudden' ? SUDDEN_BOMBARD_COOLDOWN : ABILITY[kind].cooldown
+  const cooldown = kind === 'bombard' && isEndgame(state.phase) ? ENDGAME_BOMBARD_COOLDOWN : ABILITY[kind].cooldown
   player.cooldowns[kind] = state.tick + cooldown
   emit(state, 'ability', ABILITY[kind].name, side, x)
   return ok
@@ -173,6 +174,9 @@ export function applyCommand(state: GameState, side: Side, command: unknown): Co
     case 'ability': return ability(state, side, command.ability, command.x, command.slot)
     case 'orders': {
       if (!Object.keys(command.orders).length) return reject('The standing order is empty.')
+      if (isEndgame(state.phase) && (command.orders.rebuild?.length || command.orders.buyQueue?.some(item => item.kind === 'rebuild'))) {
+        return reject('Rebuilding ends when overtime starts.')
+      }
       for (const composition of [command.orders.composition, ...(command.orders.conditions ?? []).map(condition => condition.composition)]) {
         const error = composition && compositionError(player, composition)
         if (error) return reject(error)
@@ -207,7 +211,7 @@ function alreadyPurchased(state: GameState, side: Side, purchase: Purchase) {
     case 'doctrine': return player.doctrine !== null
     case 'turret-upgrade': return state.turrets[side][purchase.slot].tier === 3
     case 'swap': return state.turrets[side][purchase.slot].kind === purchase.turret
-    case 'rebuild': return state.phase === 'sudden' || state.turrets[side][purchase.slot].hp > 0
+    case 'rebuild': return isEndgame(state.phase) || state.turrets[side][purchase.slot].hp > 0
   }
 }
 function runOrders(state: GameState, side: Side) {
@@ -236,9 +240,9 @@ function deploy(state: GameState, side: Side, visibleUnits: GameState['units']) 
   let short = false
   for (const kind of DEPLOY_ORDER) {
     const definition = UNIT[kind]
-    if (definition.tier > player.keep || (kind === 'ram' && !isRamReady(player, state.wave))) continue
+    if (definition.tier > player.keep || (kind === 'ram' && !isRamReady(player, state.tick))) continue
     for (let count = 0; count < (composition[kind] ?? 0); count++) {
-      if (!spend(player, unitCost(kind, player.doctrine))) {
+      if (!spend(player, unitCost(kind, player.doctrine, state.phase))) {
         short = true
         break
       }
@@ -247,7 +251,7 @@ function deploy(state: GameState, side: Side, visibleUnits: GameState['units']) 
         id: state.nextId++, side, kind, wave: state.wave, x: -direction(side) * (59 + Math.floor(deployed / 6) * 1.2),
         z: FORMATION_Z[deployed], hp, maxHp: hp, nextAttack: state.tick, slowUntil: 0, stance: player.posture,
       })
-      if (kind === 'ram') player.lastRamWave = state.wave
+      if (kind === 'ram') player.lastRamAt = state.tick
       deployed++
     }
   }
@@ -264,11 +268,6 @@ function updateTurrets(state: GameState) {
     emit(state, 'upgrade', `${TURRET_NAMES[turret.slot]} turret ready`, side, turret.x)
   }
 }
-export function finishGame(state: GameState, winner: Side | 'draw', reason?: string) {
-  if (state.winner !== null) return
-  state.winner = winner
-  emit(state, 'victory', reason ?? (winner === 'draw' ? 'The siege ends in a draw' : 'The enemy Keep has fallen'), winner === 'draw' ? undefined : winner)
-}
 export function stepGame(state: GameState) {
   if (state.winner !== null) return state
   state.tick++
@@ -276,8 +275,11 @@ export function stepGame(state: GameState) {
   if (phase !== state.phase) {
     state.phase = phase
     emit(state, 'phase', PHASE_NAMES[phase])
-    // Holding remains useful for timing an attack. Sudden siege clears idle stacks.
-    if (phase === 'sudden') for (const side of SIDES) release(state, side)
+    if (phase === 'overtime') {
+      // Shorten the wave already in progress by five seconds.
+      state.nextWaveAt = Math.max(state.tick, state.nextWaveAt - (WAVE_TICKS - ENDGAME_WAVE_TICKS))
+      for (const side of SIDES) release(state, side)
+    }
   }
   for (const side of SIDES) {
     const player = state.players[side]
@@ -286,7 +288,7 @@ export function stepGame(state: GameState) {
   updateTurrets(state)
   if (state.tick >= state.nextWaveAt) {
     state.wave++
-    state.nextWaveAt += WAVE_TICKS
+    state.nextWaveAt = state.tick + waveTicks(phase)
     const visibleUnits = state.units.slice()
     for (const side of SIDES) deploy(state, side, visibleUnits)
   }
@@ -294,10 +296,10 @@ export function stepGame(state: GameState) {
   for (const effect of state.effects) {
     if (effect.ability !== 'repair' || effect.slot === undefined || effect.until < state.tick) continue
     const turret = state.turrets[effect.side][effect.slot]
-    if (turret.hp > 0) turret.hp = Math.min(turret.maxHp, turret.hp + turret.maxHp * (state.phase === 'sudden' ? .2 : .42) / (8 * TICK_RATE))
+    if (turret.hp > 0) turret.hp = Math.min(turret.maxHp, turret.hp + turret.maxHp * (isEndgame(state.phase) ? .2 : .42) / (8 * TICK_RATE))
   }
   stepCombat(state)
-  if (state.tick >= MAX_TICKS) finishGame(state, 'draw', 'Neither Keep fell before the siege ended')
+  if (state.tick >= MAX_TICKS) finishByDamage(state)
   return state
 }
 export const abilityReadyIn = (state: Pick<GameState, 'tick'>, player: Pick<Player, 'cooldowns'>, key: typeof ABILITIES[number]) =>

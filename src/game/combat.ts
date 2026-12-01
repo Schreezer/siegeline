@@ -2,6 +2,7 @@ import {
   GATE_X,
   KEEP_X,
   MIDFIELD,
+  OVERTIME_SPEED_BOOST,
   SIDES,
   TICK_RATE,
   TURRET,
@@ -9,15 +10,17 @@ import {
   UNIT,
   direction,
   emit,
+  isEndgame,
   keepVulnerability,
   otherSide,
   structuresMultiplier,
   turretRange,
   unitCost,
 } from './catalog.js'
+import { finishGame } from './outcome.js'
 import type { GameState, Keep, Side, Turret, Unit } from './types.js'
 
-const UNIT_STRUCTURE_DAMAGE = { opening: .38, mid: .36, late: .80, sudden: .88 }
+const UNIT_STRUCTURE_DAMAGE = { opening: .38, mid: .36, late: .80, overtime: .88, sudden: .88 }
 const RAM_STRUCTURE_DAMAGE = 1.25
 const SAPPER_STRUCTURE_DAMAGE = 1.25
 const SAPPER_SHIELD_DAMAGE = 124
@@ -36,7 +39,7 @@ const RALLY_MULTIPLIER = 1.3
 const BOMBARD_RADIUS = 4.2
 const BOMBARD_DAMAGE = 105
 const BOMBARD_STRUCTURE_DAMAGE = 170
-const SUDDEN_BOMBARD_STRUCTURE_DAMAGE = 450
+const ENDGAME_BOMBARD_STRUCTURE_DAMAGE = 450
 const TURRET_TIER_DAMAGE = .22
 const BLOCK_SEPARATION = .45
 const CAVALRY_FLANK_AHEAD = 9
@@ -196,7 +199,7 @@ function planMovement(state: GameState, unit: Unit, units: Unit[]) {
   else if (unit.stance === 'recalled') destination = -dir * GATE_X
   else if (structureOnly(unit)) destination = nextStructureAhead(state, unit)?.x ?? destination
 
-  let speedMultiplier = 1
+  let speedMultiplier = state.phase === 'overtime' ? 1 + OVERTIME_SPEED_BOOST : 1
   if (unit.slowUntil > state.tick) speedMultiplier *= FROST_SLOW_MULTIPLIER
   if (rallyActive(state, unit)) speedMultiplier *= RALLY_MULTIPLIER
   if (unit.kind === 'healer' && unit.stance === 'march') {
@@ -355,7 +358,7 @@ function collectEffectActions(state: GameState, units: Unit[], damage: DamageInt
       const falloff = 1 - .45 * laneDistance(unit.x, x) / BOMBARD_RADIUS
       damage.push({ target: { type: 'unit', unit }, amount: quantize(BOMBARD_DAMAGE * falloff), sourceSide: effect.side })
     }
-    const bombardDamage = state.phase === 'sudden' ? SUDDEN_BOMBARD_STRUCTURE_DAMAGE : BOMBARD_STRUCTURE_DAMAGE
+    const bombardDamage = isEndgame(state.phase) ? ENDGAME_BOMBARD_STRUCTURE_DAMAGE : BOMBARD_STRUCTURE_DAMAGE
     for (const target of enemyStructures(state, effect.side)) {
       const distance = laneDistance(target.x, x)
       if (distance > BOMBARD_RADIUS) continue
@@ -390,7 +393,7 @@ function creditUnitKill(state: GameState, unit: Unit, damageBySide: Map<Side, nu
   if (credit === null || credit === unit.side) return
   const player = state.players[credit]
   player.stats.kills += 1
-  player.gold = quantize(player.gold + Math.max(2, Math.ceil(unitCost(unit.kind, state.players[unit.side].doctrine) * .2 * bounty[credit])))
+  player.gold = quantize(player.gold + Math.max(2, Math.ceil(unitCost(unit.kind, state.players[unit.side].doctrine, state.phase) * .2 * bounty[credit])))
 }
 
 function resolveDamage(
@@ -463,12 +466,10 @@ function resolveDamage(
   if (state.winner === null) {
     const fallen = SIDES.filter(side => state.keeps[side].hp <= EPSILON)
     if (fallen.length === 2) {
-      state.winner = 'draw'
-      emit(state, 'victory', 'Both keeps fall together')
+      finishGame(state, 'draw', 'keep', 'Both Keeps fall together')
     } else if (fallen.length === 1) {
       const loser = fallen[0]
-      state.winner = otherSide(loser)
-      emit(state, 'victory', 'The enemy keep has fallen', state.winner, state.keeps[loser].x)
+      finishGame(state, otherSide(loser), 'keep', 'The enemy Keep has fallen', state.keeps[loser].x)
     }
   }
 }

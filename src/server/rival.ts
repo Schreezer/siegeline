@@ -1,5 +1,5 @@
 import { createBot } from '../game/bot.js'
-import { TICK_RATE, WAVE_TICKS } from '../game/catalog.js'
+import { TICK_RATE } from '../game/catalog.js'
 import type { Difficulty } from '../game/protocol.js'
 import { applyCommand } from '../game/sim.js'
 import type { GameState, GeneralReply } from '../game/types.js'
@@ -13,11 +13,11 @@ const DISPATCH_INTERVAL = 90 * TICK_RATE
 const defaultAdapter: RivalAdapter = { enabled: rivalEnabled, order: rivalOrder }
 
 export function createRival(difficulty: Difficulty, seed: number, adapter: RivalAdapter = defaultAdapter) {
-  let directedThroughWave = -1
+  let directedUntil = -1
   let nextDispatch = 36 * TICK_RATE
   let inFlight = false
   let disposed = false
-  const script = createBot(difficulty, seed, state => state.wave <= directedThroughWave)
+  const script = createBot(difficulty, seed, state => state.tick < directedUntil)
   return {
     step(state: GameState, announce: (line: string) => void) {
       if (disposed || state.winner !== null) return
@@ -31,7 +31,7 @@ export function createRival(difficulty: Difficulty, seed: number, adapter: Rival
         if (reply.orders.posture === 'hold' && !reply.orders.releaseAt) reply.orders = { ...reply.orders, releaseAt: 2 }
         const applied = applyCommand(state, 1, { type: 'orders', orders: reply.orders })
         if (!applied.ok) return
-        directedThroughWave = state.wave + Math.ceil(DISPATCH_INTERVAL / WAVE_TICKS)
+        directedUntil = state.tick + DISPATCH_INTERVAL
         announce(reply.message.replace(/[\r\n]+/g, ' ').trim().slice(0, 260))
       }).catch(() => {
         // The script continues to play through provider failures.

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   appendVoiceTranscript,
+  createVoiceInput,
   createVoiceSession,
   type VoiceRecognitionAlternative,
   type VoiceRecognitionLike,
@@ -86,6 +87,101 @@ function textField(value: string, selectionStart = value.length, selectionEnd = 
     field,
     inputEvents: () => inputEvents,
   }
+}
+
+class FakeWindow extends EventTarget {}
+
+class FakeDocument extends EventTarget {
+  readonly defaultView = new FakeWindow()
+  visibilityState: 'visible' | 'hidden' = 'visible'
+}
+
+class FakeElement extends EventTarget {
+  readonly dataset: Record<string, string> = {}
+  readonly attributes = new Map<string, string>()
+  readonly classes = new Set<string>()
+  readonly classList = {
+    add: (name: string) => this.classes.add(name),
+    toggle: (name: string, force?: boolean) => {
+      if (force === false) this.classes.delete(name)
+      else if (force === true) this.classes.add(name)
+      else if (this.classes.has(name)) this.classes.delete(name)
+      else this.classes.add(name)
+    },
+  }
+
+  constructor(readonly ownerDocument: FakeDocument) {
+    super()
+  }
+
+  setAttribute(name: string, value: string) {
+    this.attributes.set(name, value)
+  }
+}
+
+class FakeButton extends FakeElement {
+  readonly captures = new Set<number>()
+
+  setPointerCapture(pointerId: number) {
+    this.captures.add(pointerId)
+  }
+
+  hasPointerCapture(pointerId: number) {
+    return this.captures.has(pointerId)
+  }
+
+  releasePointerCapture(pointerId: number) {
+    this.captures.delete(pointerId)
+  }
+}
+
+class FakeField extends FakeElement {
+  value = ''
+  selectionStart = 0
+  selectionEnd = 0
+  maxLength = -1
+  disabled = false
+  readOnly = false
+  focusCount = 0
+
+  setSelectionRange(start: number, end: number) {
+    this.selectionStart = start
+    this.selectionEnd = end
+  }
+
+  focus() {
+    this.focusCount++
+  }
+}
+
+function domVoiceInput() {
+  const documentRef = new FakeDocument()
+  const button = new FakeButton(documentRef) as unknown as HTMLButtonElement
+  const keyTarget = new FakeElement(documentRef) as unknown as HTMLElement
+  const label = new FakeElement(documentRef) as unknown as HTMLElement
+  const status = new FakeElement(documentRef) as unknown as HTMLElement
+  const field = new FakeField(documentRef)
+  const recognition = new FakeRecognition()
+  const feedback: string[] = []
+  const input = createVoiceInput({
+    button,
+    field: field as unknown as HTMLTextAreaElement,
+    keyTarget,
+    label,
+    status,
+    feedback: message => feedback.push(message),
+    createRecognition: () => recognition,
+    focusOnTranscript: true,
+  })
+  return { documentRef, button, keyTarget, label, status, field, recognition, feedback, input }
+}
+
+function keyEvent(type: string, key: string, repeat = false) {
+  return Object.assign(new Event(type, { bubbles: true, cancelable: true }), { key, repeat }) as KeyboardEvent
+}
+
+function pointerEvent(type: string, pointerId = 7) {
+  return Object.assign(new Event(type, { bubbles: true, cancelable: true }), { pointerId, pointerType: 'mouse', button: 0 }) as PointerEvent
 }
 
 test('a held recognition round inserts its transcript only after release completes', () => {
@@ -210,4 +306,96 @@ test('blank transcripts leave the order field untouched', () => {
   assert.equal(target.field.selectionStart, 3)
   assert.equal(target.field.selectionEnd, 5)
   assert.equal(target.inputEvents(), 0)
+})
+
+test('transcript insertion respects the order field maximum length', () => {
+  const target = textField('hold')
+  target.field.maxLength = 10
+  assert.equal(appendVoiceTranscript(target.field, 'release now'), true)
+  assert.equal(target.field.value, 'hold relea')
+  assert.equal(target.field.value.length, 10)
+
+  const full = textField('already full')
+  full.field.maxLength = full.field.value.length
+  assert.equal(appendVoiceTranscript(full.field, 'discard'), false)
+  assert.equal(full.field.value, 'already full')
+})
+
+test('holding V outside editable controls starts capture and release inserts into the focused order field', () => {
+  const { documentRef, button, keyTarget, label, field, recognition, input } = domVoiceInput()
+  const down = keyEvent('keydown', 'v')
+  keyTarget.dispatchEvent(down)
+  assert.equal(down.defaultPrevented, true)
+  assert.equal(recognition.starts, 1)
+  recognition.emitStart()
+  assert.equal(label.textContent, 'Listening')
+
+  recognition.emitResults([['hold at midfield', true]])
+  const up = keyEvent('keyup', 'v')
+  documentRef.defaultView.dispatchEvent(up)
+  assert.equal(up.defaultPrevented, true)
+  assert.equal(recognition.stops, 1)
+  recognition.emitEnd()
+
+  assert.equal(field.value, 'hold at midfield')
+  assert.equal(field.focusCount, 1)
+  assert.equal(label.textContent, 'Mic')
+  assert.equal((button as unknown as FakeButton).attributes.get('aria-pressed'), 'false')
+  assert.equal(input.state(), 'idle')
+  input.destroy()
+})
+
+test('a focused microphone button holds with Enter or Space', () => {
+  for (const key of ['Enter', ' '] as const) {
+    const { button, field, recognition, input } = domVoiceInput()
+    const down = keyEvent('keydown', key)
+    button.dispatchEvent(down)
+    assert.equal(down.defaultPrevented, true)
+    assert.equal(recognition.starts, 1)
+    recognition.emitStart()
+    recognition.emitResults([['field archers', true]])
+
+    const up = keyEvent('keyup', key)
+    button.dispatchEvent(up)
+    assert.equal(up.defaultPrevented, true)
+    assert.equal(recognition.stops, 1)
+    recognition.emitEnd()
+    assert.equal(field.value, 'field archers')
+    assert.equal(input.state(), 'idle')
+    input.destroy()
+  }
+})
+
+test('pointer cancellation releases capture, aborts recognition, and drops the transcript', () => {
+  const { documentRef, button, field, recognition, input } = domVoiceInput()
+  button.dispatchEvent(pointerEvent('pointerdown'))
+  assert.equal(recognition.starts, 1)
+  assert.equal((button as unknown as FakeButton).captures.has(7), true)
+  recognition.emitStart()
+  recognition.emitResults([['discard this', true]])
+
+  documentRef.defaultView.dispatchEvent(pointerEvent('pointercancel'))
+  assert.equal((button as unknown as FakeButton).captures.has(7), false)
+  assert.equal(recognition.aborts, 1)
+  recognition.emitEnd()
+  assert.equal(field.value, '')
+  assert.equal(input.state(), 'idle')
+  input.destroy()
+})
+
+test('window blur and document hidden both cancel an active hold', () => {
+  for (const trigger of ['blur', 'hidden'] as const) {
+    const { documentRef, recognition, input } = domVoiceInput()
+    input.press()
+    recognition.emitStart()
+    if (trigger === 'blur') {
+      documentRef.defaultView.dispatchEvent(new Event('blur'))
+    } else {
+      documentRef.visibilityState = 'hidden'
+      documentRef.dispatchEvent(new Event('visibilitychange'))
+    }
+    assert.equal(recognition.aborts, 1)
+    assert.equal(input.state(), 'idle')
+    input.destroy()
+  }
 })

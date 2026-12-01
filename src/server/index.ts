@@ -6,8 +6,9 @@ import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocket, WebSocketServer, type RawData } from 'ws'
 import { TICK_RATE, otherSide } from '../game/catalog.js'
+import { finishGame } from '../game/outcome.js'
 import { matchView, type ClientMessage, type Difficulty, type ServerMessage } from '../game/protocol.js'
-import { applyCommand, createGame, finishGame, stepGame } from '../game/sim.js'
+import { applyCommand, createGame, stepGame } from '../game/sim.js'
 import type { Command, GameState, GeneralReply, Personality, Side } from '../game/types.js'
 import { generalEnabled, generalOrder, generalScout } from './general.js'
 import { transcribeOrder, transcriptionEnabled } from './openai.js'
@@ -558,7 +559,7 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
   function finishByAbsence(room: Room, seat: Seat) {
     if (!rooms.has(room.code) || seat.connection) return
     if (room.state && room.state.winner === null) {
-      finishGame(room.state, otherSide(seat.side), 'The opponent disconnected')
+      finishGame(room.state, otherSide(seat.side), 'forfeit', 'The opponent disconnected')
       room.finishedAt = Date.now()
       broadcastState(room)
     }
@@ -591,7 +592,7 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
     detachConnection(connection)
     clearSeatTimer(seat)
     if (room.state && room.state.winner === null) {
-      finishGame(room.state, otherSide(seat.side), 'The opponent left the match')
+      finishGame(room.state, otherSide(seat.side), 'forfeit', 'The opponent left the match')
       broadcastState(room)
     }
     for (const other of room.seats) {
@@ -805,7 +806,7 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
         stepGame(state)
       } catch (error) {
         logger.error(`Simulation failed in room ${room.code}: ${error instanceof Error ? error.stack ?? error.message : 'unknown error'}`)
-        finishGame(state, 'draw', 'The match ended because of a server error')
+        finishGame(state, 'draw', 'interrupted', 'The match ended because of a server error')
       }
       broadcastState(room)
       if (state.winner !== null && room.finishedAt === null) room.finishedAt = Date.now()

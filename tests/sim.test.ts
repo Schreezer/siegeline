@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ABILITY, FIRST_WAVE_AT, REBUILD_HEALTH, SUDDEN_AT, SUDDEN_BOMBARD_COOLDOWN, TICK_RATE, UNIT } from '../src/game/catalog.js'
+import { ABILITY, FIRST_WAVE_AT, OVERTIME_AT, REBUILD_HEALTH, ENDGAME_BOMBARD_COOLDOWN, TICK_RATE, UNIT } from '../src/game/catalog.js'
 import { applyCommand, createGame, stepGame } from '../src/game/sim.js'
 import type { GameState, Unit } from '../src/game/types.js'
 
@@ -80,12 +80,12 @@ test('turret swaps complete after the refit and rebuilds require a safe cooldown
   assert.equal(turret.hp, turret.maxHp * REBUILD_HEALTH)
   turret.hp = 0
   turret.destroyedAt = state.tick - 50 * TICK_RATE
-  state.tick = SUDDEN_AT - 1
+  state.tick = OVERTIME_AT - 1
   stepGame(state)
   assert.equal(applyCommand(state, 0, rebuild).ok, false)
 })
 
-test('sudden siege accelerates attacks on structures and reduces turret repair', () => {
+test('overtime accelerates attacks on structures and reduces turret repair', () => {
   function exchange(tick: number) {
     const state = createGame()
     state.tick = tick - 1
@@ -106,10 +106,10 @@ test('sudden siege accelerates attacks on structures and reduces turret repair',
   }
 
   const opening = exchange(1)
-  const sudden = exchange(SUDDEN_AT)
+  const overtime = exchange(OVERTIME_AT)
   assert.equal(opening.cooldown, ABILITY.bombard.cooldown)
-  assert.equal(sudden.cooldown, SUDDEN_BOMBARD_COOLDOWN)
+  assert.equal(overtime.cooldown, ENDGAME_BOMBARD_COOLDOWN)
   assert.equal(opening.damage, 170)
-  assert.equal(sudden.damage, 607.5)
-  assert.ok(sudden.repaired < opening.repaired)
+  assert.equal(overtime.damage, 607.5)
+  assert.ok(overtime.repaired < opening.repaired)
 })

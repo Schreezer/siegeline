@@ -1,9 +1,9 @@
 import {
   ABILITY, GATE_X, SLOTS, TICK_RATE, UNIT, UNIT_KINDS, WAVE_TICKS, baseIncome, compositionCost, compositionSlots,
-  direction, isRamReady, otherSide, ramWaveInterval, rebuildCost, rebuildTicks, swapCost, turretSafe, turretUpgradeCost, unitCost, upgradeCost, waveSlots,
+  direction, isEndgame, isRamReady, otherSide, ramWaveInterval, rebuildCost, rebuildTicks, swapCost, turretSafe, turretUpgradeCost, unitCost, upgradeCost, waveSlots, waveTicks,
 } from './catalog.js'
 import { applyCommand, compositionError, heldWaveCount } from './sim.js'
-import type { Composition, Doctrine, GameState, Player, Purchase, Side, Turret, TurretKind, TurretSlot, UnitKind } from './types.js'
+import type { Composition, Doctrine, GameState, Phase, Player, Purchase, Side, Turret, TurretKind, TurretSlot, UnitKind } from './types.js'
 
 export type BotDifficulty = 'scout' | 'captain' | 'marshal'
 type Archetype = 'swarm' | 'siege' | 'fortress'
@@ -92,12 +92,12 @@ function compositionKey(composition: Composition) {
   return UNIT_KINDS.map(kind => `${kind}:${composition[kind] ?? 0}`).join('|')
 }
 
-function sustainedCompositionCost(composition: Composition, doctrine: Doctrine | null) {
-  const total = compositionCost(composition, doctrine)
+function sustainedCompositionCost(composition: Composition, doctrine: Doctrine | null, phase: Phase) {
+  const total = compositionCost(composition, doctrine, phase)
   const rams = composition.ram ?? 0
   if (!rams) return total
-  const interval = ramWaveInterval(doctrine)
-  return total - rams * unitCost('ram', doctrine) * (1 - 1 / interval)
+  const interval = ramWaveInterval(doctrine, phase)
+  return total - rams * unitCost('ram', doctrine, phase) * (1 - 1 / interval)
 }
 
 function observeFormation(state: GameState, side: Side, memory: Memory) {
@@ -166,7 +166,7 @@ function compositionWeights(state: GameState, side: Side, memory: Memory, tuning
     weights.sapper += (.18 + enemyTurrets * .1) * tuning.adaptation
     weights.ram += (.16 + enemyTurrets * .12) * tuning.adaptation
   }
-  if (state.phase === 'late' || state.phase === 'sudden') {
+  if (state.phase === 'late' || isEndgame(state.phase)) {
     weights.sapper += .24
     weights.ram += .3
     weights.healer += .12
@@ -183,12 +183,12 @@ function compositionWeights(state: GameState, side: Side, memory: Memory, tuning
     weights.archer *= 1.16
   }
   if (player.doctrine === 'siege') {
-    weights.ram *= isRamReady(player, state.wave + 1) ? 1.28 : 1.08
+    weights.ram *= isRamReady(player, state.nextWaveAt) ? 1.28 : 1.08
     weights.sapper *= 1.1
   }
 
-  const incomePerWave = baseIncome(player.mine) * WAVE_TICKS / TICK_RATE
-  const currentCost = sustainedCompositionCost(player.composition, player.doctrine)
+  const incomePerWave = baseIncome(player.mine) * waveTicks(state.phase) / TICK_RATE
+  const currentCost = sustainedCompositionCost(player.composition, player.doctrine, state.phase)
   const stressed = player.gold < Math.max(70, currentCost * .48) || currentCost > incomePerWave + 17
   if (stressed) for (const kind of UNIT_KINDS) {
     const cost = unitCost(kind, player.doctrine)
@@ -207,17 +207,17 @@ function compositionWeights(state: GameState, side: Side, memory: Memory, tuning
 function buildComposition(state: GameState, side: Side, memory: Memory, tuning: Tuning): Composition {
   const player = state.players[side]
   const slots = waveSlots(player.keep)
-  const incomePerWave = baseIncome(player.mine) * WAVE_TICKS / TICK_RATE
+  const incomePerWave = baseIncome(player.mine) * waveTicks(state.phase) / TICK_RATE
   const bountyAllowance = memory.archetype === 'fortress' ? 8 : memory.aggression * (12 + tuning.adaptation * 17)
   const budgetFactor = .72 + memory.aggression * .08 + (memory.archetype === 'swarm' ? .05 : 0) - (memory.archetype === 'fortress' ? .03 : 0)
   const stockpileAllowance = Math.min(65, Math.max(0, player.gold - 160) * .08)
-  const lateAllowance = state.phase === 'late' || state.phase === 'sudden' ? 17 : 0
-  const budget = incomePerWave * budgetFactor + bountyAllowance + stockpileAllowance + lateAllowance
+  const lateAllowance = state.phase === 'late' || isEndgame(state.phase) ? 17 : 0
+  const budget = incomePerWave * budgetFactor + (bountyAllowance + stockpileAllowance + lateAllowance) * waveTicks(state.phase) / WAVE_TICKS
   const weights = compositionWeights(state, side, memory, tuning)
   const dynamic = { ...weights }
   const composition: Composition = {}
   const maxima: Counts = { footman: 4, archer: 4, shieldbearer: 2, cavalry: 2, mage: 2, healer: 2, sapper: 2, ram: 1 }
-  const wantsRam = player.keep >= 3 && isRamReady(player, state.wave + 1) && (memory.archetype === 'siege' || state.phase !== 'opening' || memory.aggression > .58)
+  const wantsRam = player.keep >= 3 && isRamReady(player, state.nextWaveAt) && (memory.archetype === 'siege' || state.phase !== 'opening' || memory.aggression > .58)
   const reserveRamSlots = wantsRam ? UNIT.ram.slots : 0
   let usedSlots = 0
   let cost = 0
@@ -225,7 +225,7 @@ function buildComposition(state: GameState, side: Side, memory: Memory, tuning: 
   const addUnit = (kind: UnitKind) => {
     composition[kind] = (composition[kind] ?? 0) + 1
     usedSlots += UNIT[kind].slots
-    cost += unitCost(kind, player.doctrine)
+    cost += unitCost(kind, player.doctrine, state.phase)
     dynamic[kind] *= DIMINISHING[kind]
   }
 
@@ -247,7 +247,7 @@ function buildComposition(state: GameState, side: Side, memory: Memory, tuning: 
       if ((composition[kind] ?? 0) >= maxima[kind]) continue
       const slotLimit = kind === 'ram' ? slots : slots - reserveRamSlots
       if (usedSlots + definition.slots > slotLimit) continue
-      if (cost + unitCost(kind, player.doctrine) > budget && usedSlots > 0) continue
+      if (cost + unitCost(kind, player.doctrine, state.phase) > budget && usedSlots > 0) continue
       const score = dynamic[kind] / definition.slots
       if (score > bestScore) {
         bestScore = score
@@ -274,7 +274,7 @@ function affordable(state: GameState, side: Side, cost: number, tuning: Tuning) 
   const player = state.players[side]
   const secondsToWave = Math.max(0, state.nextWaveAt - state.tick) / TICK_RATE
   const expectedIncome = baseIncome(player.mine) * secondsToWave
-  const waveNeed = sustainedCompositionCost(player.composition, player.doctrine)
+  const waveNeed = sustainedCompositionCost(player.composition, player.doctrine, state.phase)
   const reserve = Math.max(0, waveNeed - expectedIncome) + tuning.reserve
   return player.gold - cost >= reserve
 }
@@ -290,6 +290,7 @@ function upgradeAvailable(player: Player, upgrade: 'keep' | 'mine' | 'weapons' |
 }
 
 function rebuildDefense(state: GameState, side: Side, tuning: Tuning) {
+  if (isEndgame(state.phase)) return false
   const player = state.players[side]
   for (const slot of SLOTS) {
     const turret = state.turrets[side][slot]
@@ -397,7 +398,7 @@ function manageTurretSwaps(state: GameState, side: Side, memory: Memory, tuning:
 
 function updateComposition(state: GameState, side: Side, memory: Memory, tuning: Tuning) {
   const player = state.players[side]
-  const ramChanged = player.keep === 3 && isRamReady(player, state.wave + 1) !== Boolean(player.composition.ram)
+  const ramChanged = player.keep === 3 && isRamReady(player, state.nextWaveAt) !== Boolean(player.composition.ram)
   if (!ramChanged && memory.lastCompositionWave >= 0 && state.wave - memory.lastCompositionWave < tuning.minCompWaves) return
   const composition = buildComposition(state, side, memory, tuning)
   if (compositionKey(composition) === compositionKey(player.composition)) return
@@ -424,10 +425,10 @@ function manageHolding(state: GameState, side: Side, memory: Memory, tuning: Tun
         return
       }
     }
-    const patience = (memory.stackGoal - 1) * WAVE_TICKS + (58 - tuning.hold * 10) * TICK_RATE
+    const patience = (memory.stackGoal - 1) * waveTicks(state.phase) + (58 - tuning.hold * 10) * TICK_RATE
     const overdue = held > 0 && memory.holdSince > 0 && state.tick - memory.holdSince > patience
-    const lateRelease = (state.phase === 'late' || state.phase === 'sudden') && arrived >= Math.max(1, memory.stackGoal - 1)
-    if (arrived >= memory.stackGoal || lateRelease || overdue || (state.phase === 'sudden' && held)) {
+    const lateRelease = (state.phase === 'late' || isEndgame(state.phase)) && arrived >= Math.max(1, memory.stackGoal - 1)
+    if (arrived >= memory.stackGoal || lateRelease || overdue || (isEndgame(state.phase) && held)) {
       if (applyCommand(state, side, { type: 'release' }).ok) {
         memory.holdSince = 0
         setPosture(state, side, 'march')
@@ -439,7 +440,7 @@ function manageHolding(state: GameState, side: Side, memory: Memory, tuning: Tun
   }
 
   if (state.wave < 2 + (tuning.minCompWaves - 1) || state.wave < memory.stackBlockedUntilWave || emergency) return
-  if (state.phase === 'sudden') return
+  if (isEndgame(state.phase)) return
   if (player.gold < 95 && player.mine === 0) return
   const enemyHolding = heldWaveCount(state, otherSide(side)) > 0
   const base = memory.archetype === 'siege' ? .72 : memory.archetype === 'swarm' ? .54 : .34
@@ -492,8 +493,9 @@ function manageAbilities(state: GameState, side: Side, memory: Memory, tuning: T
   if (player.cooldowns.bombard <= state.tick) {
     const target = bombardTarget(state, side)
     const advancing = ownUnits(state, side).some(unit => unit.x * direction(side) > 8)
-    const breach = state.turrets[otherSide(side)].find(turret => turret.hp > 0) ?? state.keeps[otherSide(side)]
-    if (state.phase === 'sudden'
+    const enemy = otherSide(side)
+    const breach = (state.phase === 'sudden' ? undefined : state.turrets[enemy].find(turret => turret.hp > 0)) ?? state.keeps[enemy]
+    if (isEndgame(state.phase)
       || (state.phase === 'late' && advancing && breach.hp <= 230)) {
       applyCommand(state, side, { type: 'ability', ability: 'bombard', x: breach.x })
     } else if (target && target.score >= tuning.bombardScore) {

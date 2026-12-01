@@ -8,7 +8,8 @@ export type Doctrine = 'swarm' | 'siege' | 'fortress'
 export type Upgrade = 'keep' | 'mine' | 'weapons' | 'armor'
 export type Ability = 'rally' | 'bombard' | 'repair' | 'recall'
 export type Personality = 'cautious' | 'aggressive' | 'economist'
-export type Phase = 'opening' | 'mid' | 'late' | 'sudden'
+export type Phase = 'opening' | 'mid' | 'late' | 'overtime' | 'sudden'
+export type MatchEnd = 'keep' | 'tiebreak' | 'forfeit' | 'interrupted'
 export type Composition = Partial<Record<UnitKind, number>>
 export type Purchase =
   | { kind: 'upgrade'; upgrade: Upgrade }
@@ -79,7 +80,7 @@ export interface Player {
   doctrine: Doctrine | null
   composition: Composition
   posture: 'march' | 'hold'
-  lastRamWave: number
+  lastRamAt: number | null
   rallyUntil: number
   rallyWave: number | null
   cooldowns: Record<Ability, number> // absolute tick
@@ -117,6 +118,7 @@ export interface GameState {
   wave: number
   phase: Phase
   winner: Side | 'draw' | null
+  endReason: MatchEnd | null
   players: Pair<Player>
   keeps: Pair<Keep>
   turrets: Pair<[Turret, Turret, Turret]>

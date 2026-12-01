@@ -3,6 +3,9 @@ import type { Ability, Composition, Doctrine, GameEventKind, GameState, Phase, P
 export const TICK_RATE = 10
 export const WAVE_SECONDS = 15
 export const WAVE_TICKS = WAVE_SECONDS * TICK_RATE
+export const ENDGAME_WAVE_SECONDS = 10
+export const ENDGAME_WAVE_TICKS = ENDGAME_WAVE_SECONDS * TICK_RATE
+export const OVERTIME_SPEED_BOOST = .12
 export const HOLD_UPKEEP = .06
 export const REBUILD_HEALTH = .65
 export const KEEP_X = 65
@@ -11,10 +14,13 @@ export const MIDFIELD = 0
 export const TURRET_X = [17, 34, 51] as const
 export const TURRET_NAMES = ['Outer', 'Inner', 'Gate'] as const
 export const FIRST_WAVE_AT = 8 * TICK_RATE
-export const SUDDEN_MINUTE = 19
+export const OVERTIME_MINUTE = 20
+export const OVERTIME_AT = OVERTIME_MINUTE * 60 * TICK_RATE
+export const SUDDEN_MINUTE = 25
 export const SUDDEN_AT = SUDDEN_MINUTE * 60 * TICK_RATE
-export const SUDDEN_BOMBARD_COOLDOWN = 35 * TICK_RATE
-export const MAX_TICKS = 25 * 60 * TICK_RATE
+export const ENDGAME_BOMBARD_COOLDOWN = 35 * TICK_RATE
+export const MAX_MINUTE = 30
+export const MAX_TICKS = MAX_MINUTE * 60 * TICK_RATE
 export const BASE_KEEP_HP = 6000
 export const SIDES = [0, 1] as const
 export const SLOTS = [0, 1, 2] as const
@@ -23,7 +29,7 @@ export const TURRET_KINDS = ['arrow', 'mortar', 'frost'] as const
 export const ABILITIES = ['rally', 'bombard', 'repair', 'recall'] as const
 export const DOCTRINES = ['swarm', 'siege', 'fortress'] as const
 export const UPGRADES = ['keep', 'mine', 'weapons', 'armor'] as const
-export const PHASE_NAMES: Record<Phase, string> = { opening: 'Opening', mid: 'Midgame', late: 'Late game', sudden: 'Sudden siege' }
+export const PHASE_NAMES: Record<Phase, string> = { opening: 'Opening', mid: 'Midgame', late: 'Late game', overtime: 'Overtime', sudden: 'Sudden death' }
 export const UNIT: Record<UnitKind, { name: string; role: string; slots: number; cost: number; tier: Tier; hp: number; damage: number; range: number; speed: number; interval: number }> = {
   footman: { name: 'Footman', role: 'Front line', slots: 1, cost: 14, tier: 1, hp: 104, damage: 18, range: 1.55, speed: 3.25, interval: 10 },
   archer: { name: 'Archer', role: 'Ranged', slots: 1, cost: 15, tier: 1, hp: 61, damage: 17, range: 8.2, speed: 3.0, interval: 12 },
@@ -58,10 +64,16 @@ export const UPGRADE: Record<Upgrade, { name: string; costs: number[] }> = {
 }
 export const otherSide = (side: Side): Side => side === 0 ? 1 : 0
 export const direction = (side: Side) => side === 0 ? 1 : -1
+export const isEndgame = (phase: Phase) => phase === 'overtime' || phase === 'sudden'
+export const waveTicks = (phase: Phase) => isEndgame(phase) ? ENDGAME_WAVE_TICKS : WAVE_TICKS
 export const waveSlots = (keep: Tier) => 3 + keep * 3
-export const unitCost = (kind: UnitKind, doctrine: Doctrine | null) => doctrine === 'swarm' && (kind === 'archer' || kind === 'footman') ? Math.round(UNIT[kind].cost * .8) : UNIT[kind].cost
+export function unitCost(kind: UnitKind, doctrine: Doctrine | null, phase: Phase = 'opening') {
+  const base = doctrine === 'swarm' && (kind === 'archer' || kind === 'footman') ? Math.round(UNIT[kind].cost * .8) : UNIT[kind].cost
+  return Math.round(base * waveTicks(phase) / WAVE_TICKS)
+}
 export const compositionSlots = (composition: Composition) => UNIT_KINDS.reduce((total, kind) => total + (composition[kind] ?? 0) * UNIT[kind].slots, 0)
-export const compositionCost = (composition: Composition, doctrine: Doctrine | null) => UNIT_KINDS.reduce((total, kind) => total + (composition[kind] ?? 0) * unitCost(kind, doctrine), 0)
+export const compositionCost = (composition: Composition, doctrine: Doctrine | null, phase: Phase = 'opening') =>
+  UNIT_KINDS.reduce((total, kind) => total + (composition[kind] ?? 0) * unitCost(kind, doctrine, phase), 0)
 export const turretMaxHp = (kind: TurretKind, tier: Tier, doctrine: Doctrine | null) => Math.round(TURRET[kind].hp * (1 + (tier - 1) * .23) * (doctrine === 'fortress' ? 1.3 : 1))
 export const turretRange = (kind: TurretKind, tier: Tier) => TURRET[kind].range + (tier - 1) * .75
 export const rebuildTicks = (doctrine: Doctrine | null) => (doctrine === 'fortress' ? 30 : 45) * TICK_RATE
@@ -71,11 +83,16 @@ export const swapCost = (kind: TurretKind) => Math.ceil(TURRET[kind].cost * .6)
 export const baseIncome = (mine: number) => 9 + [0, 2, 4, 7][mine]
 export const incomeAfterUpkeep = (mine: number, held: number) => baseIncome(mine) * Math.max(0, 1 - HOLD_UPKEEP * held)
 export const upgradeCost = (player: Pick<Player, Upgrade>, kind: Upgrade) => UPGRADE[kind].costs[kind === 'keep' ? player.keep - 1 : player[kind]] as number | undefined
-export const ramWaveInterval = (doctrine: Doctrine | null) => Math.ceil((doctrine === 'siege' ? 60 : 90) / WAVE_SECONDS)
-export const isRamReady = (player: Pick<Player, 'lastRamWave' | 'doctrine'>, wave: number) => wave - player.lastRamWave >= ramWaveInterval(player.doctrine)
-export const structuresMultiplier = (tick: number) => tick >= SUDDEN_AT ? 1 + .35 * (1 + Math.floor((tick - SUDDEN_AT) / (60 * TICK_RATE))) : 1
-export const keepVulnerability = (tick: number) => Math.min(1, .08 + (tick / (23 * 60 * TICK_RATE)) ** 2 * .92)
-export const getPhase = (tick: number): Phase => tick >= SUDDEN_AT ? 'sudden' : tick >= 12 * 60 * TICK_RATE ? 'late' : tick >= 4 * 60 * TICK_RATE ? 'mid' : 'opening'
+export const ramCooldownTicks = (doctrine: Doctrine | null) => (doctrine === 'siege' ? 60 : 90) * TICK_RATE
+export const ramWaveInterval = (doctrine: Doctrine | null, phase: Phase = 'opening') => Math.ceil(ramCooldownTicks(doctrine) / waveTicks(phase))
+export const isRamReady = (player: Pick<Player, 'lastRamAt' | 'doctrine'>, tick: number) =>
+  player.lastRamAt === null || tick - player.lastRamAt >= ramCooldownTicks(player.doctrine)
+export const structuresMultiplier = (tick: number) => tick >= OVERTIME_AT ? 1 + .35 * (1 + Math.floor((tick - OVERTIME_AT) / (60 * TICK_RATE))) : 1
+export const keepVulnerability = (tick: number) => tick >= SUDDEN_AT
+  ? 2.5 + .25 * Math.floor((tick - SUDDEN_AT) / ENDGAME_WAVE_TICKS)
+  : Math.min(1, .08 + (tick / (23 * 60 * TICK_RATE)) ** 2 * .92)
+export const getPhase = (tick: number): Phase => tick >= SUDDEN_AT ? 'sudden' : tick >= OVERTIME_AT ? 'overtime'
+  : tick >= 12 * 60 * TICK_RATE ? 'late' : tick >= 4 * 60 * TICK_RATE ? 'mid' : 'opening'
 export function emit(state: GameState, kind: GameEventKind, text: string, side?: Side, x?: number) {
   state.events.push({ id: state.nextId++, tick: state.tick, kind, text, side, x })
   if (state.events.length > 42) state.events.shift()

@@ -148,16 +148,16 @@ test('rams deploy only when the canonical wave cooldown makes them eligible', ()
     player.composition = { ram: 1 }
     const interval = ramWaveInterval(doctrine)
     assert.ok(Number.isInteger(interval))
-    assert.ok(isRamReady(player, 1))
+    assert.ok(isRamReady(player, FIRST_WAVE_AT))
 
     const ramWaves: number[] = []
     for (let wave = 1; wave <= 1 + interval; wave++) {
-      const eligible = isRamReady(player, wave)
+      const eligible = isRamReady(player, waveTick(wave))
       deployWave(state, wave)
       const rams = deployedUnits(state, 0, wave).filter(unit => unit.kind === 'ram')
       assert.equal(rams.length, eligible ? 1 : 0, `${doctrine ?? 'standard'} wave ${wave}`)
       if (rams.length) {
-        assert.equal(player.lastRamWave, wave)
+        assert.equal(player.lastRamAt, waveTick(wave))
         ramWaves.push(wave)
       }
       state.units.length = 0

@@ -1,7 +1,11 @@
 import {
   DOCTRINE,
   DOCTRINES,
+  ENDGAME_WAVE_SECONDS,
+  MAX_MINUTE,
+  OVERTIME_MINUTE,
   SLOTS,
+  SUDDEN_MINUTE,
   TURRET_KINDS,
   TURRET_NAMES,
   UNIT,
@@ -27,7 +31,7 @@ import type {
 
 const ENDPOINT = 'https://api.typesafe.ai/v1/systemone'
 const TIMEOUT_MS = 10_000
-const MIN_SELECTED_PROBABILITY = 0.57
+const MIN_SELECTED_PROBABILITY = 0.55
 const MIN_CONFIDENCE = 0.34
 
 const COMPLEX_MESSAGE = 'I need a complete standing order. Specify exact unit counts, march or hold, release after one to four formations, up to three purchases or turret actions, or one enemy-count condition.'
@@ -69,6 +73,10 @@ type ChoiceAnswer = {
   choice: string
   confidence: number
   probabilities: Record<string, number>
+}
+type ChoiceAnswers = {
+  read(name: string): ChoiceAnswer
+  optional(name: string): ChoiceAnswer | undefined
 }
 class ClarificationNeeded extends Error {}
 class MalformedChoices extends Error {}
@@ -140,10 +148,10 @@ function buildQuestions(own: JevDispatchInput['field']['own']) {
     },
     support: {
       type: 'choice',
-      instructions: 'Does normalizedRequest contain an explicitly unsupported action? Treat a draft with exact counts plus hold and automatic release after a specified number of waves as fully supported.',
+      instructions: 'Can normalizedRequest be answered completely as one scout observation, or represented exactly as one standing order, without applying only part of it? Treat a draft with exact counts plus hold and automatic release after a specified number of waves as fully supported.',
       criteria: {
-        complete: 'A normal recurring draft, march or hold order, release when one to four waves have arrived, up to three purchases including turret actions, or one minimum enemy count rule. These can be combined.',
-        partial_or_unsupported: 'An instant ability, target selection, multiple combat conditions, more than three purchases, time-based triggers such as after thirty seconds, battlefield micromanagement, or contradictory instructions. A hold until two waves have arrived is supported.',
+        complete: 'A single scout question, or a normal recurring draft, march or hold order, release when one to four waves have arrived, up to three purchases including turret actions, or one minimum enemy count rule. Supported standing-order parts can be combined.',
+        partial_or_unsupported: 'An instant ability, target selection, multiple combat conditions, more than three purchases, time-based triggers such as after thirty seconds, battlefield micromanagement, contradictory instructions, or a mixture of scouting with ordering. A hold until two waves have arrived is supported.',
       },
     },
     scout_focus: {
@@ -274,7 +282,7 @@ function buildState(input: ChoiceOrderInput, legalUnits: readonly UnitKind[], lo
     personality: input.personality,
     interpretation: {
       game: 'Siegeline, a one-lane medieval wave strategy game',
-      timing: 'Standing orders take effect at the first deployment after the server accepts them. See field.phase, field.waveSeconds and field.secondsUntilWave for match timing.',
+      timing: `Standing orders start at the first deployment after acceptance. At ${OVERTIME_MINUTE}:00, overtime starts with ${ENDGAME_WAVE_SECONDS}-second waves and no turret rebuilds. At ${SUDDEN_MINUTE}:00, sudden death makes Keeps increasingly vulnerable. At ${MAX_MINUTE}:00, surviving Keeps trigger a damage tiebreak. Use field.phase, field.waveSeconds, field.secondsUntilWave, and field.phaseSecondsRemaining.`,
       compositionIsCompleteReplacement: true,
       capacitySlots: capacity,
       legalUnits,
@@ -315,13 +323,24 @@ function readChoiceAnswer(value: unknown, question: ChoiceQuestion): ChoiceAnswe
     sum += probability
   }
   if (Math.abs(sum - 1) > 0.1) throw malformed()
+  const selected = probabilities[value.choice]
+  if (keys.some(key => probabilities[key] > selected + 1e-9)) throw malformed()
   return { type: 'choice', choice: value.choice, confidence: value.confidence, probabilities }
 }
 
-function validateAnswers(rawAnswers: Record<string, unknown>, questions: Record<string, ChoiceQuestion>) {
-  const answers: Record<string, ChoiceAnswer> = {}
-  for (const [name, question] of Object.entries(questions)) answers[name] = readChoiceAnswer(rawAnswers[name], question)
-  return answers
+function choiceAnswers(rawAnswers: Record<string, unknown>, questions: Record<string, ChoiceQuestion>): ChoiceAnswers {
+  const refused = (answer: unknown) => object(answer) && answer.type === 'refusal'
+  return {
+    read(name) {
+      const answer = rawAnswers[name]
+      if (refused(answer)) clarify(UNCERTAIN_MESSAGE)
+      return readChoiceAnswer(answer, questions[name])
+    },
+    optional(name) {
+      const answer = rawAnswers[name]
+      return answer === undefined || refused(answer) ? undefined : readChoiceAnswer(answer, questions[name])
+    },
+  }
 }
 
 async function postSystemOne(apiKey: string, model: string, state: unknown, questions: Record<string, ChoiceQuestion>, fetchImpl: typeof fetch) {
@@ -365,7 +384,9 @@ async function postSystemOne(apiKey: string, model: string, state: unknown, ques
     clearTimeout(timer)
   }
   if (!object(payload) || typeof payload.model !== 'string' || !payload.model.trim() || !object(payload.answers) || !object(payload.usage)) throw malformed()
-  if (!Number.isInteger(payload.usage.input_tokens) || !Number.isInteger(payload.usage.output_tokens)) throw malformed()
+  const inputTokens = payload.usage.input_tokens
+  const outputTokens = payload.usage.output_tokens
+  if (typeof inputTokens !== 'number' || !Number.isInteger(inputTokens) || inputTokens < 0 || typeof outputTokens !== 'number' || !Number.isInteger(outputTokens) || outputTokens < 0) throw malformed()
   return payload.answers
 }
 
@@ -388,10 +409,10 @@ function ensureCompositionLegal(composition: Composition, keep: Tier, label: str
   if (slots > capacity) clarify(`${label} uses ${slots} wave slots, but the current Keep allows only ${capacity}.`)
 }
 
-function readComposition(answers: Record<string, ChoiceAnswer>, prefix: (kind: UnitKind) => string, legalUnits: readonly UnitKind[]) {
+function readComposition(answers: ChoiceAnswers, prefix: (kind: UnitKind) => string, legalUnits: readonly UnitKind[]) {
   const composition: Composition = {}
   for (const kind of legalUnits) {
-    const selected = requireCertain(answers[prefix(kind)])
+    const selected = requireCertain(answers.read(prefix(kind)))
     if (selected === 'unsupported') clarify(COMPLEX_MESSAGE)
     const count = Number(selected)
     if (count > 0) composition[kind] = count
@@ -430,20 +451,21 @@ function scoutMessage(focus: 'units' | 'midfield' | 'turrets' | 'keep') {
   }[focus]
 }
 
-function decodeAnswers(input: ChoiceOrderInput, answers: Record<string, ChoiceAnswer>, legalUnits: readonly UnitKind[]): JevDispatchResult {
-  const intentAnswer = answers.intent
+function decodeAnswers(input: ChoiceOrderInput, answers: ChoiceAnswers, legalUnits: readonly UnitKind[]): JevDispatchResult {
+  const intentAnswer = answers.read('intent')
   if (intentAnswer.choice === 'clarify') clarify(COMPLEX_MESSAGE)
   const intent = requireCertain(intentAnswer)
+  const support = requireCertain(answers.read('support'))
+  if (support !== 'complete') clarify(COMPLEX_MESSAGE)
   if (intent === 'scout') {
-    const focus = requireCertain(answers.scout_focus) as 'units' | 'midfield' | 'turrets' | 'keep'
+    const focus = requireCertain(answers.read('scout_focus')) as 'units' | 'midfield' | 'turrets' | 'keep'
     return { intent: 'scout', message: scoutMessage(focus), scoutFocus: focus }
   }
-  const support = requireCertain(answers.support)
-  if (support !== 'complete') clarify(COMPLEX_MESSAGE)
 
   const orders: StandingOrders = {}
-  const compositionChange = answers.composition_change.choice === 'unclear' ? clarify(COMPLEX_MESSAGE) : requireCertain(answers.composition_change)
-  const locked = answers.locked_unit_request.choice === 'unclear' ? clarify(COMPLEX_MESSAGE) : requireCertain(answers.locked_unit_request)
+  const compositionChange = requireCertain(answers.read('composition_change'))
+  const locked = requireCertain(answers.read('locked_unit_request'))
+  if (compositionChange === 'unclear' || locked === 'unclear') clarify(COMPLEX_MESSAGE)
   if (locked !== 'no') clarify('That order requires a unit locked at the current Keep. Upgrade the Keep first or choose unlocked units.')
   if (compositionChange === 'yes') {
     const composition = readComposition(answers, compositionCountName, legalUnits)
@@ -451,32 +473,33 @@ function decodeAnswers(input: ChoiceOrderInput, answers: Record<string, ChoiceAn
     orders.composition = composition
   }
 
-  const posture = requireCertain(answers.posture)
+  const posture = requireCertain(answers.read('posture'))
   if (posture === 'march' || posture === 'hold') orders.posture = posture
 
-  const release = answers.release_at.choice === 'unsupported' ? clarify(COMPLEX_MESSAGE) : requireCertain(answers.release_at)
+  const release = requireCertain(answers.read('release_at'))
+  if (release === 'unsupported') clarify(COMPLEX_MESSAGE)
   if (release !== 'none') orders.releaseAt = Number(release) as StandingOrders['releaseAt']
   const effectivePosture = orders.posture ?? input.field.own.posture
   if (orders.releaseAt && effectivePosture !== 'hold') clarify('Automatic release requires hold posture. Ask to hold at midfield or use it while already holding.')
 
-  const stepChoice = requireCertain(answers.purchase_steps)
+  const stepChoice = requireCertain(answers.read('purchase_steps'))
   if (stepChoice === 'more_or_unclear') clarify(COMPLEX_MESSAGE)
   const purchaseCount = stepChoice === 'one' ? 1 : stepChoice === 'two' ? 2 : stepChoice === 'three' ? 3 : 0
   const purchaseKeys: string[] = []
   const purchases: Purchase[] = []
   const positions = ['purchase_first', 'purchase_second', 'purchase_third']
   for (const [index, position] of positions.entries()) {
-    const answer = answers[position]
     if (index < purchaseCount) {
-      const key = requireCertain(answer)
+      const key = requireCertain(answers.read(position))
       if (key === 'none') clarify(UNCERTAIN_MESSAGE)
       if (key === 'unsupported') clarify(COMPLEX_MESSAGE)
       const purchase = parsePurchase(key)
       if (!purchase) throw malformed()
       purchaseKeys.push(key)
       purchases.push(purchase)
-    } else if (answer.choice !== 'none' && certain(answer)) {
-      clarify(UNCERTAIN_MESSAGE)
+    } else {
+      const answer = answers.optional(position)
+      if (answer && answer.choice !== 'none' && certain(answer)) clarify(UNCERTAIN_MESSAGE)
     }
   }
   if (new Set(purchaseKeys).size !== purchaseKeys.length) clarify('Repeated purchase steps cannot be represented faithfully. Please make the sequence simpler.')
@@ -488,11 +511,11 @@ function decodeAnswers(input: ChoiceOrderInput, answers: Record<string, ChoiceAn
   if (rebuilds.length) orders.rebuild = rebuilds.flatMap(purchase => purchase.kind === 'rebuild' ? [purchase.slot] : []).sort((a, b) => a - b)
   else if (purchases.length) orders.buyQueue = purchases
 
-  const conditionKind = requireCertain(answers.condition_kind)
+  const conditionKind = requireCertain(answers.read('condition_kind'))
   if (conditionKind === 'multiple_or_complex') clarify(COMPLEX_MESSAGE)
   if (conditionKind === 'one') {
-    const unit = requireCertain(answers.condition_unit) as UnitKind
-    const threshold = requireCertain(answers.condition_threshold)
+    const unit = requireCertain(answers.read('condition_unit')) as UnitKind
+    const threshold = requireCertain(answers.read('condition_threshold'))
     if (threshold === 'unsupported') clarify(COMPLEX_MESSAGE)
     const atLeast = Number(threshold)
     const composition = readComposition(answers, conditionCountName, legalUnits)
@@ -516,7 +539,7 @@ export async function dispatchChoiceOrder(
   const { questions, legalUnits, lockedUnits, capacity } = buildQuestions(input.field.own)
   const state = buildState(input, legalUnits, lockedUnits, capacity)
   try {
-    return decodeAnswers(input, validateAnswers(await ask(state, questions), questions), legalUnits)
+    return decodeAnswers(input, choiceAnswers(await ask(state, questions), questions), legalUnits)
   } catch (error) {
     if (error instanceof ClarificationNeeded) return { intent: 'clarify', message: error.message }
     if (error instanceof MalformedChoices) throw new Error(`${service} returned an unreadable response.`)

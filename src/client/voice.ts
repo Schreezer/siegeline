@@ -121,6 +121,14 @@ interface ActiveVoiceSession {
   cancelled: boolean
 }
 
+function ignoreErrors(action: () => void) {
+  try {
+    action()
+  } catch {
+    return
+  }
+}
+
 function errorMessage(event: VoiceRecognitionErrorEvent) {
   switch (event.error) {
     case 'not-allowed':
@@ -193,10 +201,7 @@ export function createVoiceSession(options: VoiceSessionOptions = {}): VoiceSess
   function requestStop(session: ActiveVoiceSession) {
     session.stopRequested = true
     setState('stopping')
-    try {
-      session.recognition.stop()
-    } catch {
-    }
+    ignoreErrors(() => session.recognition.stop())
   }
 
   function fail(session: ActiveVoiceSession, event: VoiceRecognitionErrorEvent) {
@@ -218,10 +223,7 @@ export function createVoiceSession(options: VoiceSessionOptions = {}): VoiceSess
     if (!session) return
     session.cancelled = true
     finish(session)
-    try {
-      session.recognition.abort()
-    } catch {
-    }
+    ignoreErrors(() => session.recognition.abort())
   }
 
   return {
@@ -382,25 +384,22 @@ export function createVoiceInput(options: VoiceInputOptions): VoiceInputHandle {
   }
 
   function capturePointer(pointerId: number) {
-    try {
-      button.setPointerCapture?.(pointerId)
-    } catch {
-    }
+    ignoreErrors(() => button.setPointerCapture?.(pointerId))
   }
 
   function releasePointer(pointerId: number) {
-    try {
+    ignoreErrors(() => {
       if (!button.hasPointerCapture || button.hasPointerCapture(pointerId)) button.releasePointerCapture?.(pointerId)
-    } catch {
-    }
+    })
   }
 
   function cancelEveryHold() {
     surfaceKeyHeld = false
     buttonKeyHeld = false
     if (activePointerId !== null) {
-      releasePointer(activePointerId)
+      const pointerId = activePointerId
       activePointerId = null
+      releasePointer(pointerId)
     }
     session.cancel()
   }
@@ -435,7 +434,6 @@ export function createVoiceInput(options: VoiceInputOptions): VoiceInputHandle {
   }
 
   function onButtonBlur() {
-    if (!buttonKeyHeld) return
     buttonKeyHeld = false
     session.cancel()
   }
@@ -464,6 +462,10 @@ export function createVoiceInput(options: VoiceInputOptions): VoiceInputHandle {
     finishPointer(event, true)
   }
 
+  function onPointerLeave(event: PointerEvent) {
+    finishPointer(event, true)
+  }
+
   function onLostPointerCapture(event: PointerEvent) {
     if (activePointerId !== event.pointerId) return
     activePointerId = null
@@ -487,6 +489,7 @@ export function createVoiceInput(options: VoiceInputOptions): VoiceInputHandle {
   button.addEventListener('pointerdown', onPointerDown)
   button.addEventListener('pointerup', onPointerUp)
   button.addEventListener('pointercancel', onPointerCancel)
+  button.addEventListener('pointerleave', onPointerLeave)
   button.addEventListener('lostpointercapture', onLostPointerCapture)
 
   sync(session.state())
@@ -511,6 +514,7 @@ export function createVoiceInput(options: VoiceInputOptions): VoiceInputHandle {
       button.removeEventListener('pointerdown', onPointerDown)
       button.removeEventListener('pointerup', onPointerUp)
       button.removeEventListener('pointercancel', onPointerCancel)
+      button.removeEventListener('pointerleave', onPointerLeave)
       button.removeEventListener('lostpointercapture', onLostPointerCapture)
     },
     state: () => session.state(),

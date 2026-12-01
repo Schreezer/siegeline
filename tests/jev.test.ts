@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { jevDispatch, type JevDispatchInput } from '../src/server/jev.js'
+import { dispatchChoiceOrder, jevDispatch, type JevDispatchInput } from '../src/server/jev.js'
 
 type Questions = Record<string, { type: string; criteria: Record<string, string> }>
 type CapturedCall = {
@@ -10,6 +10,7 @@ type CapturedCall = {
     model: string
     state: {
       request: string
+      normalizedRequest: string
       personality: string
       interpretation: { capacitySlots: number; legalUnits: string[]; lockedUnits: string[] }
       field: JevDispatchInput['field']
@@ -72,7 +73,7 @@ function answersFor(questions: Questions, selections: Record<string, string>, we
   }))
 }
 
-function createFetch(selections: Record<string, string> = {}, options: { weak?: readonly string[]; omitAnswers?: readonly string[]; status?: number } = {}) {
+function createFetch(selections: Record<string, string> = {}, options: { weak?: readonly string[]; omitAnswers?: readonly string[]; status?: number; corruptChoice?: string } = {}) {
   const calls: CapturedCall[] = []
   const mock = async (url: unknown, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as CapturedCall['body']
@@ -85,6 +86,11 @@ function createFetch(selections: Record<string, string> = {}, options: { weak?: 
     }
     const answers = answersFor(body.questions, selections, options.weak ?? [])
     for (const name of options.omitAnswers ?? []) delete answers[name]
+    if (options.corruptChoice) {
+      const answer = answers[options.corruptChoice]
+      const other = Object.keys(answer.probabilities).find(key => key !== answer.choice)
+      if (other) [answer.probabilities[answer.choice], answer.probabilities[other]] = [answer.probabilities[other], answer.probabilities[answer.choice]]
+    }
     return new Response(JSON.stringify({
       model: 'jev-test',
       answers,
@@ -104,7 +110,7 @@ test('posts one batched closed-set Choice request and returns a valid replacemen
     composition_count_archer: '4',
     composition_count_shieldbearer: '2',
   })
-  const result = await jevDispatch(input(fetchImpl, 'Replace the wave with 4 archers and 2 shieldbearers.'))
+  const result = await jevDispatch(input(fetchImpl, 'Replace the wave with four archers and two shieldbearers.'))
 
   assert.equal(result.intent, 'order')
   assert.deepEqual(result.orders, { composition: { archer: 4, shieldbearer: 2 } })
@@ -114,9 +120,11 @@ test('posts one batched closed-set Choice request and returns a valid replacemen
   assert.equal(url, 'https://api.typesafe.ai/v1/systemone')
   assert.equal(init?.method, 'POST')
   assert.equal(init?.redirect, 'error')
+  assert.ok(init?.signal instanceof AbortSignal)
   assert.equal((init?.headers as Record<string, string>).authorization, 'Bearer test-key')
   assert.equal(body.model, 'jev-test')
-  assert.equal(body.state.request, 'Replace the wave with 4 archers and 2 shieldbearers.')
+  assert.equal(body.state.request, 'Replace the wave with four archers and two shieldbearers.')
+  assert.equal(body.state.normalizedRequest, 'Replace the wave with 4 archers and 2 shieldbearers.')
   assert.equal(body.state.personality, 'cautious')
   assert.equal(body.state.interpretation.capacitySlots, 9)
   assert.ok(body.state.interpretation.legalUnits.includes('healer'))
@@ -243,10 +251,16 @@ test('release without hold posture is treated as incoherent', async () => {
 })
 
 test('malformed API answers are rejected with a sanitized error', async () => {
-  const { fetchImpl } = createFetch({}, { omitAnswers: ['intent'] })
+  const missing = createFetch({}, { omitAnswers: ['intent'] })
   await assert.rejects(
-    jevDispatch(input(fetchImpl, 'Hold at midfield.')),
+    jevDispatch(input(missing.fetchImpl, 'Hold at midfield.')),
     error => error instanceof Error && error.message === 'The TypeSafe service returned an unreadable response.' && !error.message.includes('test-key'),
+  )
+
+  const incoherent = createFetch({}, { corruptChoice: 'intent' })
+  await assert.rejects(
+    jevDispatch(input(incoherent.fetchImpl, 'Hold at midfield.')),
+    { message: 'The TypeSafe service returned an unreadable response.' },
   )
 })
 
@@ -268,4 +282,13 @@ test('a blank API key throws before making any request', async () => {
     /TypeSafe API key is missing/,
   )
   assert.equal(calls.length, 0)
+})
+
+test('a refusal to answer an unused conditional question does not block an ordinary order', async () => {
+  const result = await dispatchChoiceOrder({ text: 'Hold at midfield.', personality: 'cautious', field: baseField() }, async (_state, questions) => ({
+    ...answersFor(questions, { posture: 'hold' }, []),
+    condition_unit: { type: 'refusal' },
+  }), 'OpenAI Decisions')
+  assert.equal(result.intent, 'order')
+  assert.deepEqual(result.orders, { posture: 'hold' })
 })

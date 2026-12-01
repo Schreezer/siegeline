@@ -16,6 +16,7 @@ import {
   incomeAfterUpkeep,
   compositionCost,
   compositionSlots,
+  isEndgame,
   isRamReady,
   rebuildCost,
   rebuildTicks,
@@ -437,7 +438,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
   function rebuildBlocker(turret: Turret): string | null {
     if (!view) return 'Waiting for match state'
     if (purchasePending(`rebuild:${turret.slot}`)) return 'Sent'
-    if (view.phase === 'sudden') return 'Ended in sudden siege'
+    if (isEndgame(view.phase)) return 'Unavailable after overtime begins'
     if (turret.destroyedAt === null) return 'Turret intact'
     const remaining = rebuildTicks(view.own.doctrine) - (view.tick - turret.destroyedAt)
     if (remaining > 0) return `${seconds(remaining)}s cooldown`
@@ -801,7 +802,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     const own = view.own
     const used = compositionSlots(composition)
     const capacity = waveSlots(own.keep)
-    const cost = compositionCost(composition, own.doctrine)
+    const cost = compositionCost(composition, own.doctrine, view.phase)
     const income = incomeAfterUpkeep(own.mine, heldWaves(true))
     refs.gold.textContent = String(Math.floor(own.gold))
     refs.wave.textContent = `${view.wave + 1} · ${seconds(view.nextWaveAt - view.tick)}s`
@@ -829,12 +830,13 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
       occupied += count
       card.count.value = String(count)
       card.count.textContent = String(count)
-      card.cost.textContent = `${unitCost(kind, own.doctrine)}g`
+      card.cost.textContent = `${unitCost(kind, own.doctrine, view.phase)}g`
       card.meta.textContent = `${definition.slots} slot${definition.slots === 1 ? '' : 's'} · Keep ${ROMAN[definition.tier]}`
       card.root.classList.toggle('is-locked', locked)
       card.root.classList.toggle('is-empty', count === 0)
-      card.root.classList.toggle('is-waiting', kind === 'ram' && !locked && !isRamReady(own, view.wave + 1))
-      card.note.textContent = locked ? `Requires Keep ${ROMAN[definition.tier]}` : kind === 'ram' && !isRamReady(own, view.wave + 1) ? 'Not eligible next wave' : addReason === 'Wave full' ? 'Wave full' : ''
+      const ramWaiting = kind === 'ram' && !isRamReady(own, view.nextWaveAt)
+      card.root.classList.toggle('is-waiting', !locked && ramWaiting)
+      card.note.textContent = locked ? `Requires Keep ${ROMAN[definition.tier]}` : ramWaiting ? 'Not eligible next wave' : addReason === 'Wave full' ? 'Wave full' : ''
       setActionable(card.add, addReason)
       setActionable(card.remove, removeReason)
       card.chip.hidden = count === 0

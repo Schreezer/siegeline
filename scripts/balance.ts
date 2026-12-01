@@ -1,8 +1,9 @@
 import { writeFileSync } from 'node:fs'
 import { createBot, type BotDifficulty } from '../src/game/bot.js'
 import { MAX_TICKS, PHASE_NAMES, TICK_RATE } from '../src/game/catalog.js'
+import { keepDamageDealt } from '../src/game/outcome.js'
 import { createGame, stepGame } from '../src/game/sim.js'
-import type { Phase, Side } from '../src/game/types.js'
+import type { MatchEnd, Phase, Side } from '../src/game/types.js'
 
 type MatchWinner = 'left' | 'right' | 'draw'
 interface MatchResult {
@@ -16,6 +17,8 @@ interface MatchResult {
   durationTicks: number
   durationSeconds: number
   endPhase: Phase
+  endReason: MatchEnd
+  keepDamage: [number, number]
   phaseTicks: Record<Phase, number>
   turretKills: [number, number]
   keepFraction: [number, number]
@@ -47,7 +50,7 @@ interface Options {
 }
 
 const DIFFICULTIES = ['scout', 'captain', 'marshal'] as const
-const zeroPhases = (): Record<Phase, number> => ({ opening: 0, mid: 0, late: 0, sudden: 0 })
+const zeroPhases = (): Record<Phase, number> => ({ opening: 0, mid: 0, late: 0, overtime: 0, sudden: 0 })
 
 function parseOptions(argv: string[]): Options {
   const options: Options = { seeds: 3, seedStart: 1, json: false, jsonPath: null, help: false }
@@ -93,6 +96,7 @@ function runMatch(left: BotDifficulty, right: BotDifficulty, seed: number, rever
     phaseTicksAfterStep(phaseTicks, state.phase, Math.max(1, state.tick - before))
     steps++
   }
+  if (state.winner === null || !state.endReason) throw new Error(`Unfinished match for seed ${seed}`)
 
   const winner: MatchWinner = state.winner === 0 ? 'left' : state.winner === 1 ? 'right' : 'draw'
   const keepFraction: [number, number] = [
@@ -113,6 +117,8 @@ function runMatch(left: BotDifficulty, right: BotDifficulty, seed: number, rever
     durationTicks: state.tick,
     durationSeconds: state.tick / TICK_RATE,
     endPhase: state.phase,
+    endReason: state.endReason,
+    keepDamage: [keepDamageDealt(state, 0), keepDamageDealt(state, 1)],
     phaseTicks,
     turretKills,
     keepFraction,
@@ -193,6 +199,14 @@ function phaseText(phases: Record<Phase, number>) {
     .join(' / ')
 }
 
+function matchEndings(matches: MatchResult[]) {
+  const beforeOvertime = matches.filter(match => ['opening', 'mid', 'late'].includes(match.endPhase)).length
+  const overtime = matches.filter(match => match.endPhase === 'overtime').length
+  const suddenDeath = matches.filter(match => match.endPhase === 'sudden' && match.endReason !== 'tiebreak').length
+  const tiebreak = matches.filter(match => match.endReason === 'tiebreak')
+  return `${beforeOvertime} before 20:00 · ${overtime} in overtime · ${suddenDeath} in sudden death · ${tiebreak.length} by tiebreak (${tiebreak.filter(match => match.winner === 'draw').length} exact ties)`
+}
+
 function printText(summaries: SeriesSummary[], matches: MatchResult[], options: Options) {
   const orientedGames = matches.length
   console.log(`Siegeline scripted-bot balance · seeds ${options.seedStart}..${options.seedStart + options.seeds - 1} · ${orientedGames} oriented matches`)
@@ -221,6 +235,9 @@ function printText(summaries: SeriesSummary[], matches: MatchResult[], options: 
   const median = (times[Math.floor((times.length - 1) / 2)] + times[Math.floor(times.length / 2)]) / 2
   const inTarget = varied.filter(match => match.durationSeconds >= 900 && match.durationSeconds <= 1500).length
   console.log(`\nVaried strategies: ${varied.length} matches · ${varied.filter(match => match.winner !== 'draw').length} decisive · median ${duration(median)} · ${inTarget} in 15–25m`)
+  console.log(`  ${matchEndings(varied)}`)
+  const controls = matches.filter(match => match.layout === 'mirrored')
+  console.log(`Identical-strategy controls: ${controls.length} matches · ${matchEndings(controls)}`)
   console.log(`Overall side symmetry: left/side-0 won ${percent(side0, decisive.length)} of decisive matches; mean mirror similarity ${meanMirror === null ? 'n/a' : meanMirror.toFixed(3)}`)
 }
 

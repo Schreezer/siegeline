@@ -112,6 +112,16 @@ p, h1, h2 { margin: 0; }
 .phases li { width: 13px; height: 2px; background: #e9cd9e2b; }
 .phases .current { background: var(--gold); }
 .phases .past { background: #ab845b; }
+.endgame-banner {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  margin: 0 0 10px; padding: 9px 15px; border: 1px solid #ae875b;
+  border-radius: 5px; background: #362a20; color: #f4d4a1;
+}
+.endgame-banner.sudden { border-color: #c2765f; background: #44251f; color: #ffe3cc; }
+.endgame-banner > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+.endgame-banner strong { font: 650 16px/1.2 var(--display); }
+.endgame-banner span { font-size: 13px; }
+.endgame-banner .endgame-timer { font: 600 18px/1 var(--mono); font-variant-numeric: tabular-nums; }
 .field-layout { display: grid; gap: 12px; }
 .in-match .field-layout { grid-template-columns: minmax(0, 1fr) clamp(201px, 17.5vw, 258px); }
 .field {
@@ -237,6 +247,10 @@ p, h1, h2 { margin: 0; }
 .result { background: #1d1715da; }
 .result h2 { font-size: clamp(55px, 9vw, 101px); margin-top: 8px; }
 .result .eyebrow { color: var(--gold); }
+.result-damage { display: flex; justify-content: center; gap: clamp(9px, 3vw, 25px); margin: -12px 0 20px; }
+.result-damage > div { min-width: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 4px; }
+.result-damage dt { color: var(--muted); font-size: 11px; }
+.result-damage dd { color: var(--ink); font: 600 17px/1.4 var(--mono); margin: 0; font-variant-numeric: tabular-nums; }
 .dispatch {
   display: flex;
   flex-direction: column;
@@ -317,6 +331,10 @@ p, h1, h2 { margin: 0; }
   .match-clock .eyebrow { font-size: 8px; letter-spacing: .06em; }
   .phases { margin-top: 4px; }
   .phases li { width: 8px; }
+  .endgame-banner { margin-bottom: 6px; padding: 5px 8px; }
+  .endgame-banner strong { font-size: 12px; }
+  .endgame-banner span { font-size: 11px; }
+  .endgame-banner .endgame-timer { font-size: 14px; }
   .faction { grid-template-columns: 26px minmax(0, 1fr); gap: 3px 5px; }
   .faction-icon { width: 24px; height: 24px; grid-row: span 2; }
   .faction-icon .crest { width: 19px; height: 19px; }
@@ -351,6 +369,12 @@ p, h1, h2 { margin: 0; }
   .lobby h1 { font-size: clamp(62px, 17vw, 106px); }
   .lobby-content > p:not(.lobby-info) { margin-bottom: 15px; }
   .primary, .secondary { min-height: 38px; padding: 8px; font-size: 11px; }
+  .result { padding: 8px; }
+  .result h2 { margin-top: 3px; font-size: clamp(32px, 10vw, 54px); }
+  .result p { margin: 5px 0 8px; line-height: 1.2; }
+  .result-damage { margin: 0 0 8px; }
+  .result-damage > div { padding: 3px 7px; }
+  .result-damage dt { font-size: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; }
