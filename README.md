@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-Open **http://localhost:5173**. Choose Scout, Captain, or Marshal and select **Play vs rival**. Without an Anthropic key, the rival runs in your browser.
+Open **http://localhost:5173**. Choose Scout, Captain, or Marshal and select **Play vs rival**. Without an enabled player general, the scripted rival runs in your browser.
 
 For a friend on the same local network, run the build and start the game server:
 
@@ -31,13 +31,31 @@ Open the app using the host computer's LAN address on port **8787**. Select **In
 - **Scout** reports enemy activity. Use Zoom to get a closer view of the fighting.
 - At 19 minutes, sudden siege increases structure damage, strengthens and speeds up Bombard against structures, and weakens Repair. A destroyed Keep decides the battle. A match with two standing Keeps ends in a draw at 25 minutes.
 
-## Anthropic general
+## General orders
 
-Copy `.env.example` to `.env` and set `ANTHROPIC_API_KEY` on the server. The order and scouting models default to `claude-haiku-5-5` and can be changed using `ANTHROPIC_GENERAL_MODEL` and `ANTHROPIC_SCOUT_MODEL`. When a key is enabled, solo games run through the arena server so orders use authoritative match data.
+Use `.env.example` as the template for `.env` and restart the server after changing it. Both keys stay on the server.
+
+- `GENERAL_PROVIDER=anthropic` is the default. Set `ANTHROPIC_API_KEY`. `ANTHROPIC_GENERAL_MODEL` and `ANTHROPIC_SCOUT_MODEL` both default to `claude-haiku-5-5`.
+- `GENERAL_PROVIDER=jev` uses TypeSafe System One. Set `TYPESAFE_API_KEY`. `TYPESAFE_MODEL` defaults to `jev-latest`. [TypeSafe System One API](https://docs.typesafe.ai/api/system-one.md)
+- `GENERAL_PROVIDER=openai` uses OpenAI Decisions. Set `OPENAI_API_KEY`. `OPENAI_DECISIONS_MODEL` defaults to `gpt-6-luna`. [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions)
+
+Jev and OpenAI Decisions classify orders into typed choices. The server assembles those choices into game orders and asks for clarification when a decision is uncertain or the plan cannot be represented. With the selected provider enabled, solo games run through the arena server so orders use authoritative match data. A missing key for the selected provider leaves manual play available.
 
 Try “Field four archers and one shieldbearer, hold at midfield, and release once two waves are there.” The console displays the validated readback. Standing orders begin on the next wave. Undo restores the preceding standing order and draft settings. Purchases already completed, deployed units, and released formations retain their battlefield effect.
 
-Optionally set `ANTHROPIC_RIVAL_MODEL` to a model ID for a rival that adjusts its standing plan and comments on the fight periodically. The corresponding scripted difficulty always handles tactics and provides a fallback on API failure. The key stays on the server. A blank key disables model calls.
+Optionally set `ANTHROPIC_RIVAL_MODEL` and `ANTHROPIC_API_KEY` for a rival that adjusts its standing plan and comments on the fight periodically. This setting is independent of the player provider. The selected scripted difficulty handles tactics and provides a fallback on API failure.
+
+### Voice orders
+
+In a match with the general enabled, hold **V** outside a text field or press and hold the microphone button. Allow microphone access if prompted, speak, then release. Edit the transcript in the order box and send it when ready. You can still type an order there.
+
+Use `localhost` or HTTPS so the browser can access the microphone. With `OPENAI_API_KEY` set, Siegeline sends the recording to OpenAI for transcription when you release the button. `OPENAI_TRANSCRIPTION_MODEL` defaults to `gpt-transcribe`. The recording is limited to 12 seconds, and the general receives the transcript only when you send it. [OpenAI file transcription](https://developers.openai.com/api/docs/guides/speech-to-text)
+
+When there is no OpenAI key, supported browsers can use their own speech recognition service. You can type in the same field in either mode. [Web Speech API](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition)
+
+### Compare the generals
+
+With both keys in `.env`, run `npm run benchmark:generals`. It sends the same 11 orders to each provider and reports exact plan matches, errors, and median and p95 latency for completed responses. It checks for both keys before making any model calls.
 
 ## Development
 
@@ -51,4 +69,4 @@ See [CREDITS.md](CREDITS.md) for asset licenses and the [local playtest notes](d
 
 ## Hosting
 
-For an external playtest, run the built app and its WebSocket endpoint together on a Node host behind a TLS reverse proxy. Set the public origin in `SIEGE_ALLOWED_ORIGINS` if the proxy changes the request host. Start with a single instance since rooms and reconnect state live in memory. Public sharing needs a host and hostname plus the owner's decision on enabling Anthropic calls and their spending limit.
+For an external playtest, run the built app and its WebSocket endpoint together on a Node host behind a TLS reverse proxy. Set the public origin in `SIEGE_ALLOWED_ORIGINS` if the proxy changes the request host. Start with a single instance since rooms and reconnect state live in memory. Public sharing needs a host and hostname plus the owner's decision on enabling model calls and their spending limit.

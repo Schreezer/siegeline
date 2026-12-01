@@ -27,6 +27,7 @@ import {
   waveSlots,
 } from '../game/catalog.js'
 import { heldWaveCount } from '../game/sim.js'
+import { createVoiceInput, type VoiceRecognitionFactory } from './voice.js'
 import type { MatchView } from '../game/protocol.js'
 import type {
   Ability,
@@ -46,13 +47,16 @@ import type {
 
 export interface ConsoleActions {
   send: (command: Command) => void
-  ask: (text: string, personality: Personality) => void
+  ask: (text: string, personality: Personality) => boolean
   aim: (ability: Ability) => void
   scout: () => void
+  voiceRecognition: VoiceRecognitionFactory
+  voiceSupported: () => boolean
 }
 
 export interface ConsoleHandle {
   update: (view: MatchView, ai: { enabled: boolean; message: string; busy: boolean }, aim: Ability | null) => void
+  resetVoice: (clearDraft?: boolean) => void
 }
 
 type Tab = 'army' | 'keep' | 'defenses'
@@ -187,9 +191,14 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
           </select>
           <textarea data-ref="orderText" rows="2" maxlength="420" placeholder="Order the general" aria-label="Order the general"></textarea>
           <div class="slc-aiactions">
+            <button type="button" class="slc-mic" data-ref="voice" aria-pressed="false" aria-label="Hold to dictate an order" title="Hold to dictate an order (V)">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.25" y="1.75" width="5.5" height="8.5" rx="2.75"></rect><path d="M3.25 7a4.75 4.75 0 0 0 9.5 0M8 11.75v2M5.75 13.75h4.5"></path></svg>
+              <span data-ref="voiceLabel">Mic</span>
+            </button>
             <button type="button" class="slc-undo" data-ref="undo" title="Undo the last standing order">Undo</button>
             <button type="submit" class="slc-send" data-ref="sendOrder">Send</button>
           </div>
+          <div class="slc-voicestatus" data-ref="voiceStatus" aria-live="polite">Voice input idle</div>
         </form>
         <div class="slc-orderlines">
           <span title="Active standing orders"><em>Standing</em><b data-ref="standingOrders">—</b></span>
@@ -222,6 +231,9 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     aiForm: query<HTMLFormElement>(shell, '[data-ref="aiForm"]'),
     personality: query<HTMLSelectElement>(shell, '[data-ref="personality"]'),
     orderText: query<HTMLTextAreaElement>(shell, '[data-ref="orderText"]'),
+    voice: query<HTMLButtonElement>(shell, '[data-ref="voice"]'),
+    voiceLabel: query<HTMLElement>(shell, '[data-ref="voiceLabel"]'),
+    voiceStatus: query<HTMLElement>(shell, '[data-ref="voiceStatus"]'),
     undo: query<HTMLButtonElement>(shell, '[data-ref="undo"]'),
     sendOrder: query<HTMLButtonElement>(shell, '[data-ref="sendOrder"]'),
     standingOrders: query<HTMLElement>(shell, '[data-ref="standingOrders"]'),
@@ -240,6 +252,23 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
   let postureEcho: { posture: 'march' | 'hold'; expires: number } | null = null
   let statusTimer = 0
   const pendingPurchases = new Map<string, number>()
+
+  const voiceInput = createVoiceInput({
+    button: refs.voice,
+    field: refs.orderText,
+    label: refs.voiceLabel,
+    status: refs.voiceStatus,
+    feedback(message) { if (!root.hidden && !document.querySelector('dialog[open]')) flash(message) },
+    createRecognition: actions.voiceRecognition,
+    isSupported: actions.voiceSupported,
+    canStart() {
+      if (root.hidden || document.querySelector('dialog[open]')) return 'Return to the battlefield to record'
+      if (!ai.enabled) return 'General offline'
+      if (view && view.winner !== null) return 'The match is over'
+      return null
+    },
+    language: () => document.documentElement.lang || navigator.language || 'en-US',
+  })
 
   function flash(message: string) {
     refs.status.textContent = message
@@ -716,7 +745,10 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
       deny(refs.sendOrder, reason)
       return
     }
-    actions.ask(text, refs.personality.value as Personality)
+    if (!actions.ask(text, refs.personality.value as Personality)) {
+      deny(refs.sendOrder, 'Waiting for the arena server')
+      return
+    }
     refs.orderText.value = ''
     refs.orderText.focus()
     flash('Order sent')
@@ -903,6 +935,11 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     refs.orderText.disabled = !ai.enabled
     refs.sendOrder.textContent = ai.busy ? '…' : 'Send'
     setActionable(refs.sendOrder, !ai.enabled ? 'General offline' : ai.busy ? 'General busy' : null)
+    setActionable(refs.voice, !voiceInput.supported ? 'Voice input unsupported' : !ai.enabled ? 'General offline' : null)
+    if (voiceInput.state() === 'idle') {
+      const hint = voiceInput.supported ? '' : 'Voice input unsupported'
+      if (refs.voiceStatus.textContent !== hint) refs.voiceStatus.textContent = hint
+    }
     setActionable(refs.scout, ai.busy ? 'General busy' : null)
     if (view) {
       setActionable(refs.undo, view.own.undoOrders ? null : 'No standing order to undo')
@@ -928,7 +965,12 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
   render()
 
   return {
+    resetVoice(clearDraft = false) {
+      voiceInput.reset()
+      if (clearDraft) refs.orderText.value = ''
+    },
     update(nextView, nextAi, aim) {
+      if (nextView.winner !== null || !nextAi.enabled) voiceInput.reset()
       view = nextView
       ai = nextAi
       activeAim = aim

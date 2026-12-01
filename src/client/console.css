@@ -146,7 +146,8 @@
 .slc-scout,
 .slc-release,
 .slc-send,
-.slc-undo {
+.slc-undo,
+.slc-mic {
   min-height: 32px;
   padding: 6px 12px;
   border: 1px solid var(--slc-line);
@@ -665,6 +666,7 @@
 }
 
 .slc-aiform {
+  position: relative;
   display: grid;
   grid-template-columns: 104px minmax(0, 1fr);
   gap: 7px;
@@ -704,7 +706,7 @@
 .slc-aiactions {
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: 1fr 1.4fr;
+  grid-template-columns: auto 1fr 1.4fr;
   gap: 7px;
 }
 
@@ -712,6 +714,55 @@
   border-color: rgba(128, 203, 173, .36);
   background: rgba(128, 203, 173, .09);
   color: var(--slc-mint);
+}
+
+.slc-mic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 62px;
+  padding-inline: 8px;
+  touch-action: none;
+  border-color: rgba(128, 203, 173, .25);
+}
+
+.slc-mic svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.35;
+}
+
+.slc-mic.is-listening {
+  border-color: rgba(250, 147, 108, .56);
+  background: rgba(250, 147, 108, .1);
+  color: var(--slc-ember);
+}
+
+.slc-mic.is-listening svg {
+  animation: slc-voice-pulse 1s ease-in-out infinite;
+}
+
+.slc-voicestatus {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  border: 0;
+  white-space: nowrap;
+}
+
+@keyframes slc-voice-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .58; transform: scale(.88); }
 }
 
 .slc-orderlines {

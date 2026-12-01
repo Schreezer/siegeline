@@ -14,7 +14,8 @@
     "build": "npm run check && vite build",
     "check": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
-    "balance": "tsx scripts/balance.ts"
+    "balance": "tsx scripts/balance.ts",
+    "benchmark:generals": "tsx --env-file-if-exists=.env scripts/benchmark-generals.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

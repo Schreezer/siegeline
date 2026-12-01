@@ -10,6 +10,7 @@ import { matchView, type ClientMessage, type Difficulty, type ServerMessage } fr
 import { applyCommand, createGame, finishGame, stepGame } from '../game/sim.js'
 import type { Command, GameState, GeneralReply, Personality, Side } from '../game/types.js'
 import { generalEnabled, generalOrder, generalScout } from './general.js'
+import { transcribeOrder, transcriptionEnabled } from './openai.js'
 import { createRival } from './rival.js'
 
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -20,6 +21,13 @@ const HEARTBEAT_INTERVAL_MS = 30_000
 const MAX_MESSAGE_BYTES = 16 * 1024
 const MAX_GENERAL_TEXT = 1_000
 const MAX_GENERAL_MESSAGE = 600
+const MAX_VOICE_BYTES = 192 * 1024
+const VOICE_FORMATS = {
+  'audio/webm': { extension: 'webm', signature: '1a45dfa3', offset: 0 },
+  'audio/mp4': { extension: 'm4a', signature: '66747970', offset: 4 },
+  'audio/ogg': { extension: 'ogg', signature: '4f676753', offset: 0 },
+  'audio/wav': { extension: 'wav', signature: '57415645', offset: 8 },
+}
 
 export interface GeneralAdapter {
   enabled(): boolean
@@ -48,6 +56,7 @@ export interface SiegelineServerOptions {
   commandsPerWindow?: number
   generalRateLimitMs?: number
   general?: GeneralAdapter
+  transcription?: { enabled: () => boolean; transcribe: typeof transcribeOrder }
   rivalFactory?: typeof createRival
   logger?: Pick<Console, 'error' | 'warn'>
 }
@@ -67,6 +76,8 @@ interface Seat {
   disconnectTimer: NodeJS.Timeout | null
   aiSeq: number
   lastAiAt: number
+  lastVoiceAt: number
+  voiceInFlight: boolean
 }
 
 interface SoloRival {
@@ -236,6 +247,7 @@ function sendJson(response: ServerResponse, status: number, value: unknown) {
 export function createSiegelineServer(options: SiegelineServerOptions = {}): SiegelineServerHandle {
   const logger = options.logger ?? console
   const general = options.general ?? defaultGeneral
+  const transcription = options.transcription ?? { enabled: transcriptionEnabled, transcribe: transcribeOrder }
   const rivalFactory = options.rivalFactory ?? createRival
   const tokenSecret = typeof options.tokenSecret === 'string'
     ? Buffer.from(options.tokenSecret)
@@ -266,6 +278,7 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
   const queue: QueuedConnection[] = []
   const connectionsByIp = new Map<string, number>()
   const roomCreatesByIp = new Map<string, number[]>()
+  const voiceRequests: number[] = []
   let shuttingDown = false
   let closePromise: Promise<void> | null = null
 
@@ -365,6 +378,8 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
       disconnectTimer: null,
       aiSeq: 0,
       lastAiAt: 0,
+      lastVoiceAt: 0,
+      voiceInFlight: false,
     }
   }
 
@@ -377,6 +392,8 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
       disconnectTimer: null,
       aiSeq: 0,
       lastAiAt: 0,
+      lastVoiceAt: 0,
+      voiceInFlight: false,
     }
   }
 
@@ -644,29 +661,28 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
     const { room, seat, state } = context
     const seq = ++seat.aiSeq
     const snapshot = structuredClone(state)
-    const request = kind === 'general'
+    const currentState = () => {
+      const live = room.state
+      if (seat.connection === connection && connection.room === room && seat.aiSeq === seq
+        && connection.socket.readyState === WebSocket.OPEN && live?.winner === null) return live
+    }
+    void Promise.resolve().then(() => kind === 'general'
       ? general.order(snapshot, seat.side, text!, personality!)
-      : general.scout
-        ? general.scout(snapshot, seat.side)
-        : Promise.resolve({ message: 'No scout report is available.' })
-    void Promise.resolve(request).then(value => {
-      const liveState = room.state
-      const current = seat.connection === connection && connection.room === room && seat.aiSeq === seq
-        && connection.socket.readyState === WebSocket.OPEN && liveState && liveState.winner === null
-      if (!current) return
+      : general.scout?.(snapshot, seat.side) ?? { message: 'No scout report is available.' }
+    ).then(value => {
+      const liveState = currentState()
+      if (!liveState) return
       const reply = sanitizeReply(value)
       if (kind === 'general' && reply.orders !== undefined) {
         const result = applyCommand(liveState, seat.side, { type: 'orders', orders: reply.orders })
         if (!result.ok) {
-          delete reply.orders
           sendError(connection, `The general's order was rejected: ${result.reason}`, 'general')
+          return
         }
       }
-      if (seat.connection === connection && connection.socket.readyState === WebSocket.OPEN) {
-        send(connection.socket, { type: 'general', reply })
-      }
+      send(connection.socket, { type: 'general', reply })
     }).catch(error => {
-      if (seat.connection === connection && seat.aiSeq === seq && connection.socket.readyState === WebSocket.OPEN) {
+      if (currentState()) {
         sendError(connection, error instanceof Error ? error.message : 'The general is unavailable.', 'general')
       }
     })
@@ -845,6 +861,68 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
     return allowLanOrigins && privateHostname(origin.hostname)
   }
 
+  async function serveTranscription(request: IncomingMessage, response: ServerResponse) {
+    response.setHeader('cache-control', 'no-store')
+    const reject = (status: number, message: string) => sendJson(response, status, { error: message })
+    if (request.method !== 'POST') {
+      response.setHeader('allow', 'POST')
+      return reject(405, 'Use POST for transcription.')
+    }
+    if (!originAllowed(request)) return reject(403, 'This origin cannot use voice orders.')
+    if (!transcription.enabled() || !general.enabled()) return reject(503, 'Voice transcription is disabled.')
+
+    const token = request.headers.authorization?.match(/^Bearer ([\w.-]{1,140})$/)?.[1]
+    if (!token || !tokenSignatureValid(token)) return reject(401, 'Join a match before using voice orders.')
+    const [roomId, side] = token.split('.')
+    const room = rooms.get(roomId)
+    const seat = room?.seats[side === '0' ? 0 : 1]
+    const connection = seat?.connection
+    if (!seat || seat.token !== token || !connection || !room?.state || room.state.winner !== null) {
+      return reject(401, 'Join an active match before using voice orders.')
+    }
+
+    const mime = request.headers['content-type']?.split(';')[0] ?? ''
+    const format = Object.hasOwn(VOICE_FORMATS, mime) ? VOICE_FORMATS[mime as keyof typeof VOICE_FORMATS] : undefined
+    if (!format || request.headers['content-encoding']) return reject(415, 'This recording format is unsupported.')
+    if (Number(request.headers['content-length']) > MAX_VOICE_BYTES) return reject(413, 'The recording is too long.')
+    if (seat.voiceInFlight || Date.now() - seat.lastVoiceAt < 3_000) return reject(429, 'Wait a moment before recording again.')
+
+    seat.voiceInFlight = true
+    seat.lastVoiceAt = Date.now()
+    const controller = new AbortController()
+    const abort = () => controller.abort()
+    response.once('close', abort)
+    const uploadTimeout = setTimeout(() => request.destroy(), 8_000)
+    try {
+      const chunks: Buffer[] = []
+      let length = 0
+      for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+        const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+        length += buffer.length
+        if (length > MAX_VOICE_BYTES) {
+          response.setHeader('connection', 'close')
+          return reject(413, 'The recording is too long.')
+        }
+        chunks.push(buffer)
+      }
+      clearTimeout(uploadTimeout)
+      const audio = Buffer.concat(chunks, length)
+      if (length < 64 || audio.subarray(format.offset, format.offset + 4).toString('hex') !== format.signature) {
+        return reject(400, 'The microphone did not produce a supported recording.')
+      }
+      if (!hitWindow(voiceRequests, 30, 60_000)) return reject(429, 'Voice is busy. Try typing your order.')
+      const text = await transcription.transcribe(new Blob([new Uint8Array(audio)], { type: mime }), `order.${format.extension}`, controller.signal)
+      if (seat.connection !== connection || room.state.winner !== null) return reject(409, 'This match has ended.')
+      if (!response.destroyed) sendJson(response, 200, { text: text.slice(0, 420) })
+    } catch (error) {
+      if (!response.destroyed && !response.headersSent) reject(502, error instanceof Error ? error.message : 'Voice transcription failed.')
+    } finally {
+      clearTimeout(uploadTimeout)
+      response.off('close', abort)
+      seat.voiceInFlight = false
+    }
+  }
+
   async function serveStaticFile(request: IncomingMessage, response: ServerResponse, url: URL) {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       response.writeHead(405, { allow: 'GET, HEAD' })
@@ -909,6 +987,12 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
       sendJson(response, 200, { ok: true })
       return
     }
+    if (url.pathname === '/api/transcribe') {
+      void serveTranscription(request, response).catch(() => {
+        if (!response.destroyed && !response.headersSent) sendJson(response, 500, { error: 'Voice transcription failed.' })
+      })
+      return
+    }
     if (!serveStatic) {
       response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
       response.end('Not found')
@@ -969,7 +1053,7 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
     socket.on('error', () => {
       // close follows the error and performs the authoritative cleanup
     })
-    send(socket, { type: 'hello', generalEnabled: general.enabled() })
+    send(socket, { type: 'hello', generalEnabled: general.enabled(), transcriptionEnabled: transcription.enabled() })
   })
 
   const tickInterval = setInterval(tickGames, 1000 / TICK_RATE)

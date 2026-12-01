@@ -3,6 +3,8 @@ import { DOCTRINE, DOCTRINES, TURRET_KINDS, TURRET_NAMES, UNIT, UNIT_KINDS, UPGR
 import { fieldCounts, focusedScoutReport, scoutReport } from '../game/scout.js'
 import { object, isStandingOrders } from '../game/validate.js'
 import type { Composition, GameState, GeneralReply, Personality, Side, StandingOrders } from '../game/types.js'
+import { dispatchChoiceOrder, jevDispatch } from './jev.js'
+import { openAiChoices } from './openai.js'
 
 const composition = {
   type: 'object', additionalProperties: false,
@@ -57,14 +59,29 @@ March sends future waves onward, hold stops them at midfield. Use releaseAt only
 For an explicitly detailed player request, follow it exactly if legal. Use the personality only to interpret vague goals: cautious favors protection and mixed lines, aggressive favors immediate pressure and structure damage, economist favors spending efficiently and purchasing mines. Speak briefly in concrete in-game terms. Do not include markdown or a second plan in the message.`
 
 const defaultModel = 'claude-haiku-5-5'
+export type GeneralProvider = 'anthropic' | 'jev' | 'openai'
+const keyNames: Record<GeneralProvider, string> = { anthropic: 'ANTHROPIC_API_KEY', jev: 'TYPESAFE_API_KEY', openai: 'OPENAI_API_KEY' }
 let sdk: Anthropic | undefined
 let windowStart = 0
 let calls = 0
-export const generalEnabled = () => Boolean(process.env.ANTHROPIC_API_KEY?.trim())
-export const rivalEnabled = () => generalEnabled() && Boolean(process.env.ANTHROPIC_RIVAL_MODEL?.trim())
 
-function client() {
-  if (!generalEnabled()) throw new Error('The general is disabled.')
+function selectedProvider(): GeneralProvider | null {
+  const provider = process.env.GENERAL_PROVIDER?.trim().toLowerCase() || 'anthropic'
+  return Object.hasOwn(keyNames, provider) ? provider as GeneralProvider : null
+}
+
+function providerKey(provider: GeneralProvider) {
+  return process.env[keyNames[provider]]?.trim()
+}
+
+export const generalProviderEnabled = (provider: GeneralProvider) => Boolean(providerKey(provider))
+export const generalEnabled = () => {
+  const provider = selectedProvider()
+  return provider !== null && generalProviderEnabled(provider)
+}
+export const rivalEnabled = () => generalProviderEnabled('anthropic') && Boolean(process.env.ANTHROPIC_RIVAL_MODEL?.trim())
+
+function reserveModelCall() {
   const now = Date.now()
   if (now - windowStart >= 60_000) {
     windowStart = now
@@ -72,7 +89,6 @@ function client() {
   }
   if (calls >= 40) throw new Error('The general is busy. Try again in a minute.')
   calls++
-  return sdk ??= new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY!.trim(), timeout: 10_000, maxRetries: 0 })
 }
 export function generalSnapshot(state: GameState, side: Side) {
   const enemy = otherSide(side)
@@ -86,7 +102,7 @@ export function generalSnapshot(state: GameState, side: Side) {
     turrets: state.turrets[id].map(({ slot, hp, tier, kind }) => ({ slot, hp: Math.ceil(hp), tier, kind })),
   })
   return {
-    phase: state.phase, wave: state.wave, secondsUntilWave: Math.ceil((state.nextWaveAt - state.tick) / TICK_RATE),
+    phase: state.phase, wave: state.wave, waveSeconds: WAVE_SECONDS, secondsUntilWave: Math.ceil((state.nextWaveAt - state.tick) / TICK_RATE),
     own: {
       ...describeSide(side), gold: Math.floor(player.gold), slots: waveSlots(player.keep), composition: player.composition,
       posture: player.posture, doctrine: player.doctrine, mine: player.mine, weapons: player.weapons, armor: player.armor,
@@ -125,8 +141,22 @@ export function parseDispatch(result: unknown, mode: 'player' | 'scout' | 'rival
   if (result.intent === 'scout' || result.intent === 'clarify') return { message }
   throw new Error('The general could not form a valid order.')
 }
-async function dispatch(state: GameState, side: Side, mode: 'player' | 'scout' | 'rival', model: string, text: string, personality?: Personality) {
-  const request = client()
+function groundedReply(input: unknown, state: GameState, side: Side, mode: 'player' | 'scout' | 'rival') {
+  const reply = parseDispatch(input, mode)
+  if (object(input) && input.intent === 'scout') {
+    const focus = input.scoutFocus
+    const grounded = focus === 'midfield' || focus === 'turrets' || focus === 'keep' ? focus : 'units'
+    return { message: focusedScoutReport(state, side, grounded) }
+  }
+  if (mode === 'scout') return { message: scoutReport(state, side) }
+  return reply
+}
+
+async function anthropicDispatch(state: GameState, side: Side, mode: 'player' | 'scout' | 'rival', model: string, text: string, personality?: Personality) {
+  const apiKey = providerKey('anthropic')
+  if (!apiKey) throw new Error('The general is disabled.')
+  reserveModelCall()
+  const request = sdk ??= new Anthropic({ apiKey, timeout: 10_000, maxRetries: 0 })
   let response: Anthropic.Message
   try {
     response = await request.messages.create({
@@ -141,28 +171,40 @@ async function dispatch(state: GameState, side: Side, mode: 'player' | 'scout' |
   }
   const answer = response.content.find(block => block.type === 'tool_use' && block.name === 'dispatch')
   const input = answer?.type === 'tool_use' ? answer.input : undefined
-  const reply = parseDispatch(input, mode)
-  if (object(input) && input.intent === 'scout') {
-    const focus = input.scoutFocus
-    const grounded = focus === 'midfield' || focus === 'turrets' || focus === 'keep' ? focus : 'units'
-    return { message: focusedScoutReport(state, side, grounded) }
-  }
-  if (mode === 'scout') return { message: scoutReport(state, side) }
-  return reply
+  return groundedReply(input, state, side, mode)
 }
-export function generalOrder(state: GameState, side: Side, text: string, personality: Personality) {
-  return dispatch(state, side, 'player', process.env.ANTHROPIC_GENERAL_MODEL?.trim() || defaultModel, text, personality)
+
+export async function orderWithProvider(provider: GeneralProvider, state: GameState, side: Side, text: string, personality: Personality) {
+  if (provider === 'anthropic') {
+    return anthropicDispatch(state, side, 'player', process.env.ANTHROPIC_GENERAL_MODEL?.trim() || defaultModel, text, personality)
+  }
+  const apiKey = providerKey(provider)
+  if (!apiKey) throw new Error('The general is disabled.')
+  reserveModelCall()
+  const request = { text, personality, field: generalSnapshot(state, side) }
+  const input = provider === 'jev'
+    ? await jevDispatch({ ...request, apiKey, model: process.env.TYPESAFE_MODEL?.trim() || 'jev-latest' })
+    : await dispatchChoiceOrder(request, (evidence, questions) => openAiChoices(
+      apiKey, process.env.OPENAI_DECISIONS_MODEL?.trim() || 'gpt-6-luna', evidence, questions,
+    ), 'OpenAI Decisions')
+  return groundedReply(input, state, side, 'player')
+}
+
+export async function generalOrder(state: GameState, side: Side, text: string, personality: Personality) {
+  const provider = selectedProvider()
+  if (!provider) throw new Error('The general is disabled.')
+  return orderWithProvider(provider, state, side, text, personality)
 }
 export async function generalScout(state: GameState, side: Side): Promise<GeneralReply> {
   const fallback = { message: scoutReport(state, side) }
-  if (!generalEnabled()) return fallback
+  if (selectedProvider() !== 'anthropic' || !generalProviderEnabled('anthropic')) return fallback
   try {
-    return await dispatch(state, side, 'scout', process.env.ANTHROPIC_SCOUT_MODEL?.trim() || defaultModel, 'Give an observed enemy field report.')
+    return await anthropicDispatch(state, side, 'scout', process.env.ANTHROPIC_SCOUT_MODEL?.trim() || defaultModel, 'Give an observed enemy field report.')
   } catch {
     return fallback
   }
 }
 export function rivalOrder(state: GameState, side: Side) {
   if (!rivalEnabled()) throw new Error('The rival general is disabled.')
-  return dispatch(state, side, 'rival', process.env.ANTHROPIC_RIVAL_MODEL!.trim(), 'Adjust the next formations for this position, then address the opponent.')
+  return anthropicDispatch(state, side, 'rival', process.env.ANTHROPIC_RIVAL_MODEL!.trim(), 'Adjust the next formations for this position, then address the opponent.')
 }

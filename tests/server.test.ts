@@ -296,12 +296,10 @@ test('invalid general orders are rejected against the live state and never mutat
     pair.first.send({ type: 'general', text: 'do something impossible', personality: 'aggressive' })
     const rejection = await pair.first.wait('error', message => message.source === 'general')
     assert.match(rejection.message, /rejected/i)
-    const reply = await pair.first.wait('general')
-    assert.equal(reply.reply.message, 'An impossible plan.')
-    assert.equal(reply.reply.orders, undefined)
     const state = await pair.first.wait('state')
     assert.equal(state.view.own.pendingOrders, null)
     assert.equal(state.view.own.posture, 'march')
+    assert.equal(pair.first.count('general'), 0)
 
     await delay(35)
     pair.first.send({ type: 'scout' })
@@ -309,6 +307,111 @@ test('invalid general orders are rejected against the live state and never mutat
     assert.equal(scout.reply.message, 'No enemy troops are on the field.')
   } finally {
     await Promise.allSettled([pair.first.close(), pair.second.close()])
+    await target.server.close()
+  }
+})
+
+test('a synchronous general failure leaves the server available for later orders', async () => {
+  let calls = 0
+  const target = await startTestServer({
+    generalRateLimitMs: 1,
+    general: {
+      enabled: () => true,
+      order: () => {
+        if (++calls === 1) throw new Error('The general is temporarily unavailable.')
+        return Promise.resolve({ message: 'Holding at midfield.', orders: { posture: 'hold' } })
+      },
+    },
+  })
+  const pair = await invitePair(target.ws)
+  try {
+    const request = { type: 'general', text: 'Hold at midfield.', personality: 'cautious' } as const
+    pair.first.send(request)
+    assert.match((await pair.first.wait('error', message => message.source === 'general')).message, /temporarily unavailable/)
+    await delay(5)
+    pair.first.send(request)
+    assert.deepEqual((await pair.first.wait('general')).reply.orders, { posture: 'hold' })
+  } finally {
+    await Promise.allSettled([pair.first.close(), pair.second.close()])
+    await target.server.close()
+  }
+})
+
+test('a disabled general leaves manual orders and scouting available', async () => {
+  const target = await startTestServer({
+    general: {
+      enabled: () => false,
+      order: async () => { throw new Error('Disabled general must never be called.') },
+      scout: async () => ({ message: 'Enemy formations are off the field.' }),
+    },
+  })
+  const client = await TestClient.connect(target.ws)
+  try {
+    assert.equal((await client.wait('hello')).generalEnabled, false)
+    client.send({ type: 'solo', difficulty: 'captain' })
+    await client.wait('status', message => message.status === 'active')
+    client.send({ type: 'general', text: 'Hold at midfield.', personality: 'cautious' })
+    assert.match((await client.wait('error', message => message.source === 'general')).message, /disabled/)
+    client.send({ type: 'command', command: { type: 'posture', posture: 'hold' } })
+    await client.wait('state', message => message.view.own.posture === 'hold')
+    client.send({ type: 'scout' })
+    const scout = await client.wait('general')
+    assert.equal(scout.reply.message, 'Enemy formations are off the field.')
+  } finally {
+    await client.close()
+    await target.server.close()
+  }
+})
+
+test('voice uploads need an active seat and yield a draft without issuing an order', async () => {
+  let transcriptions = 0
+  let orders = 0
+  const target = await startTestServer({
+    general: {
+      enabled: () => true,
+      order: async () => {
+        orders++
+        return { message: 'Holding at midfield.', orders: { posture: 'hold' } }
+      },
+    },
+    transcription: {
+      enabled: () => true,
+      transcribe: async (audio, filename) => {
+        transcriptions++
+        assert.equal(audio.type, 'audio/webm')
+        assert.equal(audio.size, 80)
+        assert.equal(filename, 'order.webm')
+        return 'Hold at midfield.'
+      },
+    },
+  })
+  const client = await TestClient.connect(target.ws)
+  const audio = new Uint8Array(80)
+  audio.set([0x1a, 0x45, 0xdf, 0xa3])
+  const upload = (token?: string, body = audio, origin?: string) => fetch(`${target.http}/api/transcribe`, {
+    method: 'POST', body,
+    headers: { 'Content-Type': 'audio/webm;codecs=opus', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(origin ? { Origin: origin } : {}) },
+  })
+  try {
+    assert.equal((await client.wait('hello')).transcriptionEnabled, true)
+    assert.equal((await upload()).status, 401)
+    client.send({ type: 'solo', difficulty: 'captain' })
+    const { token } = await client.wait('seat')
+    await client.wait('status', message => message.status === 'active')
+    assert.equal((await upload(token, audio, 'https://other.example')).status, 403)
+    assert.equal((await upload(token, new Uint8Array(193 * 1024))).status, 413)
+    const valid = await upload(token)
+    assert.equal(valid.status, 200)
+    assert.equal(valid.headers.get('cache-control'), 'no-store')
+    assert.deepEqual(await valid.json(), { text: 'Hold at midfield.' })
+    assert.equal((await upload(token)).status, 429)
+    assert.equal(transcriptions, 1)
+    assert.equal(orders, 0)
+    client.send({ type: 'general', text: 'Hold at midfield.', personality: 'cautious' })
+    assert.deepEqual((await client.wait('general')).reply.orders, { posture: 'hold' })
+    assert.equal(orders, 1)
+  } finally {
+    await client.close()
     await target.server.close()
   }
 })

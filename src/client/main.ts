@@ -9,7 +9,9 @@ import { createArena } from './arena.js'
 import { createConnection } from './connection.js'
 import { createConsole } from './console.js'
 import { createPlanner } from './plans.js'
+import { recordedSpeechRecognition, recordingFormat, uploadRecording } from './recorded-speech.js'
 import { createSound } from './sound.js'
+import { browserVoiceRecognitionFactory, voiceRecognitionSupported } from './voice.js'
 import './style.css'
 
 const root = document.querySelector<HTMLElement>('#app')!
@@ -112,6 +114,7 @@ root.innerHTML = `
       <dt>Counter their line</dt><dd>Shieldbearers draw tower fire. Archers punish footmen. Cavalry hunt ranged troops. Mages hit clusters. Sappers and rams break structures.</dd>
       <dt>Grow the keep</dt><dd>Spend gold on income or upgrades. Higher Keep tiers unlock slots, troops, defenses and a doctrine. Rebuilt turrets return with ${REBUILD_HEALTH * 100}% health.</dd>
       <dt>Command the field</dt><dd>Fire Bombard by choosing a point on the lane. Aim Repair at one of your own damaged turrets. Rally and Recall act immediately.</dd>
+      <dt>Speak an order</dt><dd>With the general enabled, hold V or the microphone button, speak, then release. Review and send the transcript to queue the order for the next wave.</dd>
       <dt>Sudden siege</dt><dd>Keep defenses soften as the match goes on. At minute ${SUDDEN_MINUTE}, structures take increasing damage, Bombard hits structures harder and recharges faster, and Repair restores less. Fallen towers stay down during sudden siege.</dd>
     </dl>
   </dialog>
@@ -128,6 +131,7 @@ const roomParameter = new URL(location.href).searchParams.get('room')?.trim() ||
 const gameStatus = { mode: 'lobby' as 'lobby' | 'local' | 'online' | 'solo-online' }
 const ai = { enabled: false, message: '', busy: false }
 let serverHasGeneral = false
+let serverTranscribes = false
 let activeView: MatchView | null = null
 let local: GameState | null = null
 let localBot: ReturnType<typeof createBot> | null = null
@@ -156,7 +160,13 @@ const arena = createArena(element('field'), ({ x, slot }) => {
   setAim(null)
 })
 const planner = createPlanner(element<HTMLDialogElement>('planner'), send)
-const orderConsole = createConsole(element('orders'), { send, ask, aim: setAim, scout })
+const orderConsole = createConsole(element('orders'), {
+  send, ask, aim: setAim, scout,
+  voiceRecognition: () => serverTranscribes
+    ? recordedSpeechRecognition((audio, signal) => uploadRecording(audio, connection.seat?.token, signal))
+    : browserVoiceRecognitionFactory(),
+  voiceSupported: () => serverTranscribes ? Boolean(recordingFormat()) : voiceRecognitionSupported(),
+})
 
 function toast(message: string) {
   text('toast', message)
@@ -165,7 +175,11 @@ function toast(message: string) {
   toastTimer = window.setTimeout(() => setHidden('toast', true), 4200)
 }
 const connection = createConnection(receive, (connected, resuming) => {
-  if (!connected) { serverHasGeneral = false; ai.busy = false }
+  if (!connected) {
+    serverHasGeneral = false
+    ai.busy = false
+    orderConsole.resetVoice()
+  }
   if ((gameStatus.mode === 'online' || gameStatus.mode === 'solo-online') && resuming) {
     live = connected ? live : false
     element('live-status').innerHTML = '<i></i> Reconnecting'
@@ -176,6 +190,7 @@ const connection = createConnection(receive, (connected, resuming) => {
 function selectMode(mode: typeof gameStatus.mode) {
   gameStatus.mode = mode
   const inLobby = mode === 'lobby'
+  if (inLobby) orderConsole.resetVoice(true)
   root.classList.toggle('in-match', !inLobby)
   setHidden('lobby', !inLobby)
   for (const id of ['back', 'plans', 'dispatch', 'orders', 'zoom', 'field-bottom']) setHidden(id, inLobby)
@@ -325,13 +340,13 @@ function send(command: Command) {
   }
 }
 function ask(value: string, personality: Personality) {
-  if (!ai.enabled || ai.busy || !live) return
+  if (!ai.enabled || ai.busy || !live) return false
   const order = value.trim()
-  if (!order) return
-  if (!connection.send({ type: 'general', text: order, personality })) return
+  if (!order || !connection.send({ type: 'general', text: order, personality })) return false
   ai.busy = true
   ai.message = 'Reading your order…'
   if (activeView) orderConsole.update(activeView, ai, aim)
+  return true
 }
 function scout() {
   if (!activeView) return
@@ -381,6 +396,7 @@ function receive(message: ServerMessage) {
   switch (message.type) {
     case 'hello':
       serverHasGeneral = message.generalEnabled
+      serverTranscribes = Boolean(message.transcriptionEnabled)
       return
     case 'seat':
       if (ownRoom) setHidden('copy-invite', false)

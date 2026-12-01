@@ -16,7 +16,7 @@ export type ClientMessage =
   | { type: 'general'; text: string; personality: Personality }
   | { type: 'scout' }
 export type ServerMessage =
-  | { type: 'hello'; generalEnabled: boolean }
+  | { type: 'hello'; generalEnabled: boolean; transcriptionEnabled?: boolean }
   | { type: 'seat'; room: string; token: string; side: Side }
   | { type: 'status'; status: 'waiting' | 'queued' | 'active' | 'opponent-away' | 'left'; message?: string }
   | { type: 'state'; view: MatchView }

@@ -1,0 +1,75 @@
+import { object } from '../game/validate.js'
+
+export type ChoiceQuestions = Record<string, { type: 'choice'; instructions: string; criteria: Record<string, string> }>
+const api = 'https://api.openai.com/v1'
+
+async function requestOpenAi(path: string, apiKey: string, body: BodyInit, label: string, transport: typeof fetch, signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(10_000)
+  let response: Response
+  try {
+    response = await transport(`${api}/${path}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        ...(typeof body === 'string' ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body,
+      redirect: 'error',
+      signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+    })
+  } catch {
+    throw new Error(`${label} is temporarily unavailable.`)
+  }
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => undefined)
+    throw new Error(`${label} returned HTTP ${response.status}.`)
+  }
+  try {
+    const value: unknown = await response.json()
+    return value
+  } catch {
+    throw new Error(`${label} returned an unreadable response.`)
+  }
+}
+
+export async function openAiChoices(apiKey: string, model: string, state: Record<string, unknown>, questions: ChoiceQuestions, transport = fetch) {
+  const request = {
+    model,
+    input: [{ role: 'user', content: [{ type: 'input_json', data: state }] }],
+    questions: Object.entries(questions).map(([name, { instructions, criteria }]) => ({
+      type: 'choice', name, instructions,
+      choices: Object.entries(criteria).map(([value, description]) => ({ value, description })),
+    })),
+  }
+  const payload = await requestOpenAi('decisions', apiKey, JSON.stringify(request), 'OpenAI Decisions', transport)
+  if (!object(payload) || !Array.isArray(payload.answers)) throw new Error('OpenAI Decisions returned an unreadable response.')
+
+  const answers: Record<string, unknown> = Object.create(null)
+  for (const answer of payload.answers) {
+    if (!object(answer) || typeof answer.name !== 'string' || !Object.hasOwn(questions, answer.name)) continue
+    if (Object.hasOwn(answers, answer.name)) throw new Error('OpenAI Decisions returned duplicate answers.')
+    const probabilities = Array.isArray(answer.probabilities)
+      ? Object.fromEntries(answer.probabilities.filter(entry => object(entry) && typeof entry.value === 'string')
+        .map(entry => [entry.value, entry.probability]))
+      : undefined
+    answers[answer.name] = { type: answer.type, choice: answer.choice, confidence: answer.confidence, probabilities }
+  }
+  return answers
+}
+
+export const transcriptionEnabled = () => Boolean(process.env.OPENAI_API_KEY?.trim())
+
+export async function transcribeOrder(audio: Blob, filename: string, signal?: AbortSignal, transport = fetch) {
+  const apiKey = process.env.OPENAI_API_KEY?.trim()
+  if (!apiKey) throw new Error('Voice transcription is disabled.')
+  const form = new FormData()
+  form.set('model', process.env.OPENAI_TRANSCRIPTION_MODEL?.trim() || 'gpt-transcribe')
+  form.set('file', audio, filename)
+  form.set('prompt', 'Short spoken orders for the Siegeline strategy game. Terms include footman, archer, shieldbearer, cavalry, mage, healer, sapper, siege ram, Keep, midfield, and the Outer, Inner, and Gate turrets.')
+
+  const payload = await requestOpenAi('audio/transcriptions', apiKey, form, 'Voice transcription', transport, signal)
+  if (!object(payload) || typeof payload.text !== 'string') throw new Error('Voice transcription returned an unreadable response.')
+  const draft = payload.text.replace(/\s+/g, ' ').trim()
+  if (!draft) throw new Error('No speech was detected. Try again or type your order.')
+  return draft
+}
