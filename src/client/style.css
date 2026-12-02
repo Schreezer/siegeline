@@ -437,6 +437,7 @@ p, h1, h2 { margin: 0; }
 .camera-controls { display: flex; gap: 6px; pointer-events: none; }
 .hero-aiming .arena-canvas { cursor: crosshair; }
 .arena-canvas { touch-action: none; }
+.arena-canvas.drag-panning { cursor: grabbing; }
 .in-match .field { height: clamp(340px, 47vh, 650px); }
 .lobby-secondary { flex-wrap: wrap; justify-content: center; gap: 8px; }
 .lobby-option, .hero-toggle { display: flex; align-items: center; gap: 7px; }

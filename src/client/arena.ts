@@ -317,7 +317,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       reticle.scale.setScalar(3.6)
     }
     if (heroAim || aiming) dirty = true
-  })
+  }, point => controls.move?.(point), () => !aiming && !heroAim && Boolean(latest && latest.winner === null && latest.heroes?.[latest.side]?.hp))
   for (const item of turrets) {
     item.marker.element.addEventListener('pointerup', () => {
       if (aiming) select({ x: item.x, slot: item.side === latest?.side ? item.slot : undefined })
@@ -508,7 +508,9 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
   function draw(time: number) {
     if (disposed) return
     frame = requestAnimationFrame(draw)
-    pointInput.step(time, Math.min(.06, (time - (inputTime || time)) / 1000))
+    const inputDelta = Math.min(.06, (time - (inputTime || time)) / 1000)
+    pointInput.step(time, inputDelta)
+    controls.frame?.(time, inputDelta)
     inputTime = time
     if (time - lastTime < (width < 700 ? 19 : 12)) return
     const delta = clamp(time - lastTime, 0, 90)
@@ -594,6 +596,9 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     zoom: fieldCamera.zoom,
     focus: fieldCamera.focus,
     viewport: fieldCamera.viewport,
+    screenDirection: fieldCamera.screenDirection,
+    pan: fieldCamera.drag,
+    heroPosition() { return latest ? heroes.get(latest.side)?.motion.pose : undefined },
     setFollow: fieldCamera.setFollow,
     isFollowing: fieldCamera.isFollowing,
     queueHeroMove(point: HeroPoint, sequence: number) { if (latest) heroes.get(latest.side)?.motion.queue(point, sequence) },
@@ -637,12 +642,14 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
     } else if (primary && controls.cast?.(point)) {
       return
     } else if ((button === 2 || touch) && view.heroes?.[view.side]?.hp) controls.move?.(point)
-  }, () => { dirty = true })
+  }, () => { dirty = true }, point => controls.move?.(point),
+  () => !aiming && !heroAim && Boolean(view && view.winner === null && view.heroes?.[view.side]?.hp))
   function draw(time: number) {
     frame = requestAnimationFrame(draw)
     const delta = Math.min(.06, (time - (last || time)) / 1000)
     last = time
     input.step(time, delta)
+    controls.frame?.(time, delta)
     const local = view && actors.get(view.side)
     for (const [side, actor] of actors) actor.update(delta, time, side === view?.side, view?.winner === null)
     const moved = fieldCamera.update(delta, local ? local.pose : undefined)
@@ -757,6 +764,9 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
     zoom: fieldCamera.zoom,
     focus: fieldCamera.focus,
     viewport: fieldCamera.viewport,
+    screenDirection: fieldCamera.screenDirection,
+    pan: fieldCamera.drag,
+    heroPosition() { return view ? actors.get(view.side)?.pose : undefined },
     setFollow: fieldCamera.setFollow,
     isFollowing: fieldCamera.isFollowing,
     queueHeroMove(point: HeroPoint, sequence: number) { if (view) actors.get(view.side)?.queue(point, sequence) },

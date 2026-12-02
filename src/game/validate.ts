@@ -44,6 +44,7 @@ export function isCommand(value: unknown): value is Command {
   switch (value.type) {
     case 'hero-move': return keys(value, ['type', 'x', 'z', 'sequence'])
       && isFieldPoint(value) && integer(value.sequence, 1, Number.MAX_SAFE_INTEGER)
+    case 'hero-stop': return keys(value, ['type', 'sequence']) && integer(value.sequence, 1, Number.MAX_SAFE_INTEGER)
     case 'hero-skill': return keys(value, ['type', 'x', 'z', 'skill'])
       && isFieldPoint(value) && integer(value.skill, 0, 3)
     case 'composition': return keys(value, ['type', 'composition']) && isComposition(value.composition)

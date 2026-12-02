@@ -52,6 +52,7 @@ export type Command =
   | { type: 'orders'; orders: StandingOrders }
   | { type: 'undo' }
   | { type: 'hero-move'; x: number; z: number; sequence: number }
+  | { type: 'hero-stop'; sequence: number }
   | { type: 'hero-skill'; skill: HeroSkill; x: number; z: number }
 export type CommandResult = { ok: true } | { ok: false; reason: string }
 

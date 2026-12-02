@@ -1,5 +1,5 @@
 import {
-  ENDGAME_WAVE_SECONDS, FIRST_WAVE_AT, HOLD_UPKEEP, MAX_MINUTE, MAX_TICKS, OVERTIME_MINUTE, OVERTIME_SPEED_BOOST,
+  ENDGAME_WAVE_SECONDS, FIRST_WAVE_AT, HOLD_UPKEEP, KEEP_X, MAX_MINUTE, MAX_TICKS, OVERTIME_MINUTE, OVERTIME_SPEED_BOOST,
   PHASE_NAMES, REBUILD_HEALTH, SUDDEN_AT, SUDDEN_MINUTE, TICK_RATE, UNIT, WAVE_SECONDS, incomeAfterUpkeep, isEndgame, otherSide, waveTicks,
 } from '../game/catalog.js'
 import { createBot } from '../game/bot.js'
@@ -155,8 +155,8 @@ root.innerHTML = `
       <dt>Counter their line</dt><dd>Shieldbearers draw tower fire. Archers punish footmen. Cavalry hunt ranged troops. Mages hit clusters. Sappers and rams break structures.</dd>
       <dt>Grow the keep</dt><dd>Spend gold on income or upgrades. Higher Keep tiers unlock slots, troops, defenses and a doctrine. Rebuilt turrets return with ${REBUILD_HEALTH * 100}% health.</dd>
       <dt>Command the field</dt><dd>Fire Bombard by choosing a point on the lane. Aim Repair at one of your own damaged turrets. Rally and Recall act immediately.</dd>
-      <dt>Move the camera</dt><dd>Pan at the edge, use middle-mouse or Alt-drag, or drag with one finger. Scroll to zoom. Tap the map to jump to a location. Areas in shadow are outside allied vision.</dd>
-      <dt>Play a hero</dt><dd>Enable Heroes in the lobby. Right-click or tap the field to move. Q, W, E and R select skills, then click or tap the battlefield to aim. Press F to toggle hero follow.</dd>
+      <dt>Move the camera</dt><dd>Click and drag in free camera. Alt-drag or middle-drag pans even while following a hero. In army-only mode, the arrow keys pan too. Scroll to zoom or tap the minimap to jump.</dd>
+      <dt>Play a hero</dt><dd>Right-click, hold the arrow keys, or drag the field while following your hero. On touch, tap to move. Press Q, W, E or R, then click or tap to cast. Right-click cancels the aim and moves. Press F to toggle follow.</dd>
       <dt>Speak an order</dt><dd>With the general enabled, hold V or the microphone button, speak, then release. Review and send the transcript to queue the order for the next wave.</dd>
       <dt>Overtime at ${OVERTIME_MINUTE}:00</dt><dd>For five minutes, waves arrive every ${ENDGAME_WAVE_SECONDS} seconds and troops move ${OVERTIME_SPEED_BOOST * 100}% faster. Units cost less, Bombard strengthens, and fallen turrets stay down.</dd>
       <dt>Sudden death at ${SUDDEN_MINUTE}:00</dt><dd>Keep damage escalates while ${ENDGAME_WAVE_SECONDS}-second waves continue. If both Keeps stand at ${MAX_MINUTE}:00, the player who dealt more damage to the enemy Keep wins.</dd>
@@ -188,6 +188,11 @@ let zoomed = false
 let aim: Ability | null = null
 let heroAim: HeroSkill | null = null
 let moveSequence = 0
+const arrows = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] as const
+type Arrow = typeof arrows[number]
+const heldArrows = new Set<Arrow>()
+let nextKeyMoveAt = 0
+let keySteeringHero = false
 let resultShown = false
 let toastTimer = 0
 let seenEvent = 0
@@ -205,7 +210,7 @@ const arena = createArena(element('field'), ({ x, slot }) => {
     send({ type: 'ability', ability: aim, slot })
   }
   setAim(null)
-}, { move: moveHero, cast: castHero })
+}, { move: moveHero, cast: castHero, frame: driveArrowMovement })
 const minimap = createMinimap(element<HTMLButtonElement>('minimap'), point => arena.focus(point))
 const heroHud = createHeroHud(element('hero-hud'), selectHeroSkill)
 const planner = createPlanner(element<HTMLDialogElement>('planner'), send)
@@ -297,18 +302,70 @@ function selectHeroSkill(skill: HeroSkill) {
   refreshAim()
 }
 function fieldPoint(point: HeroPoint) {
-  return { x: Math.max(-65, Math.min(65, point.x)), z: Math.max(-HERO_DEPTH, Math.min(HERO_DEPTH, point.z)) }
+  return { x: Math.max(-KEEP_X, Math.min(KEEP_X, point.x)), z: Math.max(-HERO_DEPTH, Math.min(HERO_DEPTH, point.z)) }
 }
 function moveHero(point: HeroPoint) {
+  clearArrowMovement(false)
+  if (aim !== null || heroAim !== null) setAim(null)
+  sendHeroMove(point)
+}
+function sendHeroMove(point: HeroPoint) {
   const hero = activeView?.heroes?.[activeView.side]
-  if (!hero || hero.hp <= 0 || activeView?.winner !== null || aim !== null) return
-  if (heroAim !== null) {
-    castHero(point)
-    return
-  }
+  if (!hero || hero.hp <= 0 || activeView?.winner !== null || (gameStatus.mode !== 'local' && !live)) return false
   const to = fieldPoint(point)
   const sequence = ++moveSequence
-  if (send({ type: 'hero-move', ...to, sequence }) && gameStatus.mode !== 'local') arena.queueHeroMove(to, sequence)
+  if (!send({ type: 'hero-move', ...to, sequence })) return false
+  if (gameStatus.mode !== 'local') arena.queueHeroMove(to, sequence)
+  return true
+}
+function stopHeroMovement() {
+  const hero = activeView?.heroes?.[activeView.side]
+  if (!hero || hero.hp <= 0 || activeView?.winner !== null || (gameStatus.mode !== 'local' && !live)) return
+  const position = arena.heroPosition() ?? hero
+  const sequence = ++moveSequence
+  if (send({ type: 'hero-stop', sequence }) && gameStatus.mode !== 'local') {
+    arena.queueHeroMove({ x: position.x, z: position.z }, sequence)
+  }
+}
+function isTextControl(target: EventTarget | null) {
+  return target instanceof HTMLElement && Boolean(target.closest('input, textarea, select, [contenteditable], dialog'))
+}
+function clearArrowMovement(stop = true) {
+  const shouldStop = stop && keySteeringHero
+  heldArrows.clear()
+  keySteeringHero = false
+  nextKeyMoveAt = 0
+  if (shouldStop) stopHeroMovement()
+}
+function driveArrowMovement(time: number, delta: number) {
+  if (!heldArrows.size) return
+  if (!activeView || activeView.winner !== null || isTextControl(document.activeElement)) {
+    clearArrowMovement()
+    return
+  }
+  const horizontal = Number(heldArrows.has('ArrowRight')) - Number(heldArrows.has('ArrowLeft'))
+  const vertical = Number(heldArrows.has('ArrowDown')) - Number(heldArrows.has('ArrowUp'))
+  const hero = activeView.heroes?.[activeView.side]
+  const direction = arena.screenDirection(horizontal, vertical)
+  if (!hero) {
+    if (horizontal || vertical) arena.pan(direction.x * 22 * delta, direction.z * 22 * delta)
+    return
+  }
+  if (hero.hp <= 0) { clearArrowMovement(false); return }
+  if (!horizontal && !vertical) {
+    if (keySteeringHero) stopHeroMovement()
+    keySteeringHero = false
+    return
+  }
+  if (time < nextKeyMoveAt) return
+  nextKeyMoveAt = time + 200
+  // A nearby waypoint bounds travel if the window loses focus or the connection drops.
+  const distance = HERO[hero.kind].speed * .55
+  const predicted = arena.heroPosition() ?? hero
+  const lead = (predicted.x - hero.x) * direction.x + (predicted.z - hero.z) * direction.z
+  const position = lead > 0 ? predicted : hero
+  keySteeringHero = sendHeroMove({ x: position.x + direction.x * distance, z: position.z + direction.z * distance })
+    || keySteeringHero
 }
 function castHero(point: HeroPoint) {
   if (heroAim === null) return false
@@ -463,7 +520,7 @@ function startLocal() {
   }, 1000 / TICK_RATE)
 }
 function send(command: Command) {
-  const move = command.type === 'hero-move'
+  const move = command.type === 'hero-move' || command.type === 'hero-stop'
   if (gameStatus.mode === 'local' && local) {
     const result = applyCommand(local, 0, command)
     if (!result.ok) toast(result.reason)
@@ -509,6 +566,7 @@ function scout() {
   }
 }
 function resetDisplay() {
+  clearArrowMovement(false)
   seenEvent = 0
   lastFeed = '__reset__'
   lastUpdateSeconds = -1
@@ -681,11 +739,30 @@ function toggleFollow() {
   refreshFollow()
 }
 onClick('follow', toggleFollow)
+const arrowKey = (key: string) => arrows.find(arrow => arrow === key)
+window.addEventListener('blur', () => clearArrowMovement())
+document.addEventListener('visibilitychange', () => { if (document.hidden) clearArrowMovement() })
+document.addEventListener('focusin', event => { if (isTextControl(event.target)) clearArrowMovement() })
+window.addEventListener('keyup', event => {
+  const arrow = arrowKey(event.key)
+  if (!arrow || !heldArrows.delete(arrow)) return
+  if (!heldArrows.size) clearArrowMovement()
+  else driveArrowMovement(performance.now(), 0)
+})
 window.addEventListener('keydown', event => {
   if (event.key === 'Escape' && (aim || heroAim !== null)) setAim(null)
-  if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey
-    || (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable], dialog'))) return
-  if (gameStatus.mode === 'lobby' || !activeView?.heroes?.[activeView.side]) return
+  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey
+    || isTextControl(event.target) || gameStatus.mode === 'lobby' || !activeView || activeView.winner !== null) return
+  const arrow = arrowKey(event.key)
+  if (arrow) {
+    event.preventDefault()
+    if (!event.repeat) {
+      heldArrows.add(arrow)
+      driveArrowMovement(performance.now(), 0)
+    }
+    return
+  }
+  if (event.repeat || !activeView.heroes?.[activeView.side]) return
   const key = event.key.toLowerCase()
   if (key === 'f') toggleFollow()
   else {

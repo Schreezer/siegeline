@@ -161,6 +161,7 @@ export function applyCommand(state: GameState, side: Side, command: unknown): Co
   const player = state.players[side]
   switch (command.type) {
     case 'hero-move':
+    case 'hero-stop':
     case 'hero-skill':
       return applyHeroCommand(state, side, command)
     case 'composition': {

@@ -30,14 +30,14 @@ Open the app using the host computer's LAN address on port **8787**. Select **In
 - **Hold at midfield** stages your formations. **Release** sends them together. Each formation held at midfield reduces passive income by 6%.
 - **Keep** upgrades open troops and slots. Base income is 9 gold per second, rising to 11, 13, and 16 with mine upgrades. At Keep II, choose one doctrine.
 - **Defenses** lets you refit, upgrade, and rebuild turrets. Rebuilds require a safe area, restore 65% health, and end when overtime starts. Abilities include Rally, Bombard, Repair, and Recall.
-- **Scout** reports current sightings. Allied soldiers, standing turrets, the Keep, and your living hero reveal nearby enemies. The minimap shows known landmarks and current sightings. Pan at the battlefield edge, drag with the middle mouse button or Alt, or drag with one finger. Scroll to zoom or click the minimap to jump across the lane.
+- **Scout** reports current sightings. Allied soldiers, standing turrets, the Keep, and your living hero reveal nearby enemies. The minimap shows known landmarks and current sightings. In free camera, drag the battlefield or pan at the edge. In army-only mode, the arrow keys also pan. Alt-drag and middle-drag always pan. Scroll to zoom or click the minimap to jump across the lane.
 - **20:00 · Overtime.** Waves launch every 10 seconds and all troops move 12% faster for five minutes. Prices per unit drop to about two-thirds and passive gold per minute stays fixed. Bombard is stronger against structures and recharges faster, while Repair restores less.
 - **25:00 · Sudden death.** Keeps take 2.5× damage from lost armor, rising by another 0.25× every 10 seconds on top of the structure damage escalation. Waves stay at 10 seconds.
 - **30:00 · Damage tiebreak.** If both Keeps stand, whoever dealt more damage to the enemy Keep wins. The result shows both totals and awards a tie only if the scores are equal.
 
 ### Heroes
 
-Vanguard leads the frontline, Ranger fights from range, Arcanist hits clusters, and Engineer supports fortifications. Right-click or tap the field to move. Basic attacks fire automatically. Use **Q**, **W**, **E**, and **R** or the four skill buttons, then select a target for directed skills. Your hero respawns at your Keep. Press **F** or use the camera button to toggle follow.
+Vanguard leads the frontline, Ranger fights from range, Arcanist hits clusters, and Engineer supports fortifications. Right-click or tap a destination, hold the arrow keys, or click and drag the battlefield while following your hero. Basic attacks fire automatically. Use **Q**, **W**, **E**, and **R** or the four skill buttons, then click or tap to cast. Your hero respawns at your Keep. Press **F** or use the camera button to toggle follow.
 
 Turrets punish dives behind the front line. The Gate turret protects the Keep from direct hero damage until it falls or sudden death starts.
 

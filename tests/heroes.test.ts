@@ -98,6 +98,22 @@ test('hero commands are disabled when the match has no heroes', () => {
   assert.equal(state.events.some(event => event.kind.startsWith('hero')), false)
 })
 
+test('a sequenced stop halts at the authoritative position and ignores older waypoints', () => {
+  const state = heroGame('ranger')
+  const ranger = hero(state, 0)
+  const start = ranger.x
+  assert.ok(applyCommand(state, 0, { type: 'hero-move', x: 0, z: 4, sequence: 1 }).ok)
+  for (let tick = 0; tick < 4; tick++) stepHeroes(state)
+  assert.ok(ranger.x > start)
+  assert.ok(applyCommand(state, 0, { type: 'hero-stop', sequence: 2 }).ok)
+  const stopped = { x: ranger.x, z: ranger.z }
+  assert.deepEqual(ranger.destination, stopped)
+  assert.ok(applyCommand(state, 0, { type: 'hero-move', x: 0, z: 4, sequence: 1 }).ok)
+  stepHeroes(state)
+  assert.deepEqual({ x: ranger.x, z: ranger.z }, stopped)
+  assert.equal(ranger.moveSequence, 2)
+})
+
 test('movement acknowledges sequences, ignores stale orders, and advances at HERO speed per tick', () => {
   const state = heroGame('vanguard')
   state.tick = 1

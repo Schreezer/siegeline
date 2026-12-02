@@ -12,6 +12,7 @@ const CORRIDOR = 15
 export interface ArenaInput {
   move?(point: HeroPoint): void
   cast?(point: HeroPoint): boolean
+  frame?(time: number, delta: number): void
 }
 
 export function battleCamera() {
@@ -61,6 +62,10 @@ export function battleCamera() {
     },
     focus(target: HeroPoint) { following = false; moveTo(target) },
     drag(x: number, z: number) { following = false; moveTo({ x: goal.x + x, z: goal.y + z }) },
+    screenDirection(horizontal: number, vertical: number): HeroPoint {
+      const length = Math.hypot(horizontal, vertical) * Math.hypot(.59, .24)
+      return length ? { x: (.59 * horizontal - .24 * vertical) / length, z: (.24 * horizontal + .59 * vertical) / length } : { x: 0, z: 0 }
+    },
     zoom(close: boolean) { if (active) scale = close ? MIN_DISTANCE + 4 : NORMAL_DISTANCE },
     wheel(amount: number) { if (active) scale = clamp(scale * Math.exp(clamp(amount, -150, 150) * .0016), MIN_DISTANCE, MAX_DISTANCE) },
     viewport() { return { x: center.x, z: center.y } },
@@ -84,11 +89,30 @@ export function bindBattleInput(
   active: () => boolean,
   select: (point: HeroPoint, button: number, touch: boolean) => void,
   cursor: (point?: HeroPoint) => void,
+  steer: (point: HeroPoint) => void,
+  canSteer: () => boolean,
 ) {
-  let press: { id: number; startX: number; startY: number; x: number; y: number; panning: boolean } | undefined
+  let press: { id: number; startX: number; startY: number; x: number; y: number; mode: 'pan' | 'steer'; dragging: boolean } | undefined
   let edge: HeroPoint | undefined
   let edgeReadyAt = 0
+  let nextSteerAt = 0
+  let lastDestination: HeroPoint | undefined
   const screenPoint = (event: PointerEvent) => view.groundPoint(event.clientX, event.clientY, canvas.getBoundingClientRect())
+  const fieldPoint = (point: HeroPoint) => ({ x: clamp(point.x, -KEEP_X, KEEP_X), z: clamp(point.z, -HERO_DEPTH, HERO_DEPTH) })
+  function steerTo(point: HeroPoint | undefined, time: number) {
+    if (!point || !canSteer()) return
+    const to = fieldPoint(point)
+    if (lastDestination && Math.hypot(lastDestination.x - to.x, lastDestination.z - to.z) < .18) return
+    lastDestination = to
+    nextSteerAt = time + 200
+    steer(to)
+  }
+  function cancelPress() {
+    edge = undefined
+    press = undefined
+    canvas.classList.remove('drag-panning')
+    cursor()
+  }
   const handlers = new AbortController()
   const { signal } = handlers
   canvas.addEventListener('contextmenu', event => { if (active()) event.preventDefault() }, { signal })
@@ -99,8 +123,10 @@ export function bindBattleInput(
     cursor()
   }, { passive: false, signal })
   canvas.addEventListener('pointerdown', event => {
-    if (!active() || !event.isPrimary) return
-    press = { id: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, panning: false }
+    if (!active() || !event.isPrimary || press || event.button > 2) return
+    const mode = !event.altKey && canSteer() && (event.button === 2 || event.button === 0 && view.isFollowing()) ? 'steer' : 'pan'
+    press = { id: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, mode, dragging: false }
+    lastDestination = undefined
     canvas.setPointerCapture(event.pointerId)
     edge = undefined
     if (event.button !== 0) event.preventDefault()
@@ -108,17 +134,22 @@ export function bindBattleInput(
   canvas.addEventListener('pointermove', event => {
     if (!active()) return
     const rect = canvas.getBoundingClientRect()
-    if (press?.id === event.pointerId && (event.pointerType === 'touch' || event.buttons === 4 || (event.buttons === 1 && event.altKey))) {
-      if (Math.hypot(event.clientX - press.startX, event.clientY - press.startY) > 6) press.panning = true
-      if (press.panning) {
-        const previous = view.groundPoint(press.x, press.y, rect)
-        const current = screenPoint(event)
-        if (previous && current) view.drag(previous.x - current.x, previous.z - current.z)
-        cursor()
+    if (press?.id === event.pointerId) {
+      if (!press.dragging && Math.hypot(event.clientX - press.startX, event.clientY - press.startY) > 6) {
+        press.dragging = true
+        if (press.mode === 'pan') canvas.classList.add('drag-panning')
       }
-      press.x = event.clientX
-      press.y = event.clientY
-      if (press.panning) return
+      if (press.dragging) {
+        if (press.mode === 'pan') {
+          const previous = view.groundPoint(press.x, press.y, rect)
+          const current = screenPoint(event)
+          if (previous && current) view.drag(previous.x - current.x, previous.z - current.z)
+        } else if (performance.now() >= nextSteerAt) steerTo(screenPoint(event), performance.now())
+        cursor()
+        press.x = event.clientX
+        press.y = event.clientY
+        return
+      }
     }
     if (!press && event.pointerType === 'mouse' && !view.isFollowing()) {
       const dx = (event.clientX - rect.left) / rect.width
@@ -131,19 +162,28 @@ export function bindBattleInput(
     cursor(screenPoint(event))
   }, { signal })
   canvas.addEventListener('pointerleave', () => { if (!press) { edge = undefined; cursor() } }, { signal })
-  canvas.addEventListener('pointercancel', () => { edge = undefined; press = undefined; cursor() }, { signal })
+  canvas.addEventListener('pointercancel', cancelPress, { signal })
+  canvas.addEventListener('lostpointercapture', () => { if (press) cancelPress() }, { signal })
+  window.addEventListener('blur', cancelPress, { signal })
   canvas.addEventListener('pointerup', event => {
     if (event.pointerId !== press?.id) return
-    const { panning } = press
-    press = undefined
-    if (!active() || panning || event.button === 1) return
+    const { dragging, mode } = press
+    cancelPress()
+    if (!active() || event.button === 1) return
     const point = screenPoint(event)
     if (!point) return
-    select({ x: clamp(point.x, -KEEP_X, KEEP_X), z: clamp(point.z, -HERO_DEPTH, HERO_DEPTH) }, event.button, event.pointerType === 'touch')
+    if (dragging) {
+      if (mode === 'steer') steerTo(point, performance.now())
+      return
+    }
+    select(fieldPoint(point), event.button, event.pointerType === 'touch')
   }, { signal })
   return {
     step(time: number, delta: number) {
       if (edge && active() && !view.isFollowing() && time >= edgeReadyAt) view.drag(edge.x * 24 * delta, edge.z * 17 * delta)
+      if (press?.dragging && press.mode === 'steer' && active() && time >= nextSteerAt) {
+        steerTo(view.groundPoint(press.x, press.y, canvas.getBoundingClientRect()), time)
+      }
     },
     dispose() { handlers.abort() },
   }

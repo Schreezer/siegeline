@@ -283,23 +283,24 @@ function castSkill(state: GameState, hero: Hero, skill: HeroSkill, x: number, z:
 export function applyHeroCommand(
   state: GameState,
   side: Side,
-  command: Extract<Command, { type: 'hero-move' | 'hero-skill' }>,
+  command: Extract<Command, { type: 'hero-move' | 'hero-stop' | 'hero-skill' }>,
 ): CommandResult {
   if (!state.heroes) return reject('Heroes are disabled in this match.')
   if (state.winner !== null) return reject('The match is over.')
   const hero = state.heroes[side]
   if (hero.hp <= 0) return reject('Your hero is respawning.')
-  if (!validPoint(command.x, command.z)) return reject('Target is outside the field.')
-  const x = command.x
-  const z = command.z
-
-  if (command.type === 'hero-move') {
+  if (command.type !== 'hero-skill') {
+    const destination = command.type === 'hero-stop' ? hero : command
+    if (!validPoint(destination.x, destination.z)) return reject('Target is outside the field.')
     if (!Number.isSafeInteger(command.sequence) || command.sequence < 1) return reject('Invalid movement sequence.')
     if (command.sequence <= hero.moveSequence) return ok
-    hero.destination = { x, z }
+    hero.destination = { x: destination.x, z: destination.z }
     hero.moveSequence = command.sequence
     return ok
   }
+  if (!validPoint(command.x, command.z)) return reject('Target is outside the field.')
+  const x = command.x
+  const z = command.z
 
   const spec = HERO[hero.kind].skills[command.skill]
   if (hero.pendingCast) return reject('Your hero is already casting.')
