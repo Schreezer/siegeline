@@ -1,6 +1,6 @@
 import { createBot } from '../game/bot.js'
 import { TICK_RATE } from '../game/catalog.js'
-import type { Difficulty } from '../game/protocol.js'
+import type { Difficulty } from '../game/difficulty.js'
 import { applyCommand } from '../game/sim.js'
 import type { GameState, GeneralReply } from '../game/types.js'
 import { rivalEnabled, rivalOrder } from './general.js'

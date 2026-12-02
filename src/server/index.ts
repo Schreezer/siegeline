@@ -6,8 +6,9 @@ import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocket, WebSocketServer, type RawData } from 'ws'
 import { TICK_RATE, otherSide } from '../game/catalog.js'
+import { isDifficulty, type Difficulty } from '../game/difficulty.js'
 import { finishGame } from '../game/outcome.js'
-import { matchView, type ClientMessage, type Difficulty, type ServerMessage } from '../game/protocol.js'
+import { matchView, type ClientMessage, type ServerMessage } from '../game/protocol.js'
 import { applyCommand, createGame, stepGame } from '../game/sim.js'
 import type { Command, GameState, GeneralReply, Personality, Side } from '../game/types.js'
 import { generalEnabled, generalOrder, generalScout } from './general.js'
@@ -155,10 +156,6 @@ function validPersonality(value: unknown): value is Personality {
   return value === 'cautious' || value === 'aggressive' || value === 'economist'
 }
 
-function validDifficulty(value: unknown): value is Difficulty {
-  return value === 'scout' || value === 'captain' || value === 'marshal'
-}
-
 function parseClientMessage(text: string): ClientMessage | undefined {
   let value: unknown
   try {
@@ -174,7 +171,7 @@ function parseClientMessage(text: string): ClientMessage | undefined {
     case 'scout':
       return onlyKeys(value, ['type']) ? { type: value.type } : undefined
     case 'solo':
-      if (!onlyKeys(value, ['type', 'difficulty']) || !validDifficulty(value.difficulty)) return undefined
+      if (!onlyKeys(value, ['type', 'difficulty']) || !isDifficulty(value.difficulty)) return undefined
       return { type: 'solo', difficulty: value.difficulty }
     case 'join':
       if (!onlyKeys(value, ['type', 'room']) || typeof value.room !== 'string' || value.room.length > 12) return undefined

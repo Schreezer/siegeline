@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs'
-import { createBot, type BotDifficulty } from '../src/game/bot.js'
+import { createBot } from '../src/game/bot.js'
+import { DIFFICULTIES, type Difficulty } from '../src/game/difficulty.js'
 import { MAX_TICKS, PHASE_NAMES, TICK_RATE } from '../src/game/catalog.js'
 import { keepDamageDealt } from '../src/game/outcome.js'
 import { createGame, stepGame } from '../src/game/sim.js'
@@ -10,10 +11,10 @@ interface MatchResult {
   pairing: string
   seed: number
   layout: 'varied' | 'mirrored'
-  left: BotDifficulty
-  right: BotDifficulty
+  left: Difficulty
+  right: Difficulty
   winner: MatchWinner
-  winnerDifficulty: BotDifficulty | 'draw'
+  winnerDifficulty: Difficulty | 'draw'
   durationTicks: number
   durationSeconds: number
   endPhase: Phase
@@ -30,7 +31,7 @@ interface MatchResult {
 interface SeriesSummary {
   pairing: string
   games: number
-  wins: Record<BotDifficulty, number>
+  wins: Record<Difficulty, number>
   draws: number
   sideWins: [number, number]
   durations: number[]
@@ -49,7 +50,6 @@ interface Options {
   help: boolean
 }
 
-const DIFFICULTIES = ['scout', 'captain', 'marshal'] as const
 const zeroPhases = (): Record<Phase, number> => ({ opening: 0, mid: 0, late: 0, overtime: 0, sudden: 0 })
 
 function parseOptions(argv: string[]): Options {
@@ -80,7 +80,7 @@ function phaseTicksAfterStep(phaseTicks: Record<Phase, number>, phase: Phase, el
   phaseTicks[phase] += elapsed
 }
 
-function runMatch(left: BotDifficulty, right: BotDifficulty, seed: number, reversed = false, mirrored = false): MatchResult {
+function runMatch(left: Difficulty, right: Difficulty, seed: number, reversed = false, mirrored = false): MatchResult {
   const state = createGame()
   const seedA = Math.imul(seed, 15731)
   const seedB = mirrored ? seedA : Math.imul(seed + 4, 789221)
@@ -128,7 +128,7 @@ function runMatch(left: BotDifficulty, right: BotDifficulty, seed: number, rever
   }
 }
 
-function pairName(a: BotDifficulty, b: BotDifficulty) {
+function pairName(a: Difficulty, b: Difficulty) {
   return DIFFICULTIES.indexOf(a) <= DIFFICULTIES.indexOf(b) ? `${a} vs ${b}` : `${b} vs ${a}`
 }
 
@@ -156,7 +156,7 @@ function summarize(matches: MatchResult[]) {
       summary = {
         pairing: match.pairing,
         games: 0,
-        wins: { scout: 0, captain: 0, marshal: 0 },
+        wins: Object.fromEntries(DIFFICULTIES.map(level => [level, 0])) as Record<Difficulty, number>,
         draws: 0,
         sideWins: [0, 0],
         durations: [],

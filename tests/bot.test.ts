@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createBot } from '../src/game/bot.js'
-import { TICK_RATE, UNIT } from '../src/game/catalog.js'
+import { FIRST_WAVE_AT, TICK_RATE, UNIT, compositionSlots, waveSlots } from '../src/game/catalog.js'
+import { DIFFICULTIES } from '../src/game/difficulty.js'
 import { createGame, stepGame } from '../src/game/sim.js'
 import type { GameState, Side, Unit, UnitKind } from '../src/game/types.js'
 
@@ -24,6 +25,32 @@ function mirroredRun(seed: number, ticks: number) {
 
 test('scripted bots are deterministic for the same difficulty and seed', () => {
   assert.deepEqual(mirroredRun(2, 1800), mirroredRun(2, 1800))
+})
+
+test('every AI difficulty deploys a legal opening wave and Recruit sends a smaller draft', () => {
+  for (const difficulty of DIFFICULTIES) {
+    const state = createGame()
+    const rival = createBot(difficulty, 1)
+    while (state.tick < FIRST_WAVE_AT) {
+      rival(state, 1)
+      stepGame(state)
+    }
+    const player = state.players[1]
+    assert.ok(player.stats.spawned > 0, difficulty)
+    const slots = compositionSlots(player.composition)
+    assert.ok(slots <= waveSlots(player.keep), difficulty)
+    if (difficulty === 'recruit') assert.ok(slots < waveSlots(player.keep))
+  }
+})
+
+test('Warlord repairs a threatened turret sooner than Marshal', () => {
+  for (const [difficulty, repairs] of [['marshal', false], ['warlord', true]] as const) {
+    const state = createGame()
+    const turret = state.turrets[1][0]
+    turret.hp = turret.maxHp * .8
+    createBot(difficulty, 1)(state, 1)
+    assert.equal(state.effects.some(effect => effect.ability === 'repair' && effect.side === 1 && effect.slot === 0), repairs)
+  }
 })
 
 test('seeds produce recognizably different opening plans', () => {

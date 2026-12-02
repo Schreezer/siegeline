@@ -3,22 +3,28 @@ import {
   direction, isEndgame, isRamReady, otherSide, ramWaveInterval, rebuildCost, rebuildTicks, swapCost, turretSafe, turretUpgradeCost, unitCost, upgradeCost, waveSlots, waveTicks,
 } from './catalog.js'
 import { applyCommand, compositionError, heldWaveCount } from './sim.js'
+import type { Difficulty } from './difficulty.js'
 import type { Composition, Doctrine, GameState, Phase, Player, Purchase, Side, Turret, TurretKind, TurretSlot, UnitKind } from './types.js'
 
-export type BotDifficulty = 'scout' | 'captain' | 'marshal'
 type Archetype = 'swarm' | 'siege' | 'fortress'
 type Counts = Record<UnitKind, number>
 
 interface Tuning {
   thinkInterval: number
   adaptation: number
+  anticipation: number
+  variationWaves: number
+  draftFill: number
   noise: number
   reserve: number
   tech: number
+  openingUpgradeDelay: number
+  economyFloor?: number
   hold: number
   minCompWaves: number
   repairAt: number
   bombardScore: number
+  supportSieges?: boolean
   rallyUnits: number
   swapDelay: number
   defense: number
@@ -26,7 +32,6 @@ interface Tuning {
 
 interface Memory {
   seed: number
-  difficulty: BotDifficulty
   archetype: Archetype
   aggression: number
   economy: number
@@ -45,18 +50,31 @@ interface Memory {
   lastRecallAt: number
 }
 
-const TUNING: Record<BotDifficulty, Tuning> = {
+const TUNING: Record<Difficulty, Tuning> = {
+  recruit: {
+    thinkInterval: 55, adaptation: .18, anticipation: .1, variationWaves: 3, draftFill: .78,
+    noise: .58, reserve: 115, tech: -.42, openingUpgradeDelay: 5, hold: .15, minCompWaves: 4,
+    repairAt: .25, bombardScore: 155, rallyUnits: 10, swapDelay: 140 * TICK_RATE, defense: .24,
+  },
   scout: {
-    thinkInterval: 34, adaptation: .42, noise: .44, reserve: 72, tech: -.15, hold: .35, minCompWaves: 3,
+    thinkInterval: 34, adaptation: .42, anticipation: .25, variationWaves: 2, draftFill: 1,
+    noise: .44, reserve: 72, tech: -.15, openingUpgradeDelay: 2, hold: .35, minCompWaves: 3,
     repairAt: .42, bombardScore: 93, rallyUnits: 8, swapDelay: 80 * TICK_RATE, defense: .45,
   },
   captain: {
-    thinkInterval: 20, adaptation: .72, noise: .25, reserve: 42, tech: 0, hold: .65, minCompWaves: 2,
+    thinkInterval: 20, adaptation: .72, anticipation: .55, variationWaves: 2, draftFill: 1,
+    noise: .25, reserve: 42, tech: 0, openingUpgradeDelay: 0, hold: .65, minCompWaves: 2,
     repairAt: .62, bombardScore: 63, rallyUnits: 6, swapDelay: 50 * TICK_RATE, defense: .72,
   },
   marshal: {
-    thinkInterval: 10, adaptation: 1, noise: .12, reserve: 22, tech: .18, hold: .9, minCompWaves: 1,
+    thinkInterval: 10, adaptation: 1, anticipation: .8, variationWaves: 1, draftFill: 1,
+    noise: .12, reserve: 22, tech: .18, openingUpgradeDelay: 0, hold: .9, minCompWaves: 1,
     repairAt: .76, bombardScore: 43, rallyUnits: 5, swapDelay: 32 * TICK_RATE, defense: 1,
+  },
+  warlord: {
+    thinkInterval: 5, adaptation: 1.28, anticipation: 1, variationWaves: 1, draftFill: 1,
+    noise: .03, reserve: 12, tech: .4, openingUpgradeDelay: -1, economyFloor: .58, hold: .88, minCompWaves: 1,
+    repairAt: .84, bombardScore: 34, supportSieges: true, rallyUnits: 4, swapDelay: 20 * TICK_RATE, defense: 1.15,
   },
 }
 
@@ -158,8 +176,7 @@ function addCounter(weights: Counts, enemy: Counts, amount: number) {
 function compositionWeights(state: GameState, side: Side, memory: Memory, tuning: Tuning) {
   const player = state.players[side]
   const weights = { ...BASE_WEIGHTS[memory.archetype] }
-  const anticipation = memory.difficulty === 'scout' ? .25 : memory.difficulty === 'captain' ? .55 : .8
-  addCounter(weights, enemyCounts(state, side, memory, anticipation), tuning.adaptation)
+  addCounter(weights, enemyCounts(state, side, memory, tuning.anticipation), tuning.adaptation)
 
   const enemyTurrets = state.turrets[otherSide(side)].filter(turret => turret.destroyedAt === null).length
   if (state.phase !== 'opening' && enemyTurrets) {
@@ -195,7 +212,7 @@ function compositionWeights(state: GameState, side: Side, memory: Memory, tuning
     weights[kind] *= cost > 32 ? .48 : cost > 20 ? .72 : 1.14
   }
 
-  const waveBand = Math.floor(state.wave / (memory.difficulty === 'marshal' ? 1 : 2))
+  const waveBand = Math.floor(state.wave / tuning.variationWaves)
   for (const kind of UNIT_KINDS) {
     const jitter = 1 + (hash01(memory.seed, 'comp', kind, waveBand) - .5) * (tuning.noise + .18)
     weights[kind] = Math.max(.03, weights[kind] * jitter)
@@ -206,7 +223,7 @@ function compositionWeights(state: GameState, side: Side, memory: Memory, tuning
 
 function buildComposition(state: GameState, side: Side, memory: Memory, tuning: Tuning): Composition {
   const player = state.players[side]
-  const slots = waveSlots(player.keep)
+  const slots = Math.floor(waveSlots(player.keep) * tuning.draftFill)
   const incomePerWave = baseIncome(player.mine) * waveTicks(state.phase) / TICK_RATE
   const bountyAllowance = memory.archetype === 'fortress' ? 8 : memory.aggression * (12 + tuning.adaptation * 17)
   const budgetFactor = .72 + memory.aggression * .08 + (memory.archetype === 'swarm' ? .05 : 0) - (memory.archetype === 'fortress' ? .03 : 0)
@@ -312,7 +329,7 @@ function managePurchases(state: GameState, side: Side, memory: Memory, tuning: T
     const cost = upgradeAvailable(player, upgrade)
     if (cost !== undefined) candidates.push({ purchase: { kind: 'upgrade', upgrade }, cost, priority })
   }
-  const waveDelay = difficultyScalar(tuning) < 0 ? 2 : 0
+  const waveDelay = tuning.openingUpgradeDelay
 
   if (player.mine === 0 && state.tick < 9 * 60 * TICK_RATE && state.wave >= waveDelay)
     addUpgrade('mine', 92 + memory.economy * 32 - state.wave * 2 + tuning.tech * 30)
@@ -347,10 +364,6 @@ function managePurchases(state: GameState, side: Side, memory: Memory, tuning: T
 
   candidates.sort((a, b) => b.priority - a.priority)
   for (const candidate of candidates) if (buy(state, side, candidate.purchase, tuning, candidate.cost)) return
-}
-
-function difficultyScalar(tuning: Tuning) {
-  return tuning.tech
 }
 
 function desiredTurretKind(slot: TurretSlot, enemy: Counts, current: TurretKind, memory: Memory) {
@@ -500,6 +513,8 @@ function manageAbilities(state: GameState, side: Side, memory: Memory, tuning: T
       applyCommand(state, side, { type: 'ability', ability: 'bombard', x: breach.x })
     } else if (target && target.score >= tuning.bombardScore) {
       applyCommand(state, side, { type: 'ability', ability: 'bombard', x: target.x })
+    } else if (tuning.supportSieges && advancing && 'slot' in breach && breach.hp < breach.maxHp) {
+      applyCommand(state, side, { type: 'ability', ability: 'bombard', x: breach.x })
     }
   }
 
@@ -523,7 +538,7 @@ function prepareNextWave(state: GameState, side: Side, memory: Memory, tuning: T
 }
 
 export function createBot(
-  difficulty: BotDifficulty,
+  difficulty: Difficulty,
   seed: number,
   externalOrdersActive: (state: GameState) => boolean = () => false,
 ): (state: GameState, side: Side) => void {
@@ -531,10 +546,9 @@ export function createBot(
   const archetypes: Archetype[] = ['swarm', 'siege', 'fortress']
   const memory: Memory = {
     seed: seed >>> 0,
-    difficulty,
     archetype: archetypes[Math.floor(hash01(seed, 'archetype') * archetypes.length)] ?? 'swarm',
     aggression: hash01(seed, 'aggression'),
-    economy: hash01(seed, 'economy'),
+    economy: Math.max(tuning.economyFloor ?? 0, hash01(seed, 'economy')),
     nextThink: 0,
     preparedForWave: 0,
     lastCompositionWave: -1,

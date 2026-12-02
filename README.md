@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-Open **http://localhost:5173**. Choose Scout, Captain, or Marshal and select **Play vs rival**. Without an enabled player general, the scripted rival runs in your browser.
+Open **http://localhost:5173**, choose an AI difficulty, and select **Play vs AI**. The five levels are Recruit (Beginner), Scout (Easy), Captain (Normal), Marshal (Hard), and Warlord (Expert). Higher levels react sooner, adapt their formations more often, and use abilities more readily. Without an enabled player general, the rival runs in your browser.
 
 For a friend on the same local network, run the build and start the game server:
 

@@ -1,6 +1,6 @@
+import type { Difficulty } from './difficulty.js'
 import type { Command, GameState, GeneralReply, Pair, Personality, Player, Side } from './types.js'
 
-export type Difficulty = 'scout' | 'captain' | 'marshal'
 export type PublicPlayer = Pick<Player, 'keep' | 'doctrine' | 'stats'>
 export interface MatchView extends Omit<GameState, 'players' | 'nextId'> {
   side: Side

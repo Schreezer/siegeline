@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { WebSocket } from 'ws'
+import { DIFFICULTIES, type Difficulty } from '../src/game/difficulty.js'
 import type { ClientMessage, ServerMessage } from '../src/game/protocol.js'
 import type { GeneralReply } from '../src/game/types.js'
 import { createSiegelineServer, type GeneralAdapter, type SiegelineServerOptions } from '../src/server/index.js'
@@ -453,34 +454,35 @@ test('a stale general response is discarded after the requesting seat disconnect
 })
 
 test('solo rooms use the server rival controller and keep its messages private', async () => {
-  let disposed = false
-  let seenDifficulty: string | undefined
+  const disposed = new Set<Difficulty>()
   const target = await startTestServer({
     rivalFactory(difficulty) {
-      seenDifficulty = difficulty
       return {
         step(state, announce) {
-          if (state.tick === 2) announce('The rival banners advance.')
+          if (state.tick === 2) announce(difficulty)
         },
-        dispose() { disposed = true },
+        dispose() { disposed.add(difficulty) },
       }
     },
   })
-  const client = await TestClient.connect(target.ws)
   try {
-    await client.wait('hello')
-    client.send({ type: 'solo', difficulty: 'captain' })
-    const seat = await client.wait('seat')
-    assert.equal(seat.side, 0)
-    await client.wait('status', message => message.status === 'active')
-    await client.wait('state')
-    assert.equal(seenDifficulty, 'captain')
-    assert.equal((await client.wait('rival')).message, 'The rival banners advance.')
+    for (const difficulty of DIFFICULTIES) {
+      const client = await TestClient.connect(target.ws)
+      try {
+        await client.wait('hello')
+        client.send({ type: 'solo', difficulty })
+        assert.equal((await client.wait('seat')).side, 0)
+        await client.wait('status', message => message.status === 'active')
+        await client.wait('state')
+        assert.equal((await client.wait('rival')).message, difficulty)
+      } finally {
+        await client.close()
+      }
+    }
   } finally {
-    await client.close()
     await target.server.close()
-    assert.equal(disposed, true, 'room cleanup must dispose the rival controller')
   }
+  assert.deepEqual(disposed, new Set(DIFFICULTIES), 'room cleanup must dispose every rival controller')
 })
 
 test('hostile malformed input is rejected without affecting the room and command flooding is limited', async () => {

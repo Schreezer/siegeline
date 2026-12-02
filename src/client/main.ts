@@ -3,9 +3,10 @@ import {
   PHASE_NAMES, REBUILD_HEALTH, SUDDEN_AT, SUDDEN_MINUTE, TICK_RATE, UNIT, WAVE_SECONDS, incomeAfterUpkeep, isEndgame, otherSide, waveTicks,
 } from '../game/catalog.js'
 import { createBot } from '../game/bot.js'
+import { DEFAULT_DIFFICULTY, DIFFICULTIES, DIFFICULTY_LABELS, isDifficulty } from '../game/difficulty.js'
 import { keepDamageDealt } from '../game/outcome.js'
 import { matchView } from '../game/protocol.js'
-import type { Difficulty, MatchView, ServerMessage } from '../game/protocol.js'
+import type { MatchView, ServerMessage } from '../game/protocol.js'
 import { scoutReport } from '../game/scout.js'
 import { applyCommand, createGame, heldWaveCount, stepGame } from '../game/sim.js'
 import type { Ability, Command, GameState, Personality } from '../game/types.js'
@@ -72,14 +73,14 @@ root.innerHTML = `
             <h1>Siegeline</h1>
             <p>Build your army. Hold the pass. Break the keep.</p>
             <div class="lobby-actions" id="lobby-actions">
-              <button id="solo" class="primary" type="button">Play vs rival <span aria-hidden="true">→</span></button>
+              <button id="solo" class="primary" type="button">Play vs AI <span aria-hidden="true">→</span></button>
               <button id="create" class="secondary" type="button">Invite a friend</button>
               <button id="quick" class="secondary" type="button">Quick match</button>
             </div>
             <div class="lobby-secondary">
-              <label for="difficulty">Rival strength</label>
+              <label for="difficulty">AI difficulty</label>
               <select id="difficulty">
-                <option value="scout">Scout</option><option value="captain" selected>Captain</option><option value="marshal">Marshal</option>
+                ${DIFFICULTIES.map(level => `<option value="${level}"${level === DEFAULT_DIFFICULTY ? ' selected' : ''}>${DIFFICULTY_LABELS[level]}</option>`).join('')}
               </select>
             </div>
             <p id="lobby-info" class="lobby-info" role="status"></p>
@@ -332,11 +333,16 @@ function render(view: MatchView) {
     setAim(null)
   }
 }
+function selectedDifficulty() {
+  const level = element<HTMLSelectElement>('difficulty').value
+  return isDifficulty(level) ? level : DEFAULT_DIFFICULTY
+}
+
 function startLocal() {
   ai.enabled = false
   ai.busy = false
   ai.message = ''
-  const difficulty = element<HTMLSelectElement>('difficulty').value as Difficulty
+  const difficulty = selectedDifficulty()
   local = createGame()
   localBot = createBot(difficulty, Math.floor(Math.random() * 0x100000000))
   resetDisplay()
@@ -503,7 +509,7 @@ onClick('solo', () => {
     ownRoom = false
     resetDisplay()
     setWaiting(true, 'Starting the rival battle…')
-    connection.send({ type: 'solo', difficulty: element<HTMLSelectElement>('difficulty').value as Difficulty })
+    connection.send({ type: 'solo', difficulty: selectedDifficulty() })
   } else startLocal()
 })
 onClick('create', () => {
