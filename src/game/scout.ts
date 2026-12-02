@@ -1,36 +1,52 @@
 import { UNIT, UNIT_KINDS, otherSide } from './catalog.js'
+import { matchView, type MatchView } from './protocol.js'
 import type { GameState, Side } from './types.js'
+
+export type ScoutField = GameState | MatchView
+export const scoutingView = (state: ScoutField, side: Side) => 'visibility' in state ? state : matchView(state, side)
 
 export function fieldCounts(state: Pick<GameState, 'units'>, side: Side) {
   return Object.fromEntries(UNIT_KINDS.map(kind => [kind, state.units.filter(unit => unit.side === side && unit.kind === kind).length]))
 }
-export function scoutReport(state: Pick<GameState, 'units' | 'turrets'>, side: Side) {
+export function scoutReport(state: ScoutField, side: Side) {
+  const field = scoutingView(state, side)
   const enemy = otherSide(side)
-  const troops = state.units.filter(unit => unit.side === enemy)
-  if (!troops.length) return 'Enemy formations are off the field.'
-  const counts = fieldCounts(state, enemy)
+  const troops = field.units.filter(unit => unit.side === enemy)
+  const hero = field.heroes?.[enemy]
+  if (!troops.length) return hero ? `Enemy hero in sight near ${Math.abs(hero.x) < 15 ? 'midfield' : 'the defenses'}.` : 'No enemy troops in sight.'
+  const counts = fieldCounts(field, enemy)
   const leaders = UNIT_KINDS.filter(kind => counts[kind] > 0).sort((a, b) => counts[b] - counts[a])
   const description = leaders.slice(0, 2).map(kind => `${counts[kind]} ${UNIT[kind].name.toLowerCase()}`).join(' / ')
   const held = troops.filter(unit => unit.stance !== 'march').length
-  return `Enemy has ${troops.length} on the field (${description})${held ? `, with ${held} assigned to hold` : ' and no troops holding'}.`
+  return `Scouts see ${troops.length} enemy troops (${description})${held ? `, with ${held} holding` : ''}${hero ? ' and the enemy hero' : ''}.`
 }
 
-export type ScoutFocus = 'units' | 'midfield' | 'turrets' | 'keep'
-export function focusedScoutReport(state: GameState, side: Side, focus: ScoutFocus) {
+export type ScoutFocus = 'units' | 'midfield' | 'turrets' | 'keep' | 'hero'
+export function focusedScoutReport(state: ScoutField, side: Side, focus: ScoutFocus) {
+  const field = scoutingView(state, side)
   const enemy = otherSide(side)
+  if (focus === 'hero') {
+    if (!field.heroes) return 'Heroes are disabled in this match.'
+    const hero = field.heroes[enemy]
+    if (!hero) return 'The enemy hero is outside our vision.'
+    const position = Math.abs(hero.x) < 12 ? 'at midfield' : Math.sign(hero.x) === Math.sign(field.keeps[side].x) ? 'on our half' : 'on their half'
+    return `The enemy ${hero.kind} is ${position} with ${Math.ceil(hero.hp / hero.maxHp * 100)}% health.`
+  }
   if (focus === 'keep') {
-    const keep = state.keeps[enemy]
-    return `The enemy Keep is tier ${state.players[enemy].keep} and at ${Math.ceil(keep.hp / keep.maxHp * 100)}% health.`
+    const keep = field.keeps[enemy]
+    if (!keep.visible) return 'The enemy Keep is outside our vision.'
+    return `The enemy Keep is tier ${field.players[enemy].keep} and at ${Math.ceil(keep.hp / keep.maxHp * 100)}% health.`
   }
   if (focus === 'turrets') {
-    const standing = state.turrets[enemy].filter(turret => turret.hp > 0)
-    if (!standing.length) return 'All enemy turrets are down.'
-    return `The enemy has ${standing.length} of three turrets standing, including ${standing.map(turret => turret.kind).join(', ')}.`
+    const visible = field.turrets[enemy].filter(turret => turret.visible)
+    const standing = visible.filter(turret => turret.hp > 0)
+    if (!visible.length) return 'No enemy turret positions are currently in sight.'
+    return `Scouts see ${visible.length} enemy turret positions, with ${standing.length} standing${standing.length ? ` (${standing.map(turret => turret.kind).join(', ')})` : ''}.`
   }
   if (focus === 'midfield') {
-    const midfield = state.units.filter(unit => unit.side === enemy && Math.abs(unit.x) <= 8).length
-    const held = state.units.filter(unit => unit.side === enemy && unit.stance !== 'march').length
-    return `The enemy has ${midfield} troops near midfield and ${held} assigned to hold.`
+    const midfield = field.units.filter(unit => unit.side === enemy && Math.abs(unit.x) <= 8).length
+    const held = field.units.filter(unit => unit.side === enemy && unit.stance !== 'march').length
+    return `Scouts see ${midfield} enemy troops near midfield and ${held} holding.`
   }
   return scoutReport(state, side)
 }

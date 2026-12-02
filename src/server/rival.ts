@@ -1,13 +1,14 @@
 import { createBot } from '../game/bot.js'
 import { TICK_RATE } from '../game/catalog.js'
 import type { Difficulty } from '../game/difficulty.js'
+import { matchView, type MatchView } from '../game/protocol.js'
 import { applyCommand } from '../game/sim.js'
 import type { GameState, GeneralReply } from '../game/types.js'
 import { rivalEnabled, rivalOrder } from './general.js'
 
 export interface RivalAdapter {
   enabled(): boolean
-  order(state: GameState, side: 1): Promise<GeneralReply>
+  order(state: MatchView, side: 1): Promise<GeneralReply>
 }
 const DISPATCH_INTERVAL = 90 * TICK_RATE
 const defaultAdapter: RivalAdapter = { enabled: rivalEnabled, order: rivalOrder }
@@ -23,7 +24,7 @@ export function createRival(difficulty: Difficulty, seed: number, adapter: Rival
       if (disposed || state.winner !== null) return
       script(state, 1)
       if (!adapter.enabled() || inFlight || state.tick < nextDispatch) return
-      const snapshot = structuredClone(state)
+      const snapshot = structuredClone(matchView(state, 1))
       nextDispatch = state.tick + DISPATCH_INTERVAL
       inFlight = true
       void Promise.resolve().then(() => adapter.order(snapshot, 1)).then(reply => {

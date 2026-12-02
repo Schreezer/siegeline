@@ -145,6 +145,7 @@ function buildQuestions(own: OrderField['own']) {
         midfield: 'The visible units and control around midfield.',
         turrets: 'The visible enemy turret types, tiers, positions, or damage.',
         keep: 'The visible enemy keep tier or damage.',
+        hero: 'The observed enemy hero, including class, health, or position. Use this for questions about their hero.',
       },
     },
     composition_change: {
@@ -268,6 +269,8 @@ function buildState(input: OrderInput, legalUnits: readonly UnitKind[], lockedUn
       lockedUnits,
       unitSlots: Object.fromEntries(UNIT_KINDS.map(kind => [kind, UNIT[kind].slots])),
       unitRoles: Object.fromEntries(UNIT_KINDS.map(kind => [kind, UNIT[kind].role])),
+      vision: 'Enemy units and heroes are current sightings. Unseen buildings have unknown status. Treat zero observed units as zero spotted, not zero on the field.',
+      heroes: 'Players directly control hero movement and skills. You can draft army troops to support or counter an observed hero, or report observations. Never turn a hero move or skill request into an army order.',
       personalityUse: 'Use personality only to interpret vague strategic preference, never to invent exact counts, purchases, or conditions.',
       noPartialApplication: 'If any requested part cannot be represented exactly, the whole request must be marked partial_or_unsupported or clarify.',
     },

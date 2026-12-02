@@ -442,7 +442,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     if (turret.destroyedAt === null) return 'Turret intact'
     const remaining = rebuildTicks(view.own.doctrine) - (view.tick - turret.destroyedAt)
     if (remaining > 0) return `${seconds(remaining)}s cooldown`
-    if (!turretSafe(view.units, view.side, turret.slot, turret.kind, turret.tier)) return 'Enemy in range'
+    if (!turretSafe(view.units, view.side, turret.slot, turret.kind, turret.tier, view.heroes?.[view.side === 0 ? 1 : 0])) return 'Enemy in range'
     const cost = rebuildCost(turret.kind, turret.tier)
     if (view.own.gold < cost) return `Need ${cost}g`
     return null
@@ -777,7 +777,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
       event.preventDefault()
       const next = currentPosture() === 'hold' ? 'march' : 'hold'
       postureButtons.get(next)?.click()
-    } else if (key === 'r') {
+    } else if (key === 'r' && !view?.heroes) {
       event.preventDefault()
       refs.release.click()
     } else if (key === 's') {
@@ -917,6 +917,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     }
     const held = heldWaves()
     refs.release.textContent = held ? `Release ${held}` : 'Release'
+    refs.release.title = view.heroes ? 'Release held formations' : 'Release held formations (R)'
     setActionable(refs.release, releaseBlocker())
     for (const kind of ABILITIES) {
       const card = abilityButtons.get(kind)!

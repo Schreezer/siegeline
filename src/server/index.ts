@@ -8,9 +8,10 @@ import { WebSocket, WebSocketServer, type RawData } from 'ws'
 import { TICK_RATE, otherSide } from '../game/catalog.js'
 import { isDifficulty, type Difficulty } from '../game/difficulty.js'
 import { finishGame } from '../game/outcome.js'
-import { matchView, type ClientMessage, type ServerMessage } from '../game/protocol.js'
+import { matchView, type ClientMessage, type LobbyOptions, type MatchView, type ServerMessage } from '../game/protocol.js'
 import { applyCommand, createGame, stepGame } from '../game/sim.js'
-import type { Command, GameState, GeneralReply, Personality, Side } from '../game/types.js'
+import { HERO_KINDS, type Command, type GameState, type GeneralReply, type HeroKind, type Personality, type Side } from '../game/types.js'
+import { isHeroKind } from '../game/validate.js'
 import { generalEnabled, generalOrder, generalScout } from './general.js'
 import { transcribeOrder, transcriptionEnabled } from './openai.js'
 import { createRival } from './rival.js'
@@ -33,8 +34,8 @@ const VOICE_FORMATS = {
 
 export interface GeneralAdapter {
   enabled(): boolean
-  order(state: GameState, side: Side, text: string, personality: Personality): Promise<GeneralReply>
-  scout?(state: GameState, side: Side): Promise<GeneralReply>
+  order(state: MatchView, side: Side, text: string, personality: Personality): Promise<GeneralReply>
+  scout?(state: MatchView, side: Side): Promise<GeneralReply>
 }
 
 export interface SiegelineServerOptions {
@@ -72,6 +73,7 @@ export interface SiegelineServerHandle {
 
 interface Seat {
   side: Side
+  hero: HeroKind
   token: string
   connection: ClientConnection | null
   disconnectedAt: number | null
@@ -89,6 +91,7 @@ interface SoloRival {
 
 interface Room {
   code: string
+  heroes: boolean
   createdAt: number
   finishedAt: number | null
   state: GameState | null
@@ -99,6 +102,7 @@ interface Room {
 interface QueuedConnection {
   connection: ClientConnection
   since: number
+  options: LobbyOptions
 }
 
 interface ClientConnection {
@@ -112,6 +116,7 @@ interface ClientConnection {
   queuedSince: number | null
   messages: number[]
   commands: number[]
+  heroMoves: number[]
   invalidMessages: number
 }
 
@@ -167,15 +172,17 @@ function parseClientMessage(text: string): ClientMessage | undefined {
   switch (value.type) {
     case 'create':
     case 'quick':
+      return onlyKeys(value, ['type', 'heroes', 'hero']) && validLobbyOptions(value)
+        ? { type: value.type, heroes: value.heroes, hero: value.hero } : undefined
     case 'leave':
     case 'scout':
       return onlyKeys(value, ['type']) ? { type: value.type } : undefined
     case 'solo':
-      if (!onlyKeys(value, ['type', 'difficulty']) || !isDifficulty(value.difficulty)) return undefined
-      return { type: 'solo', difficulty: value.difficulty }
+      if (!onlyKeys(value, ['type', 'difficulty', 'heroes', 'hero']) || !isDifficulty(value.difficulty) || !validLobbyOptions(value)) return undefined
+      return { type: 'solo', difficulty: value.difficulty, heroes: value.heroes, hero: value.hero }
     case 'join':
-      if (!onlyKeys(value, ['type', 'room']) || typeof value.room !== 'string' || value.room.length > 12) return undefined
-      return { type: 'join', room: value.room.trim().toUpperCase() }
+      if (!onlyKeys(value, ['type', 'room', 'hero']) || typeof value.room !== 'string' || value.room.length > 12 || !validLobbyOptions(value)) return undefined
+      return { type: 'join', room: value.room.trim().toUpperCase(), hero: value.hero }
     case 'resume':
       if (!onlyKeys(value, ['type', 'room', 'token']) || typeof value.room !== 'string' || value.room.length > 12
         || typeof value.token !== 'string' || value.token.length < 20 || value.token.length > 240) return undefined
@@ -190,6 +197,11 @@ function parseClientMessage(text: string): ClientMessage | undefined {
     default:
       return undefined
   }
+}
+
+function validLobbyOptions(value: Record<string, unknown>): value is Record<string, unknown> & LobbyOptions {
+  return (value.heroes === undefined || typeof value.heroes === 'boolean')
+    && (value.hero === undefined || isHeroKind(value.hero))
 }
 
 function hitWindow(timestamps: number[], limit: number, windowMs: number, now = Date.now()) {
@@ -367,9 +379,9 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
     throw new Error('Unable to allocate a room code.')
   }
 
-  function makeSeat(side: Side, roomCodeValue: string): Seat {
+  function makeSeat(side: Side, roomCodeValue: string, hero: HeroKind = 'vanguard'): Seat {
     return {
-      side,
+      side, hero,
       token: signToken(roomCodeValue, side),
       connection: null,
       disconnectedAt: null,
@@ -383,7 +395,7 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
 
   function makeBotSeat(side: Side): Seat {
     return {
-      side,
+      side, hero: HERO_KINDS[randomInt(HERO_KINDS.length)],
       token: '',
       connection: null,
       disconnectedAt: null,
@@ -413,12 +425,15 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
     connection.room = room
     connection.seat = seat
     removeFromQueue(connection)
-    send(connection.socket, { type: 'seat', room: room.code, token: seat.token, side: seat.side })
+    send(connection.socket, { type: 'seat', room: room.code, token: seat.token, side: seat.side, heroes: room.heroes })
   }
 
   function activateRoom(room: Room) {
     if (room.state) return
-    room.state = createGame()
+    room.state = createGame({
+      heroes: room.heroes,
+      heroClasses: [room.seats[0]?.hero ?? 'vanguard', room.seats[1]?.hero ?? 'vanguard'],
+    })
     broadcastStatus(room, 'active')
     broadcastState(room)
   }
@@ -429,7 +444,7 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
     return hitWindow(timestamps, roomCreatesPerMinute, 60_000)
   }
 
-  function createInviteRoom(connection: ClientConnection) {
+  function createInviteRoom(connection: ClientConnection, options: LobbyOptions) {
     if (rooms.size >= maxRooms) {
       sendError(connection, 'The server is full. Try again later.', 'lobby')
       return
@@ -439,16 +454,16 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
       return
     }
     const code = newRoomCode()
-    const room: Room = { code, createdAt: Date.now(), finishedAt: null, state: null, seats: [null, null], rival: null }
+    const room: Room = { code, heroes: Boolean(options.heroes), createdAt: Date.now(), finishedAt: null, state: null, seats: [null, null], rival: null }
     const side = randomInt(2) as Side
-    const seat = makeSeat(side, code)
+    const seat = makeSeat(side, code, options.hero)
     room.seats[side] = seat
     rooms.set(code, room)
     attachToSeat(connection, room, seat)
-    send(connection.socket, { type: 'status', status: 'waiting', message: `Invite code ${code}` })
+    send(connection.socket, { type: 'status', status: 'waiting', message: `Invite code ${code} · ${room.heroes ? 'Heroes' : 'Army only'}` })
   }
 
-  function startSoloRoom(connection: ClientConnection, difficulty: Difficulty) {
+  function startSoloRoom(connection: ClientConnection, difficulty: Difficulty, options: LobbyOptions) {
     if (rooms.size >= maxRooms) {
       sendError(connection, 'The server is full. Try again later.', 'lobby')
       return
@@ -458,8 +473,8 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
       return
     }
     const code = newRoomCode()
-    const room: Room = { code, createdAt: Date.now(), finishedAt: null, state: null, seats: [null, null], rival: null }
-    const seat = makeSeat(0, code)
+    const room: Room = { code, heroes: Boolean(options.heroes), createdAt: Date.now(), finishedAt: null, state: null, seats: [null, null], rival: null }
+    const seat = makeSeat(0, code, options.hero)
     room.seats[0] = seat
     room.seats[1] = makeBotSeat(1)
     room.rival = {
@@ -478,11 +493,11 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
       return
     }
     const code = newRoomCode()
-    const room: Room = { code, createdAt: Date.now(), finishedAt: null, state: null, seats: [null, null], rival: null }
+    const room: Room = { code, heroes: Boolean(first.options.heroes), createdAt: Date.now(), finishedAt: null, state: null, seats: [null, null], rival: null }
     const firstSide = randomInt(2) as Side
     const secondSide = otherSide(firstSide)
-    room.seats[firstSide] = makeSeat(firstSide, code)
-    room.seats[secondSide] = makeSeat(secondSide, code)
+    room.seats[firstSide] = makeSeat(firstSide, code, first.options.hero)
+    room.seats[secondSide] = makeSeat(secondSide, code, second.options.hero)
     rooms.set(code, room)
     attachToSeat(first.connection, room, room.seats[firstSide]!)
     attachToSeat(second.connection, room, room.seats[secondSide]!)
@@ -490,28 +505,29 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
   }
 
   function pumpQueue() {
-    while (queue.length >= 2) {
-      const first = queue.shift()!
-      const second = queue.shift()!
-      first.connection.queuedSince = null
-      second.connection.queuedSince = null
-      if (first.connection.closed || second.connection.closed || first.connection.room || second.connection.room) continue
+    for (const heroes of [false, true]) {
+      const pair = queue.filter(entry => Boolean(entry.options.heroes) === heroes
+        && !entry.connection.closed && !entry.connection.room).slice(0, 2)
+      if (pair.length < 2) continue
+      const [first, second] = pair
+      removeFromQueue(first.connection)
+      removeFromQueue(second.connection)
       pairQueued(first, second)
     }
   }
 
-  function joinQueue(connection: ClientConnection) {
+  function joinQueue(connection: ClientConnection, options: LobbyOptions) {
     if (queue.some(entry => entry.connection === connection)) {
       sendError(connection, 'You are already in the quick queue.', 'lobby')
       return
     }
     connection.queuedSince = Date.now()
-    queue.push({ connection, since: connection.queuedSince })
-    send(connection.socket, { type: 'status', status: 'queued' })
+    queue.push({ connection, since: connection.queuedSince, options })
+    send(connection.socket, { type: 'status', status: 'queued', message: options.heroes ? 'Looking for a hero match…' : 'Looking for an army-only match…' })
     pumpQueue()
   }
 
-  function joinRoom(connection: ClientConnection, code: string) {
+  function joinRoom(connection: ClientConnection, code: string, hero?: HeroKind) {
     if (!validRoomCode(code)) {
       sendError(connection, 'Enter a valid six-letter room code.', 'lobby')
       return
@@ -522,7 +538,7 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
       return
     }
     const side = (room.seats[0] ? 1 : 0) as Side
-    const seat = makeSeat(side, code)
+    const seat = makeSeat(side, code, hero)
     room.seats[side] = seat
     attachToSeat(connection, room, seat)
     activateRoom(room)
@@ -611,7 +627,8 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
       sendError(connection, 'Join a match before issuing orders.', 'command')
       return
     }
-    if (!commandRateAllowed(connection)) {
+    const moving = object(command) && command.type === 'hero-move'
+    if (!(moving ? hitWindow(connection.heroMoves, 15, 1_000) : commandRateAllowed(connection))) {
       sendError(connection, 'Too many orders. Slow down.', 'command')
       return
     }
@@ -658,7 +675,7 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
     if (!context) return
     const { room, seat, state } = context
     const seq = ++seat.aiSeq
-    const snapshot = structuredClone(state)
+    const snapshot = structuredClone(matchView(state, seat.side))
     const currentState = () => {
       const live = room.state
       if (seat.connection === connection && connection.room === room && seat.aiSeq === seq
@@ -725,16 +742,16 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
     }
     switch (message.type) {
       case 'create':
-        if (!lobbyBusy()) createInviteRoom(connection)
+        if (!lobbyBusy()) createInviteRoom(connection, message)
         return
       case 'quick':
-        if (!lobbyBusy()) joinQueue(connection)
+        if (!lobbyBusy()) joinQueue(connection, message)
         return
       case 'solo':
-        if (!lobbyBusy()) startSoloRoom(connection, message.difficulty)
+        if (!lobbyBusy()) startSoloRoom(connection, message.difficulty, message)
         return
       case 'join':
-        if (!lobbyBusy()) joinRoom(connection, message.room)
+        if (!lobbyBusy()) joinRoom(connection, message.room, message.hero)
         return
       case 'resume':
         if (connection.room || connection.queuedSince !== null) {
@@ -1040,6 +1057,7 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
       queuedSince: null,
       messages: [],
       commands: [],
+      heroMoves: [],
       invalidMessages: 0,
     }
     connections.add(connection)

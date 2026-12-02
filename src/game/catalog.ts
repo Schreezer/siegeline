@@ -1,4 +1,5 @@
-import type { Ability, Composition, Doctrine, GameEventKind, GameState, Phase, Player, Side, Tier, TurretKind, TurretSlot, UnitKind, Upgrade } from './types.js'
+import type { Ability, Composition, Doctrine, GameEventKind, GameState, HeroPoint, Phase, Player, Side, Tier, TurretKind, TurretSlot, UnitKind, Upgrade } from './types.js'
+import { inVision, visionFor } from './vision.js'
 
 export const TICK_RATE = 10
 export const WAVE_SECONDS = 15
@@ -93,11 +94,30 @@ export const keepVulnerability = (tick: number) => tick >= SUDDEN_AT
   : Math.min(1, .08 + (tick / (23 * 60 * TICK_RATE)) ** 2 * .92)
 export const getPhase = (tick: number): Phase => tick >= SUDDEN_AT ? 'sudden' : tick >= OVERTIME_AT ? 'overtime'
   : tick >= 12 * 60 * TICK_RATE ? 'late' : tick >= 4 * 60 * TICK_RATE ? 'mid' : 'opening'
-export function emit(state: GameState, kind: GameEventKind, text: string, side?: Side, x?: number) {
-  state.events.push({ id: state.nextId++, tick: state.tick, kind, text, side, x })
-  if (state.events.length > 42) state.events.shift()
+export function emit(state: GameState, kind: GameEventKind, text: string, side?: Side, x?: number, z?: number) {
+  let witnesses = side === undefined ? 0 : 1 << side
+  if (kind === 'victory' || kind === 'phase') witnesses = 3
+  else if (x !== undefined && kind !== 'orders' && kind !== 'starved' && kind !== 'wave' && kind !== 'release') {
+    for (const viewer of SIDES) {
+      if (witnesses & (1 << viewer)) continue
+      const vision = visionFor(state, viewer)
+      const caster = kind === 'heroSkill' && side !== undefined ? state.heroes?.[side] : null
+      if (inVision(vision, x, z) && (!caster || inVision(vision, caster.x, caster.z))) witnesses |= 1 << viewer
+    }
+  }
+  const visibleIds: [number, number] = [0, 0]
+  for (const viewer of SIDES) if (witnesses & (1 << viewer)) visibleIds[viewer] = state.nextVisibleEventId[viewer]++
+  state.events.push({ id: state.nextId++, tick: state.tick, kind, text, side, x, z, visibleIds })
+  if (state.events.length > 84) {
+    state.events = state.events.filter(event => SIDES.some(viewer => {
+      const id = event.visibleIds?.[viewer] ?? 0
+      return id > 0 && id >= state.nextVisibleEventId[viewer] - 42
+    }))
+  }
 }
-export function turretSafe(units: readonly { side: Side; x: number }[], side: Side, slot: TurretSlot, kind: TurretKind, tier: Tier) {
+export function turretSafe(units: readonly { side: Side; x: number }[], side: Side, slot: TurretSlot, kind: TurretKind, tier: Tier, enemyHero?: HeroPoint | null) {
   const x = -direction(side) * TURRET_X[slot]
-  return !units.some(unit => unit.side !== side && Math.abs(unit.x - x) <= turretRange(kind, tier))
+  const range = turretRange(kind, tier)
+  return (!enemyHero || Math.hypot(enemyHero.x - x, enemyHero.z) > range)
+    && !units.some(unit => unit.side !== side && Math.abs(unit.x - x) <= range)
 }

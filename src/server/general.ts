@@ -3,9 +3,9 @@ import {
   DOCTRINES, ENDGAME_WAVE_SECONDS, MAX_MINUTE, MAX_TICKS, OVERTIME_MINUTE, SUDDEN_AT, SUDDEN_MINUTE,
   TURRET_KINDS, UNIT, UNIT_KINDS, UPGRADES, TICK_RATE, WAVE_SECONDS, otherSide, ramCooldownTicks, waveSlots, waveTicks,
 } from '../game/catalog.js'
-import { fieldCounts, focusedScoutReport, scoutReport } from '../game/scout.js'
+import { fieldCounts, focusedScoutReport, scoutReport, scoutingView, type ScoutField } from '../game/scout.js'
 import { object, isStandingOrders } from '../game/validate.js'
-import type { GameState, GeneralReply, Personality, Side } from '../game/types.js'
+import type { GeneralReply, Personality, Side } from '../game/types.js'
 import { dispatchDecisionOrder } from './decision-orders.js'
 import { readback } from './order-readback.js'
 
@@ -35,7 +35,7 @@ const tool: Anthropic.Tool = {
     properties: {
       intent: { enum: ['order', 'scout', 'clarify'] },
       message: { type: 'string', description: 'A single short sentence. For a rival order, use an in-character challenge that does not assert facts about the battlefield.' },
-      scoutFocus: { enum: ['units', 'midfield', 'turrets', 'keep'], description: 'For scout intent, choose the observation that best answers the question.' },
+      scoutFocus: { enum: ['units', 'midfield', 'turrets', 'keep', 'hero'], description: 'For scout intent, choose the observation that best answers the question.' },
       orders: {
         type: 'object', additionalProperties: false,
         properties: {
@@ -60,6 +60,8 @@ The lane has a midfield rally point and three defensive turrets on each side. Th
 Composition is a complete replacement and uses counts of units, not their slot totals. Footman, archer, healer, sapper take one slot; shieldbearer, cavalry, mage two; ram four. Current Keep and available slots are supplied. Keep I unlocks footman, archer, shieldbearer and sapper. Keep II unlocks cavalry, mage and healer. Keep III unlocks siege ram. A ram becomes eligible ${ramCooldownTicks(null) / TICK_RATE} seconds after deployment or ${ramCooldownTicks('siege') / TICK_RATE} seconds with Siege doctrine. Do not exceed current capacity or add locked units even when a Keep upgrade is queued. An enemy-live-count condition replaces the entire draft for any deployment where the threshold is met. The server checks standing conditions again at every wave until the plan changes or is undone. The baseline composition must still be legal. Use exact keys from the tool. When asked to swap some units, derive the result from our current composition. Archers punish footmen; horsemen reach ranged lines; shieldbearers counter horsemen and absorb turret shots; mages hit clumps; healers support troops; sappers sacrifice for structure damage, and rams specialize in demolition.
 
 March sends future waves onward, hold stops them at midfield. Use releaseAt only with hold posture or a current hold posture; it releases accumulated waves after they reach midfield. Holding multiple waves lowers your gold income. A purchase queue uses the listed order as funds allow. Mines increase passive gold. Weapons and armor are capped by Keep level. A doctrine can be chosen once at Keep II or III: Swarm discounts basic footmen and archers, Siege increases ram frequency, Fortress improves defenses. Turrets are numbered 0 Outer, 1 Inner, 2 Gate. Arrow focuses a single target, mortar hits an area with a dead zone, and frost slows. Rebuild choices attempt repairs of destroyed slots when affordable, outside enemy range and after the cooldown, before overtime. A rebuild queue is generally better expressed with the rebuild list. In overtime and sudden death, focus on breaking the enemy Keep.
+
+Enemy counts are sightings from allied vision. Unseen heroes and buildings may still be present. In hero matches, players move and cast themselves. Draft units to support their hero or counter a visible enemy hero if requested. Route questions about the enemy hero to scoutFocus "hero". Never issue hero input.
 
 For an explicitly detailed player request, follow it exactly if legal. Use the personality only to interpret vague goals: cautious favors protection and mixed lines, aggressive favors immediate pressure and structure damage, economist favors spending efficiently and purchasing mines. Speak briefly in concrete in-game terms. Do not include markdown or a second plan in the message.`
 
@@ -95,24 +97,36 @@ function reserveModelCall() {
   if (calls >= 40) throw new Error('The general is busy. Try again in a minute.')
   calls++
 }
-export function generalSnapshot(state: GameState, side: Side) {
+export function generalSnapshot(state: ScoutField, side: Side) {
   const enemy = otherSide(side)
-  const player = state.players[side]
+  const field = scoutingView(state, side)
+  const player = field.own
   const describeSide = (id: Side) => ({
-    keepHp: Math.ceil(state.keeps[id].hp),
-    keep: state.players[id].keep,
-    units: fieldCounts(state, id),
-    held: state.units.filter(unit => unit.side === id && unit.stance !== 'march').length,
-    midfieldUnits: state.units.filter(unit => unit.side === id && Math.abs(unit.x) <= 8).length,
-    turrets: state.turrets[id].map(({ slot, hp, tier, kind }) => ({ slot, hp: Math.ceil(hp), tier, kind })),
+    keepHp: field.keeps[id].visible ? Math.ceil(field.keeps[id].hp) : null,
+    keep: field.players[id].keep ?? null,
+    units: fieldCounts(field, id),
+    held: field.units.filter(unit => unit.side === id && unit.stance !== 'march').length,
+    midfieldUnits: field.units.filter(unit => unit.side === id && Math.abs(unit.x) <= 8).length,
+    turrets: field.turrets[id].map(({ visible, slot, hp, tier, kind }) => visible ? { slot, hp: Math.ceil(hp), tier, kind } : { slot, unknown: true }),
+    hero: describeHero(id),
   })
+  function describeHero(id: Side) {
+    const hero = field.heroes?.[id]
+    if (!hero) return null
+    return {
+      kind: hero.kind, hp: Math.ceil(hero.hp), x: Math.round(hero.x), z: Math.round(hero.z),
+      ...(id === side && { respawnSeconds: Math.max(0, Math.ceil((hero.respawnAt - state.tick) / TICK_RATE)) }),
+    }
+  }
   return {
     phase: state.phase, wave: state.wave, waveSeconds: waveTicks(state.phase) / TICK_RATE,
+    heroesEnabled: field.heroes !== null,
+    enemyInformation: 'Current allied vision only. Unknown structures and unseen heroes or formations may still be present.',
     secondsUntilWave: Math.max(0, Math.ceil((state.nextWaveAt - state.tick) / TICK_RATE)),
     phaseSecondsRemaining: state.phase === 'overtime' ? Math.ceil((SUDDEN_AT - state.tick) / TICK_RATE)
       : state.phase === 'sudden' ? Math.max(0, Math.ceil((MAX_TICKS - state.tick) / TICK_RATE)) : null,
     own: {
-      ...describeSide(side), gold: Math.floor(player.gold), slots: waveSlots(player.keep), composition: player.composition,
+      ...describeSide(side), keep: player.keep, gold: Math.floor(player.gold), slots: waveSlots(player.keep), composition: player.composition,
       posture: player.posture, doctrine: player.doctrine, mine: player.mine, weapons: player.weapons, armor: player.armor,
     },
     enemy: describeSide(enemy),
@@ -128,18 +142,18 @@ export function parseDispatch(result: unknown, mode: 'player' | 'scout' | 'rival
   if (result.intent === 'scout' || result.intent === 'clarify') return { message }
   throw new Error('The general could not form a valid order.')
 }
-function groundedReply(input: unknown, state: GameState, side: Side, mode: 'player' | 'scout' | 'rival') {
+function groundedReply(input: unknown, state: ScoutField, side: Side, mode: 'player' | 'scout' | 'rival') {
   const reply = parseDispatch(input, mode)
   if (object(input) && input.intent === 'scout') {
     const focus = input.scoutFocus
-    const grounded = focus === 'midfield' || focus === 'turrets' || focus === 'keep' ? focus : 'units'
+    const grounded = focus === 'midfield' || focus === 'turrets' || focus === 'keep' || focus === 'hero' ? focus : 'units'
     return { message: focusedScoutReport(state, side, grounded) }
   }
   if (mode === 'scout') return { message: scoutReport(state, side) }
   return reply
 }
 
-async function anthropicDispatch(state: GameState, side: Side, mode: 'player' | 'scout' | 'rival', model: string, text: string, personality?: Personality) {
+async function anthropicDispatch(state: ScoutField, side: Side, mode: 'player' | 'scout' | 'rival', model: string, text: string, personality?: Personality) {
   const apiKey = providerKey('anthropic')
   if (!apiKey) throw new Error('The general is disabled.')
   reserveModelCall()
@@ -161,7 +175,7 @@ async function anthropicDispatch(state: GameState, side: Side, mode: 'player' | 
   return groundedReply(input, state, side, mode)
 }
 
-export async function orderWithProvider(provider: GeneralProvider, state: GameState, side: Side, text: string, personality: Personality) {
+export async function orderWithProvider(provider: GeneralProvider, state: ScoutField, side: Side, text: string, personality: Personality) {
   if (provider === 'anthropic') {
     return anthropicDispatch(state, side, 'player', process.env.ANTHROPIC_GENERAL_MODEL?.trim() || defaultModel, text, personality)
   }
@@ -175,12 +189,12 @@ export async function orderWithProvider(provider: GeneralProvider, state: GameSt
   return { message: result.message }
 }
 
-export async function generalOrder(state: GameState, side: Side, text: string, personality: Personality) {
+export async function generalOrder(state: ScoutField, side: Side, text: string, personality: Personality) {
   const provider = selectedProvider()
   if (!provider) throw new Error('The general is disabled.')
   return orderWithProvider(provider, state, side, text, personality)
 }
-export async function generalScout(state: GameState, side: Side): Promise<GeneralReply> {
+export async function generalScout(state: ScoutField, side: Side): Promise<GeneralReply> {
   const fallback = { message: scoutReport(state, side) }
   if (selectedProvider() !== 'anthropic' || !generalProviderEnabled('anthropic')) return fallback
   try {
@@ -189,7 +203,7 @@ export async function generalScout(state: GameState, side: Side): Promise<Genera
     return fallback
   }
 }
-export function rivalOrder(state: GameState, side: Side) {
+export function rivalOrder(state: ScoutField, side: Side) {
   if (!rivalEnabled()) throw new Error('The rival general is disabled.')
   return anthropicDispatch(state, side, 'rival', process.env.ANTHROPIC_RIVAL_MODEL!.trim(), 'Adjust the next formations for this position, then address the opponent.')
 }

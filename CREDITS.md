@@ -1,11 +1,12 @@
 # Third-party asset credits
 
-Verified on 2026-11-30 against the primary sources linked below. This file covers every third-party asset currently stored under `public/assets/`.
+Sources and verification dates are listed by pack. This file covers every third-party asset currently stored under `public/assets/`.
 
 ## License texts included in this repository
 
 - CC0 1.0 Universal full legal text: `public/assets/licenses/CC0-1.0.txt`
 - Kenney pack notices: `public/assets/licenses/kenney-*.txt`
+- Quaternius RPG Character Pack notice: `public/assets/licenses/quaternius-rpg-characters-license.txt`
 - SIL Open Font License 1.1 for Cinzel: `public/assets/fonts/OFL-Cinzel.txt`
 - SIL Open Font License 1.1 for Alegreya Sans: `public/assets/fonts/OFL-AlegreyaSans.txt`
 
@@ -36,6 +37,23 @@ Pack license copies:
 
 - `public/assets/licenses/kenney-mini-forest-license.txt`
 - `public/assets/licenses/kenney-mini-dungeon-license.txt`
+
+## Quaternius hero characters
+
+License: [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). The primary [Quaternius RPG Character Pack](https://quaternius.com/packs/rpgcharacters.html) page identifies the pack license as CC0 and describes the characters as rigged, animated, textured, and free for personal and commercial projects. The downloaded archive was the author-published [LowPoly RPG Characters](https://opengameart.org/content/lowpoly-rpg-characters) upload by `quaternius`, which is also marked CC0. The archive's license notice is included with normalized whitespace in `public/assets/licenses/quaternius-rpg-characters-license.txt`.
+
+Archive provenance: `https://opengameart.org/sites/default/files/rpg_characters_-_nov_2020.zip`, SHA-256 `5399e0cfaf313ff362455de4086488d093465434b1b93b0ced649f3773a15fd7`, downloaded and verified on 2026-12-02. The installed GLBs were exported locally with Blender 5.2.1 from the unmodified `.blend` files below, with their original textures embedded. The conversion kept only the four gameplay clips listed for each hero. Geometry, UVs, rig definitions, animation curves, and texture artwork were not edited; legacy Diffuse shader nodes were translated to equivalent Principled base-color materials only so the original textures would survive glTF export. The role-specific hats, shields, goggles, packs, tools, and team-color accents added at runtime in `src/client/hero-art.ts` are original procedural geometry, not downloaded artwork.
+
+| Installed file | Exact original file in author-published zip | Hero use | Retained clips | License |
+| --- | --- | --- | --- | --- |
+| `public/assets/models/heroes/vanguard.glb` | `RPG Characters - Nov 2020/Blends/Warrior.blend` | Vanguard | `Idle_Weapon`, `Run_Weapon`, `Sword_AttackFast`, `Death` | CC0 1.0 |
+| `public/assets/models/heroes/ranger.glb` | `RPG Characters - Nov 2020/Blends/Ranger.blend` | Ranger | `Idle_Weapon`, `Run_Holding`, `Bow_Attack_Shoot`, `Death` | CC0 1.0 |
+| `public/assets/models/heroes/arcanist.glb` | `RPG Characters - Nov 2020/Blends/Wizard.blend` | Arcanist | `Idle_Weapon`, `Run_Weapon`, `Spell1`, `Death` | CC0 1.0 |
+| `public/assets/models/heroes/engineer.glb` | `RPG Characters - Nov 2020/Blends/Monk.blend` | Engineer | `Idle`, `Run`, `Attack`, `Death` | CC0 1.0 |
+
+Pack license copy:
+
+- `public/assets/licenses/quaternius-rpg-characters-license.txt`
 
 ## Kenney audio cues
 

@@ -1,20 +1,36 @@
 import * as T from 'three'
-import { KEEP_X, TURRET_NAMES, UNIT } from '../game/catalog.js'
+import { KEEP_X, TURRET_NAMES, UNIT, direction as sideDirection } from '../game/catalog.js'
+import { HERO_DEPTH } from '../game/heroes.js'
 import type { MatchView } from '../game/protocol.js'
-import type { GameEvent, Side, Strike, TurretSlot, Unit } from '../game/types.js'
+import type { GameEvent, Hero, HeroPoint, Side, Strike, TurretSlot, Unit } from '../game/types.js'
 import type { DecorationName } from './asset-manifest.js'
 import { loadFieldAssets } from './field-assets.js'
 import { createFigure, loadFigures } from './figures.js'
 import { faction, keepModel, material, piece, turretModel, unitModel } from './geometry.js'
+import { createBattleFog } from './battle-fog.js'
+import { battleCamera, bindBattleInput, type ArenaInput } from './camera.js'
+import { createHeroArt } from './hero-art.js'
+import { createHeroEffects, type HeroAimPreview } from './hero-effects.js'
+import { createHeroMotion } from './hero-motion.js'
 
 type Target = { x: number; slot?: TurretSlot }
 type Marker = { element: HTMLElement; x: number; y: number; z: number }
 type UnitMesh = { figure: ReturnType<typeof createFigure>; group: T.Group; model: T.Group; health: T.Mesh; targetX: number; targetZ: number; unit: Unit; hit: number }
+type HeroMesh = {
+  art: ReturnType<ReturnType<typeof createHeroArt>['create']>
+  group: T.Group
+  motion: ReturnType<typeof createHeroMotion>
+  hero: Hero
+  health: T.Mesh
+  hit: number
+  defeated: number
+}
 type Projectile = { mesh: T.Mesh; start: number; duration: number; from: T.Vector3; to: T.Vector3; arc: number }
 type Pulse = { mesh: T.Mesh; start: number; duration: number; x: number; scale: number }
 const stone = [0x666453, 0x756d56, 0x84765b, 0x72634e, 0x685c49, 0x8d795c, 0x615743]
 const forest = [0x293a30, 0x354737, 0x3e4c36, 0x434832, 0x4a5039, 0x536046]
 const dirt = [0x5c5745, 0x625946, 0x655c45, 0x554d40, 0x5d5344, 0x665746, 0x5f553f]
+const meadow = [0x3a4d38, 0x48553a, 0x40543d, 0x566244, 0x4b5e41]
 const tint = (side: Side) => side === 0 ? 'mint' : 'ember'
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
 function seedRandom(seed: number) {
@@ -36,7 +52,7 @@ function terrain(scene: T.Scene, invalidate: () => void) {
     const edge = Math.min(1, Math.max(0, (Math.abs(z) - 8) / 26))
     const y = -.23 + edge * (Math.sin(x * .15 + z * .33) * .55 + Math.cos(z * .43 - x * .11) * .52)
     groundVertices.setY(index, y)
-    const color = new T.Color(sample(z < -12 ? forest : dirt))
+    const color = new T.Color(sample(Math.abs(z) < 9.7 ? dirt : z < -12 ? forest : meadow))
     groundColors.push(color.r, color.g, color.b)
   }
   groundGeometry.setAttribute('color', new T.Float32BufferAttribute(groundColors, 3))
@@ -87,6 +103,22 @@ function terrain(scene: T.Scene, invalidate: () => void) {
   }
   pebbles.receiveShadow = true
   scene.add(pebbles)
+  const grass = new T.InstancedMesh(
+    new T.ConeGeometry(.23, .9, 3), new T.MeshStandardMaterial({ roughness: 1, flatShading: true }), 256,
+  )
+  for (let i = 0; i < grass.count; i++) {
+    const distance = 8.15 + (i % 7) * .38 + rng() * 6.5
+    const x = (Math.floor(i / 7) * 4.15 - 75) + rng() * 2.2
+    const height = .25 + rng() * .6
+    dummy.position.set(x, -.16 + height * .25, distance * (i % 2 ? 1 : -1))
+    dummy.rotation.set(rng() * .3, rng() * Math.PI * 2, (rng() - .5) * .48)
+    dummy.scale.set(1 + rng() * .7, height, .7 + rng() * .85)
+    dummy.updateMatrix()
+    grass.setMatrixAt(i, dummy.matrix)
+    grass.setColorAt(i, new T.Color(sample(meadow)))
+  }
+  grass.receiveShadow = true
+  scene.add(grass)
   const decorations: { name: DecorationName; x: number; z: number; h: number; a: number; fallback?: T.Group }[] = []
   for (let i = 0; i < 62; i++) {
     const x = rng() * 178 - 89
@@ -158,16 +190,16 @@ function terrain(scene: T.Scene, invalidate: () => void) {
   }
 }
 
-export function createArena(root: HTMLElement, select: (target: Target) => void) {
+export function createArena(root: HTMLElement, select: (target: Target) => void, controls: ArenaInput = {}) {
   let renderer: T.WebGLRenderer
   try {
     renderer = new T.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' })
   } catch {
-    return createFallback(root, select)
+    return createFallback(root, select, controls)
   }
   renderer.domElement.className = 'arena-canvas'
   renderer.domElement.setAttribute('aria-label', 'Live battlefield')
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.65))
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.55))
   renderer.shadowMap.enabled = !matchMedia('(max-width: 600px)').matches
   renderer.shadowMap.type = T.PCFShadowMap
   renderer.shadowMap.autoUpdate = false
@@ -177,10 +209,10 @@ export function createArena(root: HTMLElement, select: (target: Target) => void)
   renderer.outputColorSpace = T.SRGBColorSpace
   root.prepend(renderer.domElement)
   const scene = new T.Scene()
-  scene.background = new T.Color(0x434238)
-  scene.fog = new T.FogExp2(0x555045, .006)
+  scene.background = new T.Color(0x44483b)
+  scene.fog = new T.FogExp2(0x555c51, .009)
   scene.add(new T.HemisphereLight(0xffe5bd, 0x655f50, 2.25))
-  const sunlight = new T.DirectionalLight(0xffdb9b, 3.2)
+  const sunlight = new T.DirectionalLight(0xffdb9b, 3.5)
   sunlight.position.set(-36, 68, -22)
   sunlight.castShadow = renderer.shadowMap.enabled
   sunlight.shadow.mapSize.set(1024, 1024)
@@ -192,6 +224,9 @@ export function createArena(root: HTMLElement, select: (target: Target) => void)
   let markerDirty = true
   terrain(scene, () => { dirty = true; renderer.shadowMap.needsUpdate = true })
   void loadFigures()
+  const fieldFog = createBattleFog(scene)
+  const heroArt = createHeroArt()
+  const heroEffects = createHeroEffects(scene)
 
   const labels = document.createElement('div')
   labels.className = 'arena-labels'
@@ -222,15 +257,13 @@ export function createArena(root: HTMLElement, select: (target: Target) => void)
   }))
   const midpoint = marker('<i></i><span>MIDFIELD</span>', 0, .25, -5, 'field-mid')
   const allMarkers = [midpoint, ...centers.map(center => center.marker), ...turrets.map(turret => turret.marker)]
-  const camera = new T.OrthographicCamera(-80, 80, 27, -27, .1, 400)
-  const direction = new T.Vector3(0, 62, 84)
-  const mouse = new T.Vector2()
-  const ray = new T.Raycaster()
-  const ground = new T.Plane(new T.Vector3(0, 1, 0))
-  const cursor = new T.Vector3()
+  const fieldCamera = battleCamera()
+  const camera = fieldCamera.camera
   const projected = new T.Vector3()
   const units = new Map<number, UnitMesh>()
+  const heroes = new Map<Side, HeroMesh>()
   const healthGeometry = new T.PlaneGeometry(1.16, .135)
+  const heroHealthGeometry = new T.PlaneGeometry(2, .2)
   const healthMaterial = [new T.MeshBasicMaterial({ color: faction[0], side: T.DoubleSide }), new T.MeshBasicMaterial({ color: faction[1], side: T.DoubleSide })]
   const pulses: Pulse[] = []
   const projectiles: Projectile[] = []
@@ -245,60 +278,45 @@ export function createArena(root: HTMLElement, select: (target: Target) => void)
   scene.add(reticle)
   let latest: MatchView | null = null
   let aiming = false
-  let zoom = 1
-  let centerX = 0
+  let heroAim: HeroAimPreview | null = null
+  let hovered: HeroPoint | undefined
+  let wasInMatch = false
   let width = 1
   let height = 1
   let lastEvent = 0
   let frame = 0
   let lastTime = 0
+  let inputTime = 0
   let animatedUntil = 0
   let disposed = false
 
   function fit() {
     width = Math.max(1, root.clientWidth)
     height = Math.max(1, root.clientHeight)
-    const aspect = width / height
-    const halfWidth = Math.max(76, 26 * aspect) / zoom
-    const halfHeight = halfWidth / aspect
-    camera.left = -halfWidth
-    camera.right = halfWidth
-    camera.top = halfHeight
-    camera.bottom = -halfHeight
-    const y = aspect < 1.3 ? 3 : 0
-    camera.position.copy(direction).add(new T.Vector3(centerX, 0, y))
-    camera.lookAt(centerX, 0, y)
-    camera.updateProjectionMatrix()
-    camera.updateMatrixWorld()
+    fieldCamera.resize(width, height)
     renderer.setSize(width, height, false)
     dirty = markerDirty = true
   }
   const resize = new ResizeObserver(fit)
   resize.observe(root)
   fit()
-  function target(event: PointerEvent): Target | null {
-    const box = renderer.domElement.getBoundingClientRect()
-    mouse.set((event.clientX - box.left) / box.width * 2 - 1, -((event.clientY - box.top) / box.height) * 2 + 1)
-    ray.setFromCamera(mouse, camera)
-    if (!ray.ray.intersectPlane(ground, cursor)) return null
-    const x = clamp(cursor.x, -KEEP_X, KEEP_X)
-    const nearest = turrets.find(turret => turret.side === latest?.side && Math.abs(turret.x - x) < 5)
-    return { x, slot: nearest?.slot }
-  }
-  renderer.domElement.addEventListener('pointermove', event => {
-    if (!aiming) return
-    const hit = target(event)
-    if (!hit) return
-    reticle.position.x = hit.x
-    reticle.scale.setScalar(3.6)
-    reticle.visible = true
-    dirty = true
-  })
-  renderer.domElement.addEventListener('pointerleave', () => { reticle.visible = false; dirty = true })
-  renderer.domElement.addEventListener('pointerup', event => {
-    if (!aiming) return
-    const hit = target(event)
-    if (hit) select(hit)
+  const pointInput = bindBattleInput(renderer.domElement, fieldCamera, () => wasInMatch, (point, button, touch) => {
+    if (!latest) return
+    const primary = button === 0 || touch
+    if (aiming && primary) {
+      const slot = turrets.find(item => item.side === latest?.side && Math.hypot(item.x - point.x, point.z) < 4.3)?.slot
+      select({ x: point.x, slot })
+    } else if (primary && controls.cast?.(point)) {
+      return
+    } else if ((button === 2 || touch) && latest.heroes?.[latest.side]?.hp) controls.move?.(point)
+  }, point => {
+    hovered = point
+    reticle.visible = Boolean(aiming && hovered)
+    if (aiming && hovered) {
+      reticle.position.x = clamp(hovered.x, -KEEP_X, KEEP_X)
+      reticle.scale.setScalar(3.6)
+    }
+    if (heroAim || aiming) dirty = true
   })
   for (const item of turrets) {
     item.marker.element.addEventListener('pointerup', () => {
@@ -342,19 +360,66 @@ export function createArena(root: HTMLElement, select: (target: Target) => void)
       bombardMarkers.delete(key)
     }
   }
-  function update(view: MatchView) {
-    if (latest && view.tick < latest.tick) {
-      lastEvent = view.events.at(-1)?.id ?? 0
-      for (const turret of turrets) turret.lastStrike = -1
+  function syncHeroes(view: MatchView, reset: boolean) {
+    for (const side of [0, 1] as const) {
+      const hero = view.heroes?.[side]
+      let mesh = heroes.get(side)
+      if (!hero || reset || mesh && mesh.hero.kind !== hero.kind) {
+        mesh?.group.removeFromParent()
+        heroes.delete(side)
+        mesh = undefined
+      }
+      if (!hero) continue
+      if (!mesh) {
+        const art = heroArt.create(hero.kind, side)
+        art.root.rotation.y = sideDirection(side) * Math.PI / 2
+        const group = new T.Group()
+        group.add(art.root)
+        const health = new T.Mesh(heroHealthGeometry, healthMaterial[side])
+        health.position.y = 4.12
+        group.add(health)
+        group.position.set(hero.x, .15, hero.z)
+        scene.add(group)
+        mesh = { art, group, motion: createHeroMotion(hero), hero, health, hit: 0, defeated: hero.hp > 0 ? 0 : performance.now() }
+        heroes.set(side, mesh)
+      }
+      if (hero.hp <= 0 && mesh.hero.hp > 0) mesh.defeated = performance.now()
+      if (hero.strike && hero.strike.tick !== mesh.hero.strike?.tick && view.tick - hero.strike.tick <= 2) {
+        mesh.hit = performance.now()
+        const attack = !view.events.some(event => event.kind === 'heroSkill' && event.side === side && event.tick === hero.strike?.tick)
+        if (attack && hero.kind !== 'vanguard') shoot(hero.x, 2.25, hero.z, hero.strike, faction[side], hero.kind === 'ranger' ? .48 : 1.35)
+      }
+      mesh.health.scale.x = Math.max(.02, hero.hp / hero.maxHp)
+      mesh.health.visible = hero.hp > 0
+      mesh.hero = hero
+      mesh.motion.sync(hero)
     }
+  }
+  function update(view: MatchView) {
+    const inMatch = Boolean(root.closest('.in-match'))
+    const reset = !latest || inMatch !== wasInMatch || view.side !== latest.side || view.tick < latest.tick
+    if (reset) {
+      lastEvent = 0
+      for (const turret of turrets) turret.lastStrike = -1
+      const hero = view.heroes?.[view.side]
+      fieldCamera.enter(inMatch, hero ?? { x: inMatch ? -sideDirection(view.side) * 39 : 0, z: 0 }, Boolean(hero))
+      markerDirty = true
+    }
+    wasInMatch = inMatch
     syncBombards(view)
+    fieldFog.update(view.visibility, inMatch && view.winner === null)
+    syncHeroes(view, reset)
     dirty = true
-    if (view.tick > 0 && view.winner === null && view.units.length) animatedUntil = performance.now() + 170
+    if (inMatch && (view.units.length || view.heroes)) animatedUntil = performance.now() + 280
     latest = view
     for (const center of centers) {
       const side = center.anchor.position.x < 0 ? 0 : 1
       const keep = view.keeps[side]
-      center.anchor.scale.y = keep.hp > 0 ? 1 + (view.players[side].keep - 1) * .11 : .24
+      const visible = !inMatch || keep.visible
+      if (center.anchor.visible !== visible) renderer.shadowMap.needsUpdate = true
+      center.anchor.visible = visible
+      center.marker.element.hidden = !center.anchor.visible
+      center.anchor.scale.y = keep.hp > 0 || !inMatch ? 1 + ((view.players[side].keep ?? 1) - 1) * .11 : .24
       const y = 8.8 * center.anchor.scale.y
       if (center.marker.y !== y) {
         center.marker.y = y
@@ -365,10 +430,23 @@ export function createArena(root: HTMLElement, select: (target: Target) => void)
     }
     for (const el of turrets) {
       const turret = view.turrets[el.side][el.slot]
-      const signature = `${turret.kind}-${turret.tier}-${turret.hp <= 0}`
+      const visible = !inMatch || turret.visible
+      el.marker.element.hidden = !visible
+      if (!visible) {
+        if (el.model?.visible) {
+          el.model.visible = false
+          renderer.shadowMap.needsUpdate = true
+        }
+        continue
+      }
+      if (el.model && !el.model.visible) {
+        el.model.visible = true
+        renderer.shadowMap.needsUpdate = true
+      }
+      const signature = `${turret.kind}-${turret.tier}-${turret.hp <= 0 && inMatch}`
       if (signature !== el.signature) {
         el.model?.removeFromParent()
-        el.model = turretModel(el.side, turret.kind, turret.tier, turret.hp <= 0)
+        el.model = turretModel(el.side, turret.kind, turret.tier, turret.hp <= 0 && inMatch)
         el.model.position.x = el.x
         scene.add(el.model)
         el.signature = signature
@@ -402,7 +480,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void)
         mesh = { figure, group, model, health, targetX: unit.x, targetZ: unit.z, unit, hit: 0 }
         units.set(unit.id, mesh)
       }
-      if (unit.nextAttack > mesh.unit.nextAttack) {
+      if (unit.strike && unit.strike.tick !== mesh.unit.strike?.tick) {
         mesh.hit = performance.now()
         if (unit.strike && (unit.kind === 'archer' || unit.kind === 'mage' || unit.kind === 'healer')) {
           const color = unit.kind === 'mage' ? 0xe2a0f3 : unit.kind === 'healer' ? 0xffdd89 : 0xe9ce9d
@@ -420,17 +498,42 @@ export function createArena(root: HTMLElement, select: (target: Target) => void)
       units.delete(id)
     }
     for (const event of view.events) if (event.id > lastEvent) {
-      if (view.tick - event.tick < 30) pulse(event)
+      if (view.tick - event.tick < 15) {
+        pulse(event)
+        heroEffects.event(event, performance.now())
+      }
       lastEvent = event.id
     }
   }
   function draw(time: number) {
     if (disposed) return
     frame = requestAnimationFrame(draw)
-    if ((!dirty && !pulses.length && !projectiles.length && !bombardMarkers.size && time > animatedUntil) || time - lastTime < 31) return
-    dirty = false
+    pointInput.step(time, Math.min(.06, (time - (inputTime || time)) / 1000))
+    inputTime = time
+    if (time - lastTime < (width < 700 ? 19 : 12)) return
     const delta = clamp(time - lastTime, 0, 90)
     lastTime = time
+    const local = latest ? heroes.get(latest.side) : undefined
+    for (const mesh of heroes.values()) {
+      const { art, group, hero, motion, health } = mesh
+      const travel = motion.update(delta / 1000, time, mesh === local, latest?.winner === null)
+      group.position.set(motion.pose.x, .15, motion.pose.z)
+      group.visible = hero.hp > 0 || time - mesh.defeated < 1500
+      const moving = Math.hypot(travel.x, travel.z) > .003
+      const attacking = Boolean(hero.strike && time - mesh.hit < 405)
+      if (attacking && hero.strike) {
+        art.root.rotation.y = Math.atan2(hero.strike.x - group.position.x, hero.strike.z - group.position.z)
+      } else if (moving) art.root.rotation.y = Math.atan2(travel.x, travel.z)
+      art.update(delta / 1000, hero.hp <= 0 ? 'dead' : attacking ? 'attack' : moving ? 'move' : 'idle')
+      health.quaternion.copy(camera.quaternion)
+    }
+    if (fieldCamera.update(delta / 1000, local?.motion.pose)) dirty = markerDirty = true
+    const castingFx = heroEffects.animate(time)
+    if (!dirty && !castingFx && !pulses.length && !projectiles.length && !bombardMarkers.size && time > animatedUntil) return
+    dirty = false
+    heroEffects.aim(heroAim, local?.motion.pose, hovered && {
+      x: clamp(hovered.x, -KEEP_X, KEEP_X), z: clamp(hovered.z, -HERO_DEPTH, HERO_DEPTH),
+    })
     const easing = 1 - Math.exp(-delta / 55)
     for (const { figure, group, model, health, targetX, targetZ, unit, hit } of units.values()) {
       const travel = targetX - group.position.x
@@ -471,6 +574,8 @@ export function createArena(root: HTMLElement, select: (target: Target) => void)
     warningMaterial.opacity = .48 + Math.sin(time / 110) * .23
     if (markerDirty) for (const item of allMarkers) {
       projected.set(item.x, item.y, item.z).project(camera)
+      item.element.style.visibility = projected.z < -1 || projected.z > 1 || Math.abs(projected.x) > 1.06
+        || Math.abs(projected.y) > 1.08 ? 'hidden' : ''
       item.element.style.transform = `translate3d(${(projected.x / 2 + .5) * width}px,${(.5 - projected.y / 2) * height}px,0) translate(-50%,-100%)`
     }
     markerDirty = false
@@ -485,16 +590,20 @@ export function createArena(root: HTMLElement, select: (target: Target) => void)
       if (!active) reticle.visible = false
       dirty = true
     },
-    zoom(active: boolean) {
-      zoom = active ? (width < 720 ? 2 : 1.68) : 1
-      const furthest = latest?.units.filter(unit => unit.side === latest?.side).sort((a, b) => (a.x - b.x) * (a.side === 0 ? -1 : 1))[0]?.x
-      centerX = active ? clamp(furthest ?? 0, -38, 38) : 0
-      fit()
-    },
+    aimHero(preview: HeroAimPreview | null) { heroAim = preview; dirty = true },
+    zoom: fieldCamera.zoom,
+    focus: fieldCamera.focus,
+    viewport: fieldCamera.viewport,
+    setFollow: fieldCamera.setFollow,
+    isFollowing: fieldCamera.isFollowing,
+    queueHeroMove(point: HeroPoint, sequence: number) { if (latest) heroes.get(latest.side)?.motion.queue(point, sequence) },
     dispose() {
       disposed = true
       cancelAnimationFrame(frame)
       resize.disconnect()
+      fieldFog.dispose()
+      heroEffects.dispose()
+      pointInput.dispose()
       for (const mesh of units.values()) mesh.figure?.release()
       renderer.dispose()
       labels.remove()
@@ -502,71 +611,155 @@ export function createArena(root: HTMLElement, select: (target: Target) => void)
     },
   }
 }
-function createFallback(root: HTMLElement, select: (target: Target) => void) {
+function createFallback(root: HTMLElement, select: (target: Target) => void, controls: ArenaInput) {
   const canvas = document.createElement('canvas')
   canvas.className = 'arena-canvas'
   canvas.setAttribute('aria-label', 'Live battlefield')
   root.prepend(canvas)
   let view: MatchView | null = null
+  let inMatch = false
   let aiming = false
-  let disposed = false
+  let heroAim: HeroAimPreview | null = null
+  let dirty = true
+  let frame = 0
+  let last = 0
   const ctx = canvas.getContext('2d')
   const palette = ['#78d1b2', '#fd926f']
-  function draw() {
-    if (disposed || !ctx) return
+  const fieldCamera = battleCamera()
+  const projected = new T.Vector3()
+  const actors = new Map<Side, ReturnType<typeof createHeroMotion>>()
+  const input = bindBattleInput(canvas, fieldCamera, () => inMatch, (point, button, touch) => {
+    if (!view) return
+    const primary = button === 0 || touch
+    if (aiming && primary) {
+      const turret = view.turrets[view.side].find(item => Math.hypot(item.x - point.x, point.z) < 4.3)
+      select({ x: point.x, slot: turret?.slot })
+    } else if (primary && controls.cast?.(point)) {
+      return
+    } else if ((button === 2 || touch) && view.heroes?.[view.side]?.hp) controls.move?.(point)
+  }, () => { dirty = true })
+  function draw(time: number) {
+    frame = requestAnimationFrame(draw)
+    const delta = Math.min(.06, (time - (last || time)) / 1000)
+    last = time
+    input.step(time, delta)
+    const local = view && actors.get(view.side)
+    for (const [side, actor] of actors) actor.update(delta, time, side === view?.side, view?.winner === null)
+    const moved = fieldCamera.update(delta, local ? local.pose : undefined)
+    if (!ctx || !view || (!dirty && !moved && !actors.size)) return
+    dirty = false
     const width = canvas.width
     const height = canvas.height
-    const px = (x: number) => width * (.5 + x / 150)
-    const middle = height * .55
-    ctx.fillStyle = '#383a32'
+    const screen = (x: number, z: number, y = 0) => {
+      projected.set(x, y, z).project(fieldCamera.camera)
+      return { x: width * (.5 + projected.x / 2), y: height * (.5 - projected.y / 2) }
+    }
+    const lane = () => {
+      ctx.beginPath()
+      for (const [index, [x, z]] of [[-85, -7], [85, -7], [85, 7], [-85, 7]].entries()) {
+        const position = screen(x, z)
+        if (index) ctx.lineTo(position.x, position.y)
+        else ctx.moveTo(position.x, position.y)
+      }
+      ctx.closePath()
+      ctx.fill()
+    }
+    function circle(x: number, z: number, radius: number) {
+      for (let i = 0; i <= 24; i++) {
+        const angle = i / 24 * Math.PI * 2
+        const p = screen(x + Math.cos(angle) * radius, z + Math.sin(angle) * radius)
+        if (i) ctx!.lineTo(p.x, p.y)
+        else ctx!.moveTo(p.x, p.y)
+      }
+      ctx!.closePath()
+    }
+    ctx.fillStyle = '#252d27'
     ctx.fillRect(0, 0, width, height)
-    ctx.fillStyle = '#716349'
-    ctx.fillRect(0, middle - 25, width, 51)
-    ctx.strokeStyle = '#a59266'
-    ctx.setLineDash([3, 5])
-    ctx.beginPath()
-    ctx.moveTo(width / 2, middle - 76)
-    ctx.lineTo(width / 2, middle + 76)
-    ctx.stroke()
-    ctx.setLineDash([])
-    if (!view) return
+    ctx.fillStyle = '#3d3c32'
+    lane()
+    ctx.save()
+    if (inMatch && view.winner === null) {
+      ctx.beginPath()
+      for (const { x, z, radius } of view.visibility.sources) circle(x, z, radius)
+      ctx.clip()
+    }
+    ctx.fillStyle = '#52604c'
+    ctx.fillRect(0, 0, width, height)
+    ctx.fillStyle = '#948064'
+    lane()
+    ctx.restore()
     for (const side of [0, 1] as const) {
       ctx.fillStyle = palette[side]
       for (const item of [view.keeps[side], ...view.turrets[side]]) {
-        if (item.hp <= 0) continue
+        if (inMatch && (!item.visible || item.hp <= 0)) continue
         const big = Math.abs(item.x) === KEEP_X
-        const size = big ? 30 : 15
-        ctx.globalAlpha = .62
-        ctx.fillRect(px(item.x) - size / 2, middle - size * 1.9, size, size * 1.9)
+        const foot = screen(item.x, 0)
+        const head = screen(item.x, 0, big ? 8 : 4.5)
+        const size = Math.abs(foot.y - head.y) * .65
+        ctx.globalAlpha = .75
+        ctx.fillRect(head.x - size / 2, head.y, size, foot.y - head.y)
         ctx.globalAlpha = 1
-        ctx.fillRect(px(item.x) - size / 2, middle - size * 2.1, size * item.hp / item.maxHp, 3)
+        ctx.fillRect(head.x - size / 2, head.y - 6, size * item.hp / item.maxHp, 3)
+      }
+      const hero = view.heroes?.[side]
+      const actor = actors.get(side)
+      if (hero && hero.hp > 0 && actor) {
+        const p = screen(actor.pose.x, actor.pose.z, 1.4)
+        ctx.beginPath()
+        ctx.arc(p.x, p.y, 8, 0, 2 * Math.PI)
+        ctx.fill()
+        ctx.strokeStyle = '#fbdfaa'
+        ctx.stroke()
       }
     }
     for (const unit of view.units) {
       ctx.fillStyle = palette[unit.side]
-      const x = px(unit.x)
-      const z = middle + unit.z * 5 + 10
-      const size = UNIT[unit.kind].slots + 2
-      ctx.fillRect(x - size / 2, z, size, size)
+      const position = screen(unit.x, unit.z, 1.1)
+      const size = UNIT[unit.kind].slots + 3
+      ctx.fillRect(position.x - size / 2, position.y, size, size)
+    }
+    if (heroAim && local) {
+      ctx.beginPath()
+      circle(local.pose.x, local.pose.z, heroAim.range)
+      ctx.strokeStyle = '#f0d196'
+      ctx.stroke()
     }
   }
   const resize = new ResizeObserver(() => {
-    canvas.width = root.clientWidth
-    canvas.height = root.clientHeight
-    draw()
+    canvas.width = Math.max(1, root.clientWidth)
+    canvas.height = Math.max(1, root.clientHeight)
+    fieldCamera.resize(canvas.width, canvas.height)
+    dirty = true
   })
   resize.observe(root)
-  canvas.addEventListener('pointerup', event => {
-    if (!aiming || !view) return
-    const rect = canvas.getBoundingClientRect()
-    const x = clamp(((event.clientX - rect.left) / rect.width - .5) * 150, -KEEP_X, KEEP_X)
-    const turret = view.turrets[view.side].find(item => Math.abs(item.x - x) < 5)
-    select({ x, slot: turret?.slot })
-  })
+  frame = requestAnimationFrame(draw)
   return {
-    update(next: MatchView) { view = next; draw() },
+    update(next: MatchView) {
+      const match = Boolean(root.closest('.in-match'))
+      if (!view || inMatch !== match || next.side !== view.side || next.tick < view.tick) {
+        const hero = next.heroes?.[next.side]
+        fieldCamera.enter(match, hero ?? { x: match ? -sideDirection(next.side) * 39 : 0, z: 0 }, Boolean(hero))
+        actors.clear()
+      }
+      inMatch = match
+      for (const side of [0, 1] as const) {
+        const hero = next.heroes?.[side]
+        const actor = actors.get(side)
+        if (!hero) actors.delete(side)
+        else if (!actor) actors.set(side, createHeroMotion(hero))
+        else actor.sync(hero)
+      }
+      view = next
+      dirty = true
+    },
     aim(active: boolean) { aiming = active; root.classList.toggle('aiming', active) },
-    zoom(_active: boolean) {},
-    dispose() { disposed = true; resize.disconnect(); canvas.remove() },
+    aimHero(preview: HeroAimPreview | null) { heroAim = preview; dirty = true },
+    zoom: fieldCamera.zoom,
+    focus: fieldCamera.focus,
+    viewport: fieldCamera.viewport,
+    setFollow: fieldCamera.setFollow,
+    isFollowing: fieldCamera.isFollowing,
+    queueHeroMove(point: HeroPoint, sequence: number) { if (view) actors.get(view.side)?.queue(point, sequence) },
+    dispose() { cancelAnimationFrame(frame); input.dispose(); resize.disconnect(); canvas.remove() },
   }
 }

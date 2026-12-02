@@ -1,13 +1,15 @@
 import {
   ABILITIES, ABILITY, BASE_KEEP_HP, DOCTRINE, ENDGAME_WAVE_TICKS, FIRST_WAVE_AT, GATE_X, KEEP_X, MAX_TICKS, PHASE_NAMES, REBUILD_HEALTH,
   SIDES, SLOTS, ENDGAME_BOMBARD_COOLDOWN, TICK_RATE, TURRET_NAMES, TURRET_X, UNIT, UNIT_KINDS, UPGRADE, WAVE_TICKS,
-  compositionSlots, direction, emit, getPhase, incomeAfterUpkeep, isEndgame, isRamReady, rebuildCost, rebuildTicks, swapCost, turretMaxHp,
+  compositionSlots, direction, emit, getPhase, incomeAfterUpkeep, isEndgame, isRamReady, otherSide, rebuildCost, rebuildTicks, swapCost, turretMaxHp,
   turretSafe, turretUpgradeCost, unitCost, upgradeCost, waveSlots, waveTicks,
 } from './catalog.js'
 import { stepCombat } from './combat.js'
+import { applyHeroCommand, createHero, stepHeroes } from './heroes.js'
 import { finishByDamage } from './outcome.js'
-import type { Ability, CommandResult, Composition, GameState, Player, Purchase, Side, Tier, Turret, TurretSlot, UnitKind } from './types.js'
+import type { Ability, CommandResult, Composition, GameState, HeroKind, Pair, Player, Purchase, Side, Tier, Turret, TurretSlot, UnitKind } from './types.js'
 import { isCommand } from './validate.js'
+import { inVision, visibleEnemies, visionFor } from './vision.js'
 
 const START_COMPOSITION = { footman: 2, archer: 2, shieldbearer: 1 }
 const ok: CommandResult = { ok: true }
@@ -23,13 +25,16 @@ function createTurret(side: Side, slot: TurretSlot): Turret {
   const hp = turretMaxHp(kind, 1, null)
   return { side, slot, kind, tier: 1, x: -direction(side) * TURRET_X[slot], hp, maxHp: hp, nextAttack: 0, destroyedAt: null, swap: null }
 }
-export function createGame(): GameState {
+export function createGame(settings: { heroes?: boolean; heroClasses?: Pair<HeroKind> } = {}): GameState {
+  const heroClasses = settings.heroClasses ?? ['vanguard', 'vanguard']
+  const keepHp = settings.heroes ? BASE_KEEP_HP * 1.08 : BASE_KEEP_HP
   return {
     tick: 0, nextWaveAt: FIRST_WAVE_AT, wave: 0, phase: 'opening', winner: null, endReason: null,
     players: [createPlayer(), createPlayer()],
-    keeps: [{ x: -KEEP_X, hp: BASE_KEEP_HP, maxHp: BASE_KEEP_HP }, { x: KEEP_X, hp: BASE_KEEP_HP, maxHp: BASE_KEEP_HP }],
+    keeps: [{ x: -KEEP_X, hp: keepHp, maxHp: keepHp }, { x: KEEP_X, hp: keepHp, maxHp: keepHp }],
     turrets: [[createTurret(0, 0), createTurret(0, 1), createTurret(0, 2)], [createTurret(1, 0), createTurret(1, 1), createTurret(1, 2)]],
-    units: [], events: [], effects: [], nextId: 1,
+    heroes: settings.heroes ? [createHero(0, heroClasses[0]), createHero(1, heroClasses[1])] : null,
+    units: [], events: [], effects: [], nextId: 1, nextVisibleEventId: [1, 1],
   }
 }
 export function compositionError(player: Pick<Player, 'keep'>, composition: Composition): string | undefined {
@@ -87,7 +92,12 @@ function buy(state: GameState, side: Side, purchase: Purchase): CommandResult {
     if (isEndgame(state.phase)) return reject('Rebuilding ends when overtime starts.')
     if (turret.destroyedAt === null) return reject('This turret is intact.')
     if (state.tick - turret.destroyedAt < rebuildTicks(player.doctrine)) return reject('Rebuild cooldown is active.')
-    if (!turretSafe(state.units, side, turret.slot, turret.kind, turret.tier)) return reject('Enemy units are in turret range.')
+    const vision = visionFor(state, side)
+    const hero = state.heroes?.[otherSide(side)]
+    const visibleHero = hero && hero.hp > 0 && inVision(vision, hero.x, hero.z) ? hero : null
+    if (!turretSafe(visibleEnemies(state, side, vision), side, turret.slot, turret.kind, turret.tier, visibleHero)) {
+      return reject('Enemies are in turret range.')
+    }
     const cost = rebuildCost(turret.kind, turret.tier)
     if (!spend(player, cost)) return reject(`Need ${cost} gold.`)
     turret.destroyedAt = null
@@ -150,6 +160,9 @@ export function applyCommand(state: GameState, side: Side, command: unknown): Co
   if (!isCommand(command)) return reject('Invalid order.')
   const player = state.players[side]
   switch (command.type) {
+    case 'hero-move':
+    case 'hero-skill':
+      return applyHeroCommand(state, side, command)
     case 'composition': {
       const error = compositionError(player, command.composition)
       if (error) return reject(error)
@@ -289,8 +302,9 @@ export function stepGame(state: GameState) {
   if (state.tick >= state.nextWaveAt) {
     state.wave++
     state.nextWaveAt = state.tick + waveTicks(phase)
-    const visibleUnits = state.units.slice()
-    for (const side of SIDES) deploy(state, side, visibleUnits)
+    // Each side observes the field before either new formation appears.
+    const sightings = SIDES.map(side => visibleEnemies(state, side))
+    for (const side of SIDES) deploy(state, side, sightings[side])
   }
   if (state.tick % TICK_RATE === 0) for (const side of SIDES) runOrders(state, side)
   for (const effect of state.effects) {
@@ -298,6 +312,7 @@ export function stepGame(state: GameState) {
     const turret = state.turrets[effect.side][effect.slot]
     if (turret.hp > 0) turret.hp = Math.min(turret.maxHp, turret.hp + turret.maxHp * (isEndgame(state.phase) ? .2 : .42) / (8 * TICK_RATE))
   }
+  if (state.heroes) stepHeroes(state)
   stepCombat(state)
   if (state.tick >= MAX_TICKS) finishByDamage(state)
   return state

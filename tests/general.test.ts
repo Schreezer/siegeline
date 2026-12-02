@@ -42,7 +42,7 @@ test('provider selection uses its own key and leaves the Anthropic rival indepen
     assert.equal(rivalEnabled(), true)
     const state = createGame()
     await assert.rejects(generalOrder(state, 0, 'Hold at midfield.', 'cautious'), /disabled/)
-    assert.match((await generalScout(state, 0)).message, /off the field/)
+    assert.match((await generalScout(state, 0)).message, /in sight/)
 
     process.env.GENERAL_PROVIDER = 'anthropic'
     assert.equal(generalEnabled(), true)

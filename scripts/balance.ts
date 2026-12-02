@@ -4,7 +4,7 @@ import { DIFFICULTIES, type Difficulty } from '../src/game/difficulty.js'
 import { MAX_TICKS, PHASE_NAMES, TICK_RATE } from '../src/game/catalog.js'
 import { keepDamageDealt } from '../src/game/outcome.js'
 import { createGame, stepGame } from '../src/game/sim.js'
-import type { MatchEnd, Phase, Side } from '../src/game/types.js'
+import { HERO_KINDS, type HeroKind, type MatchEnd, type Pair, type Phase, type Side } from '../src/game/types.js'
 
 type MatchWinner = 'left' | 'right' | 'draw'
 interface MatchResult {
@@ -26,6 +26,7 @@ interface MatchResult {
   kills: [number, number]
   spawned: [number, number]
   mirrorSymmetry: number | null
+  heroes: Pair<HeroKind> | null
 }
 
 interface SeriesSummary {
@@ -48,14 +49,16 @@ interface Options {
   json: boolean
   jsonPath: string | null
   help: boolean
+  heroes: boolean
 }
 
 const zeroPhases = (): Record<Phase, number> => ({ opening: 0, mid: 0, late: 0, overtime: 0, sudden: 0 })
 
 function parseOptions(argv: string[]): Options {
-  const options: Options = { seeds: 3, seedStart: 1, json: false, jsonPath: null, help: false }
+  const options: Options = { seeds: 3, seedStart: 1, json: false, jsonPath: null, help: false, heroes: false }
   for (const arg of argv) {
     if (arg === '--help' || arg === '-h') options.help = true
+    else if (arg === '--heroes') options.heroes = true
     else if (arg === '--json') options.json = true
     else if (arg.startsWith('--json=')) {
       options.json = true
@@ -69,10 +72,11 @@ function parseOptions(argv: string[]): Options {
 }
 
 function usage() {
-  console.log(`Usage: npm run balance -- [--seeds=3] [--seed-start=1] [--json[=path]]
+  console.log(`Usage: npm run balance -- [--seeds=3] [--seed-start=1] [--heroes] [--json[=path]]
 
 Runs deterministic bot-vs-bot round robins with distinct strategy seeds in both
 orientations. Same-difficulty mirror controls also run with identical seeds.
+--heroes rotates classes across seeds and keeps both classes identical in mirror controls.
 --json prints machine-readable output, while --json=path also writes it to a file.`)
 }
 
@@ -80,8 +84,11 @@ function phaseTicksAfterStep(phaseTicks: Record<Phase, number>, phase: Phase, el
   phaseTicks[phase] += elapsed
 }
 
-function runMatch(left: Difficulty, right: Difficulty, seed: number, reversed = false, mirrored = false): MatchResult {
-  const state = createGame()
+function runMatch(left: Difficulty, right: Difficulty, seed: number, heroes: boolean, reversed = false, mirrored = false): MatchResult {
+  const heroA = HERO_KINDS[(seed >>> 0) % HERO_KINDS.length]
+  const heroB = mirrored ? heroA : HERO_KINDS[((seed + Math.floor(seed / 4) + 1) >>> 0) % HERO_KINDS.length]
+  const heroClasses: Pair<HeroKind> = reversed ? [heroB, heroA] : [heroA, heroB]
+  const state = createGame({ heroes, heroClasses })
   const seedA = Math.imul(seed, 15731)
   const seedB = mirrored ? seedA : Math.imul(seed + 4, 789221)
   const leftBot = createBot(left, reversed ? seedB : seedA)
@@ -109,6 +116,7 @@ function runMatch(left: Difficulty, right: Difficulty, seed: number, reversed = 
   return {
     pairing: pairName(left, right),
     seed,
+    heroes: heroes ? heroClasses : null,
     layout: mirrored ? 'mirrored' : 'varied',
     left,
     right,
@@ -132,7 +140,7 @@ function pairName(a: Difficulty, b: Difficulty) {
   return DIFFICULTIES.indexOf(a) <= DIFFICULTIES.indexOf(b) ? `${a} vs ${b}` : `${b} vs ${a}`
 }
 
-function roundRobin(seeds: number, seedStart: number) {
+function roundRobin({ seeds, seedStart, heroes }: Options) {
   const matches: MatchResult[] = []
   for (let leftIndex = 0; leftIndex < DIFFICULTIES.length; leftIndex++) {
     const left = DIFFICULTIES[leftIndex]
@@ -140,8 +148,8 @@ function roundRobin(seeds: number, seedStart: number) {
       const right = DIFFICULTIES[rightIndex]
       for (let index = 0; index < seeds; index++) {
         const seed = seedStart + index
-        matches.push(runMatch(left, right, seed), runMatch(right, left, seed, true))
-        if (left === right) matches.push(runMatch(left, right, seed, false, true))
+        matches.push(runMatch(left, right, seed, heroes), runMatch(right, left, seed, heroes, true))
+        if (left === right) matches.push(runMatch(left, right, seed, heroes, false, true))
       }
     }
   }
@@ -247,10 +255,10 @@ function main() {
     usage()
     return
   }
-  const matches = roundRobin(options.seeds, options.seedStart)
+  const matches = roundRobin(options)
   const summaries = summarize(matches)
   const payload = {
-    options: { seeds: options.seeds, seedStart: options.seedStart },
+    options: { seeds: options.seeds, seedStart: options.seedStart, heroes: options.heroes },
     matches,
     series: summaries.map(({ matches: _matches, ...summary }) => summary),
   }

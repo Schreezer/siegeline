@@ -10,6 +10,23 @@ export type Ability = 'rally' | 'bombard' | 'repair' | 'recall'
 export type Personality = 'cautious' | 'aggressive' | 'economist'
 export type Phase = 'opening' | 'mid' | 'late' | 'overtime' | 'sudden'
 export type MatchEnd = 'keep' | 'tiebreak' | 'forfeit' | 'interrupted'
+export const HERO_KINDS = ['vanguard', 'ranger', 'arcanist', 'engineer'] as const
+export type HeroKind = typeof HERO_KINDS[number]
+export type HeroSkill = 0 | 1 | 2 | 3
+export interface HeroPoint { x: number; z: number }
+export interface Hero extends HeroPoint {
+  side: Side
+  kind: HeroKind
+  hp: number
+  maxHp: number
+  destination: HeroPoint
+  moveSequence: number
+  respawnAt: number
+  cooldowns: [number, number, number, number]
+  pendingCast?: HeroPoint & { skill: HeroSkill }
+  nextAttack: number
+  strike?: Strike
+}
 export type Composition = Partial<Record<UnitKind, number>>
 export type Purchase =
   | { kind: 'upgrade'; upgrade: Upgrade }
@@ -34,6 +51,8 @@ export type Command =
   | { type: 'ability'; ability: Ability; x?: number; slot?: TurretSlot }
   | { type: 'orders'; orders: StandingOrders }
   | { type: 'undo' }
+  | { type: 'hero-move'; x: number; z: number; sequence: number }
+  | { type: 'hero-skill'; skill: HeroSkill; x: number; z: number }
 export type CommandResult = { ok: true } | { ok: false; reason: string }
 
 export interface Strike { x: number; z: number; tick: number }
@@ -96,13 +115,15 @@ export interface OrderUndo {
   composition: Composition
   posture: Player['posture']
 }
-export type GameEventKind = 'wave' | 'release' | 'turretDown' | 'rebuild' | 'upgrade' | 'ability' | 'impact' | 'phase' | 'victory' | 'starved' | 'orders'
+export type GameEventKind = 'wave' | 'release' | 'turretDown' | 'rebuild' | 'upgrade' | 'ability' | 'impact' | 'phase' | 'victory' | 'starved' | 'orders' | 'heroSkill' | 'heroDown' | 'heroRespawn'
 export interface GameEvent {
   id: number
   tick: number
   kind: GameEventKind
   side?: Side
   x?: number
+  z?: number
+  visibleIds?: Pair<number>
   text: string
 }
 export interface PendingAbility {
@@ -122,10 +143,12 @@ export interface GameState {
   players: Pair<Player>
   keeps: Pair<Keep>
   turrets: Pair<[Turret, Turret, Turret]>
+  heroes: Pair<Hero> | null
   units: Unit[]
   events: GameEvent[]
   effects: PendingAbility[]
   nextId: number
+  nextVisibleEventId: Pair<number>
 }
 export interface GeneralReply {
   message: string

@@ -82,14 +82,14 @@ test('composition responds to enemy mage and cavalry threats', () => {
   const mageThreat = createGame()
   mageThreat.players[0].keep = 2
   mageThreat.players[1].keep = 2
-  for (let index = 0; index < 4; index++) mageThreat.units.push(unit(mageThreat, 1, 'mage', 8 + index))
+  for (let index = 0; index < 4; index++) mageThreat.units.push(unit(mageThreat, 1, 'mage', -4 + index))
   createBot('marshal', 1)(mageThreat, 0)
   assert.ok((mageThreat.players[0].composition.cavalry ?? 0) > (baseline.players[0].composition.cavalry ?? 0))
 
   const cavalryThreat = createGame()
   cavalryThreat.players[0].keep = 2
   cavalryThreat.players[1].keep = 2
-  for (let index = 0; index < 4; index++) cavalryThreat.units.push(unit(cavalryThreat, 1, 'cavalry', 8 + index))
+  for (let index = 0; index < 4; index++) cavalryThreat.units.push(unit(cavalryThreat, 1, 'cavalry', -4 + index))
   createBot('marshal', 1)(cavalryThreat, 0)
   const baselineFrontline = (baseline.players[0].composition.footman ?? 0) + (baseline.players[0].composition.shieldbearer ?? 0)
   const adaptedFrontline = (cavalryThreat.players[0].composition.footman ?? 0) + (cavalryThreat.players[0].composition.shieldbearer ?? 0)
@@ -121,7 +121,7 @@ test('repair and bombard abilities are used when they have worthwhile targets', 
 test('fast enemy attack groups trigger a frost refit and safe rebuilds happen', () => {
   const state = createGame()
   state.players[0].gold = 1000
-  for (let index = 0; index < 4; index++) state.units.push(unit(state, 1, 'cavalry', 5 + index))
+  for (let index = 0; index < 4; index++) state.units.push(unit(state, 1, 'cavalry', index))
   const bot = createBot('marshal', 1)
   bot(state, 0)
   state.tick = 100

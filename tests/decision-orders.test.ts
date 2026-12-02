@@ -119,6 +119,17 @@ test('a mixed request with an unsupported ability cannot queue only its supporte
   assert.equal(result.intent, 'clarify')
 })
 
+test('a visible-hero question selects hero scouting without queuing a plan', async () => {
+  const { transport } = mockDecisions(question => {
+    if (question.name === 'intent') return choice(question, 'scout')
+    if (question.name === 'support') return choice(question, 'complete')
+    if (question.name === 'scout_focus') return choice(question, 'hero')
+    return { type: 'refusal' }
+  })
+  const result = await dispatchDecisionOrder(request('Where is their hero?'), 'test', 'gpt-6-luna', transport)
+  assert.deepEqual(result, { intent: 'scout', scoutFocus: 'hero' })
+})
+
 test('a flexible order rejects a model choice absent from the offered options', async () => {
   const { transport } = mockDecisions(() => ({ type: 'choice', choice: 'invented', confidence: .99, probabilities: [] }))
   await assert.rejects(dispatchDecisionOrder(request('Could we position the troops here?'), 'test', 'gpt-6-luna', transport), /unreadable/)

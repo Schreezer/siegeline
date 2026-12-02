@@ -18,7 +18,7 @@ import {
   unitCost,
 } from './catalog.js'
 import { finishGame } from './outcome.js'
-import type { GameState, Keep, Side, Turret, Unit } from './types.js'
+import type { GameState, Hero, Keep, Side, Turret, Unit } from './types.js'
 
 const UNIT_STRUCTURE_DAMAGE = { opening: .38, mid: .36, late: .80, overtime: .88, sudden: .88 }
 const RAM_STRUCTURE_DAMAGE = 1.25
@@ -41,6 +41,9 @@ const BOMBARD_DAMAGE = 105
 const BOMBARD_STRUCTURE_DAMAGE = 170
 const ENDGAME_BOMBARD_STRUCTURE_DAMAGE = 450
 const TURRET_TIER_DAMAGE = .22
+const TURRET_HERO_DAMAGE_MULTIPLIER = 2.65
+const HERO_BOUNTY_GOLD = 36
+const HERO_RESPAWN_TICKS = 20 * TICK_RATE
 const BLOCK_SEPARATION = .45
 const CAVALRY_FLANK_AHEAD = 9
 const EPSILON = .0001
@@ -50,11 +53,12 @@ type StructureTarget =
   | { type: 'keep'; keep: Keep; side: Side; x: number }
 
 type DamageIntent = {
-  target: StructureTarget | { type: 'unit'; unit: Unit }
+  target: StructureTarget | { type: 'unit'; unit: Unit } | { type: 'hero'; hero: Hero }
   amount: number
   sourceSide: Side
   slowUntil?: number
 }
+export type HeroDamageIntent = DamageIntent
 
 type UnitHealIntent = { unit: Unit; amount: number }
 
@@ -65,6 +69,14 @@ const structureOnly = (unit: Unit) => unit.kind === 'sapper' || unit.kind === 'r
 const rangedUnit = (unit: Unit) => unit.kind === 'archer' || unit.kind === 'mage' || unit.kind === 'healer'
 const alive = (unit: Unit) => unit.hp > 0
 const byId = (a: Unit, b: Unit) => a.id - b.id
+const pointDistance = (ax: number, az: number, bx: number, bz: number) => Math.hypot(ax - bx, az - bz)
+const unitHeroDistance = (unit: Unit, hero: Hero) => pointDistance(unit.x, unit.z, hero.x, hero.z)
+const turretHeroDistance = (turret: Turret, hero: Hero) => pointDistance(turret.x, 0, hero.x, hero.z)
+const liveEnemyHero = (state: GameState, side: Side) => {
+  const hero = state.heroes?.[otherSide(side)]
+  return hero && hero.hp > EPSILON ? hero : null
+}
+const heroTitle = (hero: Hero) => `${hero.kind[0].toUpperCase()}${hero.kind.slice(1)} hero`
 
 function weaponsMultiplier(state: GameState, side: Side) {
   return 1 + WEAPONS_STEP * state.players[side].weapons
@@ -169,7 +181,7 @@ function hasEngagement(state: GameState, unit: Unit, units: Unit[]) {
   if (structureOnly(unit)) return structureTargetInRange(state, unit) !== null || (unit.kind === 'sapper' && Boolean(findShield(unit, units)))
   if (unit.kind === 'healer') return chooseHealTarget(state, unit, units) !== null
   const enemies = units.filter(other => other.side !== unit.side && alive(other))
-  if (chooseUnitTarget(state, unit, enemies) !== null) return true
+  if (chooseUnitTarget(state, unit, enemies) !== null || heroTargetForUnit(state, unit) !== null) return true
   return structureTargetInRange(state, unit) !== null
 }
 
@@ -223,6 +235,10 @@ function unitDamageAgainstUnit(state: GameState, attacker: Unit, target: Unit) {
   return quantize(amount)
 }
 
+function unitDamageAgainstHero(state: GameState, attacker: Unit) {
+  return quantize(UNIT[attacker.kind].damage * weaponsMultiplier(state, attacker.side))
+}
+
 function unitDamageAgainstStructure(state: GameState, attacker: Unit) {
   let multiplier = UNIT_STRUCTURE_DAMAGE[state.phase]
   if (attacker.kind === 'ram') multiplier = RAM_STRUCTURE_DAMAGE
@@ -233,6 +249,27 @@ function unitDamageAgainstStructure(state: GameState, attacker: Unit) {
 function addUnitDamage(state: GameState, damage: DamageIntent[], attacker: Unit, target: Unit, scale = 1) {
   const amount = quantize(unitDamageAgainstUnit(state, attacker, target) * scale)
   if (amount > 0) damage.push({ target: { type: 'unit', unit: target }, amount, sourceSide: attacker.side })
+}
+
+function addHeroDamage(state: GameState, damage: DamageIntent[], attacker: Unit, target: Hero, scale = 1) {
+  const amount = quantize(unitDamageAgainstHero(state, attacker) * scale)
+  if (amount > 0) damage.push({ target: { type: 'hero', hero: target }, amount, sourceSide: attacker.side })
+}
+
+function heroTargetForUnit(state: GameState, unit: Unit) {
+  const hero = liveEnemyHero(state, unit.side)
+  return hero && unitHeroDistance(unit, hero) <= UNIT[unit.kind].range + EPSILON ? hero : null
+}
+
+type UnitActionTarget = { type: 'unit'; unit: Unit } | { type: 'hero'; hero: Hero }
+
+function chooseUnitActionTarget(state: GameState, unit: Unit, enemies: Unit[]): UnitActionTarget | null {
+  const unitTarget = chooseUnitTarget(state, unit, enemies)
+  const hero = heroTargetForUnit(state, unit)
+  if (!hero) return unitTarget ? { type: 'unit', unit: unitTarget } : null
+  if (!unitTarget) return { type: 'hero', hero }
+  const unitGap = pointDistance(unit.x, unit.z, unitTarget.x, unitTarget.z)
+  return unitHeroDistance(unit, hero) + EPSILON < unitGap ? { type: 'hero', hero } : { type: 'unit', unit: unitTarget }
 }
 
 function addStructureDamage(state: GameState, damage: DamageIntent[], attacker: Unit, target: StructureTarget) {
@@ -270,15 +307,23 @@ function collectUnitActions(state: GameState, units: Unit[], damage: DamageInten
     }
 
     const enemies = units.filter(other => other.side !== unit.side && alive(other))
-    const target = chooseUnitTarget(state, unit, enemies)
+    const target = chooseUnitActionTarget(state, unit, enemies)
     if (target) {
-      unit.strike = { x: target.x, z: target.z, tick: state.tick }
-      addUnitDamage(state, damage, unit, target)
+      unit.strike = { x: target.type === 'unit' ? target.unit.x : target.hero.x, z: target.type === 'unit' ? target.unit.z : target.hero.z, tick: state.tick }
+      if (target.type === 'unit') addUnitDamage(state, damage, unit, target.unit)
+      else addHeroDamage(state, damage, unit, target.hero)
       if (unit.kind === 'mage') {
+        const centerX = target.type === 'unit' ? target.unit.x : target.hero.x
+        const centerZ = target.type === 'unit' ? target.unit.z : target.hero.z
         for (const splash of enemies) {
-          if (splash.id !== target.id && laneDistance(splash.x, target.x) <= MAGE_SPLASH_RADIUS + EPSILON) {
+          if ((target.type !== 'unit' || splash.id !== target.unit.id) && laneDistance(splash.x, centerX) <= MAGE_SPLASH_RADIUS + EPSILON) {
             addUnitDamage(state, damage, unit, splash, MAGE_SPLASH_DAMAGE)
           }
+        }
+        const splashHero = liveEnemyHero(state, unit.side)
+        if (splashHero && (target.type !== 'hero' || splashHero !== target.hero)
+          && pointDistance(splashHero.x, splashHero.z, centerX, centerZ) <= MAGE_SPLASH_RADIUS + EPSILON) {
+          addHeroDamage(state, damage, unit, splashHero, MAGE_SPLASH_DAMAGE)
         }
       }
       unit.nextAttack = state.tick + attackInterval(state, unit)
@@ -300,7 +345,7 @@ function turretDamageAgainstUnit(state: GameState, turret: Turret, target: Unit)
   return quantize(amount)
 }
 
-function chooseTurretTarget(turret: Turret, enemies: Unit[]) {
+function chooseTurretUnitTarget(turret: Turret, enemies: Unit[]) {
   const range = turretRange(turret.kind, turret.tier)
   const minRange = TURRET[turret.kind].minRange
   const candidates = enemies
@@ -322,28 +367,54 @@ function chooseTurretTarget(turret: Turret, enemies: Unit[]) {
   return candidates[0]
 }
 
+function turretDamageAgainstHero(turret: Turret) {
+  return quantize(TURRET[turret.kind].damage * (1 + (turret.tier - 1) * TURRET_TIER_DAMAGE) * TURRET_HERO_DAMAGE_MULTIPLIER)
+}
+
+type TurretActionTarget = { type: 'unit'; unit: Unit } | { type: 'hero'; hero: Hero }
+
+function chooseTurretTarget(state: GameState, turret: Turret, enemies: Unit[]): TurretActionTarget | null {
+  const unitTarget = chooseTurretUnitTarget(turret, enemies)
+  const hero = liveEnemyHero(state, turret.side)
+  if (!hero) return unitTarget ? { type: 'unit', unit: unitTarget } : null
+  const range = turretRange(turret.kind, turret.tier)
+  const minRange = TURRET[turret.kind].minRange
+  const gap = turretHeroDistance(turret, hero)
+  if (gap > range + EPSILON || gap < minRange - EPSILON) return unitTarget ? { type: 'unit', unit: unitTarget } : null
+  const diveDepth = (turret.x - hero.x) * direction(turret.side)
+  if (diveDepth > 1.2 || !unitTarget) return { type: 'hero', hero }
+  return { type: 'unit', unit: unitTarget }
+}
+
 function collectTurretActions(state: GameState, units: Unit[], damage: DamageIntent[]) {
   for (const side of SIDES) {
     for (const turret of state.turrets[side]) {
       if (turret.hp <= 0 || turret.destroyedAt !== null || turret.swap || turret.nextAttack > state.tick) continue
       const enemies = units.filter(unit => unit.side !== side && alive(unit))
-      const target = chooseTurretTarget(turret, enemies)
+      const target = chooseTurretTarget(state, turret, enemies)
       if (!target) continue
-      const amount = turretDamageAgainstUnit(state, turret, target)
+      const amount = target.type === 'unit' ? turretDamageAgainstUnit(state, turret, target.unit) : turretDamageAgainstHero(turret)
+      const centerX = target.type === 'unit' ? target.unit.x : target.hero.x
+      const centerZ = target.type === 'unit' ? target.unit.z : target.hero.z
       damage.push({
-        target: { type: 'unit', unit: target },
+        target: target.type === 'unit' ? { type: 'unit', unit: target.unit } : { type: 'hero', hero: target.hero },
         amount,
         sourceSide: side,
-        slowUntil: turret.kind === 'frost' ? state.tick + FROST_SLOW_TICKS + (turret.tier - 1) * 5 : undefined,
+        slowUntil: target.type === 'unit' && turret.kind === 'frost' ? state.tick + FROST_SLOW_TICKS + (turret.tier - 1) * 5 : undefined,
       })
       if (turret.kind === 'mortar') {
         for (const splash of enemies) {
-          if (splash.id !== target.id && laneDistance(splash.x, target.x) <= MORTAR_SPLASH_RADIUS + EPSILON) {
+          if ((target.type !== 'unit' || splash.id !== target.unit.id) && laneDistance(splash.x, centerX) <= MORTAR_SPLASH_RADIUS + EPSILON) {
             damage.push({ target: { type: 'unit', unit: splash }, amount: quantize(amount * MORTAR_SPLASH_DAMAGE), sourceSide: side })
           }
         }
+        const splashHero = liveEnemyHero(state, side)
+        if (splashHero && (target.type !== 'hero' || splashHero !== target.hero)
+          && pointDistance(splashHero.x, splashHero.z, centerX, centerZ) <= MORTAR_SPLASH_RADIUS + EPSILON) {
+          damage.push({ target: { type: 'hero', hero: splashHero }, amount: quantize(amount * MORTAR_SPLASH_DAMAGE), sourceSide: side })
+        }
       }
-      turret.strike = { x: target.x, z: target.z, tick: state.tick }
+      turret.strike = { x: centerX, z: centerZ, tick: state.tick }
       turret.nextAttack = state.tick + TURRET[turret.kind].interval
     }
   }
@@ -358,6 +429,14 @@ function collectEffectActions(state: GameState, units: Unit[], damage: DamageInt
       const falloff = 1 - .45 * laneDistance(unit.x, x) / BOMBARD_RADIUS
       damage.push({ target: { type: 'unit', unit }, amount: quantize(BOMBARD_DAMAGE * falloff), sourceSide: effect.side })
     }
+    const hero = liveEnemyHero(state, effect.side)
+    if (hero) {
+      const gap = pointDistance(hero.x, hero.z, x, 0)
+      if (gap <= BOMBARD_RADIUS + EPSILON) {
+        const falloff = 1 - .45 * gap / BOMBARD_RADIUS
+        damage.push({ target: { type: 'hero', hero }, amount: quantize(BOMBARD_DAMAGE * falloff), sourceSide: effect.side })
+      }
+    }
     const bombardDamage = isEndgame(state.phase) ? ENDGAME_BOMBARD_STRUCTURE_DAMAGE : BOMBARD_STRUCTURE_DAMAGE
     for (const target of enemyStructures(state, effect.side)) {
       const distance = laneDistance(target.x, x)
@@ -370,11 +449,11 @@ function collectEffectActions(state: GameState, units: Unit[], damage: DamageInt
   }
 }
 
-function addDamage(damageByUnit: Map<Unit, Map<Side, number>>, unit: Unit, side: Side, amount: number) {
-  let bySide = damageByUnit.get(unit)
+function addDamage<T>(damageByTarget: Map<T, Map<Side, number>>, target: T, side: Side, amount: number) {
+  let bySide = damageByTarget.get(target)
   if (!bySide) {
     bySide = new Map()
-    damageByUnit.set(unit, bySide)
+    damageByTarget.set(target, bySide)
   }
   bySide.set(side, (bySide.get(side) ?? 0) + amount)
 }
@@ -396,6 +475,23 @@ function creditUnitKill(state: GameState, unit: Unit, damageBySide: Map<Side, nu
   player.gold = quantize(player.gold + Math.max(2, Math.ceil(unitCost(unit.kind, state.players[unit.side].doctrine, state.phase) * .2 * bounty[credit])))
 }
 
+function creditHeroKill(state: GameState, hero: Hero, damageBySide: Map<Side, number> | undefined) {
+  if (!damageBySide) return
+  let credit: Side | null = null
+  let best = 0
+  for (const side of SIDES) {
+    const amount = damageBySide.get(side) ?? 0
+    if (amount > best + EPSILON) {
+      best = amount
+      credit = side
+    }
+  }
+  if (credit === null || credit === hero.side) return
+  const player = state.players[credit]
+  player.stats.kills += 1
+  player.gold = quantize(player.gold + HERO_BOUNTY_GOLD)
+}
+
 function resolveDamage(
   state: GameState,
   units: Unit[],
@@ -406,15 +502,19 @@ function resolveDamage(
   const standing = SIDES.map(side => state.turrets[side].filter(turret => turret.hp > 0).length)
   const bounty = SIDES.map(side => standing[otherSide(side)] - standing[side] >= 2 ? 1.25 : 1)
   const damageByUnit = new Map<Unit, Map<Side, number>>()
+  const damageByHero = new Map<Hero, Map<Side, number>>()
   const damageByTurret = new Map<Turret, number>()
   const damageByKeep = new Map<Keep, number>()
   const slowByUnit = new Map<Unit, number>()
   const healingByUnit = new Map<Unit, number>()
+  const heroWasAlive = new Map<Hero, boolean>((state.heroes ?? []).map(hero => [hero, hero.hp > EPSILON]))
 
   for (const intent of damage) {
     if (intent.target.type === 'unit') {
       addDamage(damageByUnit, intent.target.unit, intent.sourceSide, intent.amount)
       if (intent.slowUntil !== undefined) slowByUnit.set(intent.target.unit, Math.max(slowByUnit.get(intent.target.unit) ?? 0, intent.slowUntil))
+    } else if (intent.target.type === 'hero') {
+      addDamage(damageByHero, intent.target.hero, intent.sourceSide, intent.amount)
     } else if (intent.target.type === 'turret') {
       damageByTurret.set(intent.target.turret, (damageByTurret.get(intent.target.turret) ?? 0) + intent.amount)
     } else {
@@ -430,6 +530,10 @@ function resolveDamage(
     if (totalDamage > 0 || totalHealing > 0) unit.hp = quantize(Math.min(unit.maxHp, unit.hp + totalHealing - totalDamage))
     const slowUntil = slowByUnit.get(unit)
     if (slowUntil !== undefined) unit.slowUntil = Math.max(unit.slowUntil, slowUntil)
+  }
+  for (const hero of state.heroes ?? []) {
+    const totalDamage = [...(damageByHero.get(hero)?.values() ?? [])].reduce((total, amount) => total + amount, 0)
+    if (totalDamage > 0) hero.hp = quantize(Math.max(0, hero.hp - totalDamage))
   }
 
   for (const side of SIDES) {
@@ -448,6 +552,17 @@ function resolveDamage(
   }
   const removed = new Set(dead)
   state.units = state.units.filter(unit => !removed.has(unit))
+
+  for (const hero of state.heroes ?? []) {
+    if (!heroWasAlive.get(hero) || hero.hp > EPSILON) continue
+    hero.hp = 0
+    creditHeroKill(state, hero, damageByHero.get(hero))
+    hero.respawnAt = state.tick + HERO_RESPAWN_TICKS
+    hero.destination = { x: hero.x, z: hero.z }
+    delete hero.pendingCast
+    delete hero.strike
+    emit(state, 'heroDown', `${heroTitle(hero)} falls`, hero.side, hero.x, hero.z)
+  }
 
   for (const side of SIDES) {
     for (const turret of state.turrets[side]) {
@@ -472,6 +587,11 @@ function resolveDamage(
       finishGame(state, otherSide(loser), 'keep', 'The enemy Keep has fallen', state.keeps[loser].x)
     }
   }
+}
+
+export function applyHeroDamage(state: GameState, damage: HeroDamageIntent[]): void {
+  if (state.winner !== null || damage.length === 0) return
+  resolveDamage(state, state.units.filter(alive).sort(byId), damage, [], new Set())
 }
 
 export function stepCombat(state: GameState): void {

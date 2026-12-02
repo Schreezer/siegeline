@@ -1,10 +1,12 @@
 import {
-  ABILITY, GATE_X, SLOTS, TICK_RATE, UNIT, UNIT_KINDS, WAVE_TICKS, baseIncome, compositionCost, compositionSlots,
+  ABILITY, GATE_X, KEEP_X, SLOTS, TICK_RATE, TURRET_X, UNIT, UNIT_KINDS, WAVE_TICKS, baseIncome, compositionCost, compositionSlots,
   direction, isEndgame, isRamReady, otherSide, ramWaveInterval, rebuildCost, rebuildTicks, swapCost, turretSafe, turretUpgradeCost, unitCost, upgradeCost, waveSlots, waveTicks,
 } from './catalog.js'
 import { applyCommand, compositionError, heldWaveCount } from './sim.js'
 import type { Difficulty } from './difficulty.js'
 import type { Composition, Doctrine, GameState, Phase, Player, Purchase, Side, Turret, TurretKind, TurretSlot, UnitKind } from './types.js'
+import { inVision, visibleEnemies, visionFor } from './vision.js'
+import { driveHero } from './hero-bot.js'
 
 type Archetype = 'swarm' | 'siege' | 'fortress'
 type Counts = Record<UnitKind, number>
@@ -119,18 +121,23 @@ function sustainedCompositionCost(composition: Composition, doctrine: Doctrine |
 }
 
 function observeFormation(state: GameState, side: Side, memory: Memory) {
-  if (memory.observedWave === state.wave) return
-  memory.observedWave = state.wave
-  const seen = { ...ZERO }
-  for (const unit of state.units) {
-    if (unit.side !== side && unit.wave === state.wave) seen[unit.kind]++
+  const enemies = enemyUnits(state, side)
+  const wave = enemies.reduce((newest, unit) => Math.max(newest, unit.wave), -1)
+  if (wave < memory.observedWave || wave < 0) {
+    if (state.wave - memory.observedWave > 4) memory.observedRoster = { ...ZERO }
+    return
   }
+  const seen = { ...ZERO }
+  for (const unit of enemies) if (unit.wave === wave) seen[unit.kind]++
+  if (wave === memory.observedWave)
+    for (const kind of UNIT_KINDS) seen[kind] = Math.max(seen[kind], memory.observedRoster[kind])
+  memory.observedWave = wave
   memory.observedRoster = seen
 }
 
 function enemyCounts(state: GameState, side: Side, memory: Memory, anticipation: number): Counts {
   const counts = { ...ZERO }
-  for (const unit of state.units) if (unit.side !== side) counts[unit.kind] += 1
+  for (const unit of enemyUnits(state, side)) counts[unit.kind] += 1
   for (const kind of UNIT_KINDS) counts[kind] += memory.observedRoster[kind] * anticipation
   return counts
 }
@@ -139,8 +146,31 @@ function ownUnits(state: GameState, side: Side) {
   return state.units.filter(unit => unit.side === side)
 }
 
+function observe(state: GameState, side: Side) {
+  const vision = visionFor(state, side)
+  const enemy = otherSide(side)
+  const enemyHero = state.heroes?.[enemy]
+  return {
+    tick: state.tick, units: visibleEnemies(state, side, vision),
+    turrets: state.turrets[enemy].filter(turret => inVision(vision, turret.x)).map(turret => ({ ...turret })),
+    keep: inVision(vision, state.keeps[enemy].x) ? { ...state.keeps[enemy] } : undefined,
+    hero: enemyHero && enemyHero.hp > 0 && inVision(vision, enemyHero.x, enemyHero.z)
+      ? { x: enemyHero.x, z: enemyHero.z, kind: enemyHero.kind, hp: enemyHero.hp, maxHp: enemyHero.maxHp } : undefined,
+  }
+}
+
+const observations = new WeakMap<GameState, [ReturnType<typeof observe>, ReturnType<typeof observe>]>()
+function observation(state: GameState, side: Side) {
+  let sides = observations.get(state)
+  if (sides?.[0].tick !== state.tick) {
+    sides = [observe(state, 0), observe(state, 1)]
+    observations.set(state, sides)
+  }
+  return sides[side]
+}
+
 function enemyUnits(state: GameState, side: Side) {
-  return state.units.filter(unit => unit.side !== side)
+  return observation(state, side).units
 }
 
 function pressureScore(state: GameState, side: Side) {
@@ -156,7 +186,7 @@ function pressureScore(state: GameState, side: Side) {
 function defensiveEmergency(state: GameState, side: Side) {
   const dir = direction(side)
   const gateProgress = -GATE_X + 5
-  const nearGate = state.units.some(unit => unit.side !== side && unit.x * dir < gateProgress)
+  const nearGate = enemyUnits(state, side).some(unit => unit.x * dir < gateProgress)
   const keepHurt = state.keeps[side].hp < state.keeps[side].maxHp * .72
   const forwardDown = state.turrets[side][0].destroyedAt !== null && state.turrets[side][1].destroyedAt !== null
   return nearGate || (keepHurt && pressureScore(state, side) > 40) || forwardDown
@@ -178,7 +208,10 @@ function compositionWeights(state: GameState, side: Side, memory: Memory, tuning
   const weights = { ...BASE_WEIGHTS[memory.archetype] }
   addCounter(weights, enemyCounts(state, side, memory, tuning.anticipation), tuning.adaptation)
 
-  const enemyTurrets = state.turrets[otherSide(side)].filter(turret => turret.destroyedAt === null).length
+  const field = observation(state, side)
+  const enemyTurrets = 3 - field.turrets.filter(turret => turret.destroyedAt !== null).length
+  if (field.hero?.kind === 'vanguard') weights.mage += .28 * tuning.adaptation
+  else if (field.hero && field.hero.kind !== 'engineer') weights.cavalry += .25 * tuning.adaptation
   if (state.phase !== 'opening' && enemyTurrets) {
     weights.sapper += (.18 + enemyTurrets * .1) * tuning.adaptation
     weights.ram += (.16 + enemyTurrets * .12) * tuning.adaptation
@@ -313,7 +346,7 @@ function rebuildDefense(state: GameState, side: Side, tuning: Tuning) {
     const turret = state.turrets[side][slot]
     if (turret.destroyedAt === null) continue
     if (state.tick - turret.destroyedAt < rebuildTicks(player.doctrine)) continue
-    if (!turretSafe(state.units, side, slot, turret.kind, turret.tier)) continue
+    if (!turretSafe(enemyUnits(state, side), side, slot, turret.kind, turret.tier, observation(state, side).hero)) continue
     if (buy(state, side, { kind: 'rebuild', slot }, tuning, rebuildCost(turret.kind, turret.tier))) return true
   }
   return false
@@ -455,7 +488,7 @@ function manageHolding(state: GameState, side: Side, memory: Memory, tuning: Tun
   if (state.wave < 2 + (tuning.minCompWaves - 1) || state.wave < memory.stackBlockedUntilWave || emergency) return
   if (isEndgame(state.phase)) return
   if (player.gold < 95 && player.mine === 0) return
-  const enemyHolding = heldWaveCount(state, otherSide(side)) > 0
+  const enemyHolding = enemyUnits(state, side).some(unit => unit.stance !== 'march')
   const base = memory.archetype === 'siege' ? .72 : memory.archetype === 'swarm' ? .54 : .34
   const chance = Math.min(.94, base * tuning.hold + (enemyHolding ? .18 : 0) + memory.aggression * .08)
   if (hash01(memory.seed, 'hold', state.wave, memory.archetype) > chance) return
@@ -506,14 +539,16 @@ function manageAbilities(state: GameState, side: Side, memory: Memory, tuning: T
   if (player.cooldowns.bombard <= state.tick) {
     const target = bombardTarget(state, side)
     const advancing = ownUnits(state, side).some(unit => unit.x * direction(side) > 8)
-    const enemy = otherSide(side)
-    const breach = (state.phase === 'sudden' ? undefined : state.turrets[enemy].find(turret => turret.hp > 0)) ?? state.keeps[enemy]
-    if (isEndgame(state.phase)
-      || (state.phase === 'late' && advancing && breach.hp <= 230)) {
+    const field = observation(state, side)
+    const breach = field.turrets.find(turret => turret.hp > 0) ?? field.keep
+    if (isEndgame(state.phase)) {
+      const targetX = state.phase === 'sudden' ? KEEP_X * direction(side) : breach?.x ?? TURRET_X[0] * direction(side)
+      applyCommand(state, side, { type: 'ability', ability: 'bombard', x: targetX })
+    } else if (breach && state.phase === 'late' && advancing && breach.hp <= 230) {
       applyCommand(state, side, { type: 'ability', ability: 'bombard', x: breach.x })
     } else if (target && target.score >= tuning.bombardScore) {
       applyCommand(state, side, { type: 'ability', ability: 'bombard', x: target.x })
-    } else if (tuning.supportSieges && advancing && 'slot' in breach && breach.hp < breach.maxHp) {
+    } else if (tuning.supportSieges && advancing && breach && 'slot' in breach && breach.hp < breach.maxHp) {
       applyCommand(state, side, { type: 'ability', ability: 'bombard', x: breach.x })
     }
   }
@@ -566,6 +601,9 @@ export function createBot(
 
   return (state, side) => {
     if (state.winner !== null) return
+    if (state.heroes && state.tick % Math.max(3, Math.round(tuning.thinkInterval * .4)) === 0) {
+      driveHero(state, side, observation(state, side), tuning.adaptation)
+    }
     observeFormation(state, side, memory)
     const externallyDirected = externalOrdersActive(state)
     if (!externallyDirected) prepareNextWave(state, side, memory, tuning)

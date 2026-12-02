@@ -1,0 +1,26 @@
+import type { GameState, HeroPoint, Side } from './types.js'
+
+export interface VisionSource extends HeroPoint { radius: number }
+export interface Vision { sources: VisionSource[] }
+type Field = Pick<GameState, 'units' | 'keeps' | 'turrets' | 'heroes'>
+
+export function visionFor(state: Field, side: Side): Vision {
+  const sources: VisionSource[] = [{ x: state.keeps[side].x, z: 0, radius: 25 }]
+  for (const turret of state.turrets[side]) {
+    if (turret.hp > 0) sources.push({ x: turret.x, z: 0, radius: 23 })
+  }
+  for (const unit of state.units) {
+    if (unit.side === side && unit.hp > 0) sources.push({ x: unit.x, z: unit.z, radius: 17 })
+  }
+  const hero = state.heroes?.[side]
+  if (hero && hero.hp > 0) sources.push({ x: hero.x, z: hero.z, radius: 19 })
+  return { sources }
+}
+
+export function inVision(vision: Vision, x: number, z = 0) {
+  return vision.sources.some(source => (x - source.x) ** 2 + (z - source.z) ** 2 <= source.radius ** 2)
+}
+
+export function visibleEnemies(state: Field, side: Side, vision = visionFor(state, side)) {
+  return state.units.filter(unit => unit.side !== side && unit.hp > 0 && inVision(vision, unit.x, unit.z))
+}

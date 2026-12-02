@@ -171,6 +171,7 @@ test('invite rooms stay unstarted with one player, then start for two and enforc
     await second.wait('status', message => message.status === 'active')
     const initial = await first.wait('state')
     assert.equal(initial.view.side, firstSeat.side)
+    assert.equal(initial.view.heroes, null)
     assert.equal(typeof initial.view.own.gold, 'number')
     assert.equal('gold' in initial.view.players[firstSeat.side === 0 ? 1 : 0], false, 'opponent economy must not leak')
 
@@ -183,6 +184,76 @@ test('invite rooms stay unstarted with one player, then start for two and enforc
     assert.equal(second.count('error'), 0, 'command errors are private to the offending seat')
   } finally {
     await Promise.allSettled([first.close(), second.close()])
+    await target.server.close()
+  }
+})
+
+test('hero invites keep class and movement private until the opponent has vision', async () => {
+  let playerSnapshot: StateMessage['view'] | null = null
+  const target = await startTestServer({
+    general: {
+      enabled: () => true,
+      order: async state => {
+        playerSnapshot = state
+        return { message: 'Holding.', orders: { posture: 'hold' } }
+      },
+    },
+  })
+  const host = await TestClient.connect(target.ws)
+  const guest = await TestClient.connect(target.ws)
+  try {
+    host.send({ type: 'create', heroes: true, hero: 'ranger' })
+    const seat = await host.wait('seat')
+    assert.equal(seat.heroes, true)
+    guest.send({ type: 'join', room: seat.room, hero: 'arcanist' })
+    const other = await guest.wait('seat')
+    const initial = (await host.wait('state')).view
+    const opposite = (await guest.wait('state')).view
+    assert.equal(initial.heroes?.[seat.side]?.kind, 'ranger')
+    assert.equal(opposite.heroes?.[other.side]?.kind, 'arcanist')
+    assert.equal(initial.heroes?.[other.side], null)
+    assert.equal(initial.keeps[other.side].visible, false)
+    assert.equal(initial.turrets[other.side].every(turret => !turret.visible), true)
+    assert.deepEqual(initial.players[other.side], {})
+
+    host.send({ type: 'command', command: { type: 'hero-move', x: 0, z: 5, sequence: 5 } })
+    const position = initial.heroes![seat.side]!.x
+    const moving = await host.wait('state', ({ view }) => {
+      const hero = view.heroes![seat.side]!
+      return hero.moveSequence === 5 && hero.x !== position
+    })
+    assert.ok(Math.abs(moving.view.heroes![seat.side]!.x) < Math.abs(position))
+    host.send({ type: 'general', text: 'Hold our troops', personality: 'cautious' })
+    const line = await host.wait('general')
+    assert.deepEqual(line.reply.orders, { posture: 'hold' })
+    const snapshot = playerSnapshot as StateMessage['view'] | null
+    assert.equal(snapshot?.heroes?.[other.side], null)
+    assert.equal(snapshot?.keeps[other.side].visible, false)
+  } finally {
+    await Promise.allSettled([host.close(), guest.close()])
+    await target.server.close()
+  }
+})
+
+test('quick match only pairs players who selected the same hero setting', async () => {
+  const target = await startTestServer()
+  const army = await TestClient.connect(target.ws)
+  const first = await TestClient.connect(target.ws)
+  const second = await TestClient.connect(target.ws)
+  try {
+    army.send({ type: 'quick' })
+    await army.wait('status', message => message.status === 'queued')
+    first.send({ type: 'quick', heroes: true, hero: 'engineer' })
+    await first.wait('status', message => message.status === 'queued')
+    second.send({ type: 'quick', heroes: true, hero: 'vanguard' })
+    const left = await first.wait('seat')
+    const right = await second.wait('seat')
+    assert.equal(left.room, right.room)
+    assert.equal(left.heroes, true)
+    assert.equal((await first.wait('state')).view.heroes?.[left.side]?.kind, 'engineer')
+    assert.equal(army.seen('seat'), false)
+  } finally {
+    await Promise.allSettled([army.close(), first.close(), second.close()])
     await target.server.close()
   }
 })

@@ -4,15 +4,20 @@ import {
 } from '../game/catalog.js'
 import { createBot } from '../game/bot.js'
 import { DEFAULT_DIFFICULTY, DIFFICULTIES, DIFFICULTY_LABELS, isDifficulty } from '../game/difficulty.js'
+import { HERO, HERO_DEPTH } from '../game/heroes.js'
 import { keepDamageDealt } from '../game/outcome.js'
 import { matchView } from '../game/protocol.js'
 import type { MatchView, ServerMessage } from '../game/protocol.js'
 import { scoutReport } from '../game/scout.js'
 import { applyCommand, createGame, heldWaveCount, stepGame } from '../game/sim.js'
-import type { Ability, Command, GameState, Personality } from '../game/types.js'
+import { HERO_KINDS, type Ability, type Command, type GameState, type HeroPoint, type HeroSkill, type Personality } from '../game/types.js'
+import { isHeroKind } from '../game/validate.js'
 import { createArena } from './arena.js'
 import { createConnection } from './connection.js'
 import { createConsole } from './console.js'
+import { heroAimPreview } from './hero-effects.js'
+import { createHeroHud } from './hero-hud.js'
+import { createMinimap } from './minimap.js'
 import { createPlanner } from './plans.js'
 import { recordedSpeechRecognition, recordingFormat, uploadRecording } from './recorded-speech.js'
 import { createSound } from './sound.js'
@@ -23,6 +28,7 @@ const root = document.querySelector<HTMLElement>('#app')!
 const crest = '<span class="crest" aria-hidden="true"><i></i><i></i><i></i></span>'
 const phaseKeys = Object.keys(PHASE_NAMES)
 const damageFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
+const heroClasses = { vanguard: 'Vanguard · Tank', ranger: 'Ranger · Marksman', arcanist: 'Arcanist · Area damage', engineer: 'Engineer · Siege support' }
 root.innerHTML = `
   <header class="topbar">
     <a class="brand" href="/" aria-label="Siegeline home">${crest}<span>SIEGELINE</span></a>
@@ -61,9 +67,14 @@ root.innerHTML = `
       <section id="field" class="field" aria-label="Ashenfall battlefield">
         <div class="field-top">
           <div class="map-name"><span class="map-glyph">◇</span> <span>ASHENFALL PASS</span></div>
-          <button id="zoom" type="button" class="field-control" aria-pressed="false" hidden>Zoom in</button>
+          <div class="camera-controls">
+            <button id="follow" type="button" class="field-control" aria-pressed="false" title="Toggle hero follow (F)" hidden>Follow hero</button>
+            <button id="zoom" type="button" class="field-control" aria-pressed="false" hidden>Zoom in</button>
+          </div>
         </div>
         <div id="target-hint" class="target-hint" hidden></div>
+        <div id="hero-hud" class="hero-hud" aria-label="Hero skills" hidden></div>
+        <button type="button" id="minimap" class="minimap" aria-label="Battlefield map. Select a position to move the camera." hidden></button>
         <div class="field-bottom" id="field-bottom" hidden>
           <span id="live-status"><i></i> Live</span><span id="army-count"></span>
         </div>
@@ -77,11 +88,26 @@ root.innerHTML = `
               <button id="create" class="secondary" type="button">Invite a friend</button>
               <button id="quick" class="secondary" type="button">Quick match</button>
             </div>
-            <div class="lobby-secondary">
-              <label for="difficulty">AI difficulty</label>
-              <select id="difficulty">
-                ${DIFFICULTIES.map(level => `<option value="${level}"${level === DEFAULT_DIFFICULTY ? ' selected' : ''}>${DIFFICULTY_LABELS[level]}</option>`).join('')}
-              </select>
+            <div class="lobby-actions" id="invite-actions" hidden>
+              <button type="button" id="join-invite" class="primary">Join battle <span aria-hidden="true">→</span></button>
+              <button type="button" id="decline-invite" class="secondary">Back</button>
+            </div>
+            <div class="lobby-secondary" id="match-options">
+              <div class="lobby-option" id="difficulty-option">
+                <label for="difficulty">AI difficulty</label>
+                <select id="difficulty">
+                  ${DIFFICULTIES.map(level => `<option value="${level}"${level === DEFAULT_DIFFICULTY ? ' selected' : ''}>${DIFFICULTY_LABELS[level]}</option>`).join('')}
+                </select>
+              </div>
+              <div class="lobby-option" id="heroes-option">
+                <label class="hero-toggle"><input id="heroes-enabled" type="checkbox"> Heroes</label>
+              </div>
+              <div class="lobby-option" id="hero-picker" hidden>
+                <label for="hero-class">Choose hero</label>
+                <select id="hero-class">
+                  ${HERO_KINDS.map(kind => `<option value="${kind}">${heroClasses[kind]}</option>`).join('')}
+                </select>
+              </div>
             </div>
             <p id="lobby-info" class="lobby-info" role="status"></p>
             <div id="waiting-actions" class="lobby-actions" hidden>
@@ -129,6 +155,8 @@ root.innerHTML = `
       <dt>Counter their line</dt><dd>Shieldbearers draw tower fire. Archers punish footmen. Cavalry hunt ranged troops. Mages hit clusters. Sappers and rams break structures.</dd>
       <dt>Grow the keep</dt><dd>Spend gold on income or upgrades. Higher Keep tiers unlock slots, troops, defenses and a doctrine. Rebuilt turrets return with ${REBUILD_HEALTH * 100}% health.</dd>
       <dt>Command the field</dt><dd>Fire Bombard by choosing a point on the lane. Aim Repair at one of your own damaged turrets. Rally and Recall act immediately.</dd>
+      <dt>Move the camera</dt><dd>Pan at the edge, use middle-mouse or Alt-drag, or drag with one finger. Scroll to zoom. Tap the map to jump to a location. Areas in shadow are outside allied vision.</dd>
+      <dt>Play a hero</dt><dd>Enable Heroes in the lobby. Right-click or tap the field to move. Q, W, E and R select skills, then click or tap the battlefield to aim. Press F to toggle hero follow.</dd>
       <dt>Speak an order</dt><dd>With the general enabled, hold V or the microphone button, speak, then release. Review and send the transcript to queue the order for the next wave.</dd>
       <dt>Overtime at ${OVERTIME_MINUTE}:00</dt><dd>For five minutes, waves arrive every ${ENDGAME_WAVE_SECONDS} seconds and troops move ${OVERTIME_SPEED_BOOST * 100}% faster. Units cost less, Bombard strengthens, and fallen turrets stay down.</dd>
       <dt>Sudden death at ${SUDDEN_MINUTE}:00</dt><dd>Keep damage escalates while ${ENDGAME_WAVE_SECONDS}-second waves continue. If both Keeps stand at ${MAX_MINUTE}:00, the player who dealt more damage to the enemy Keep wins.</dd>
@@ -143,7 +171,8 @@ const setHidden = (id: string, hidden: boolean) => { element(id).hidden = hidden
 const onClick = (id: string, listener: () => void) => element(id).addEventListener('click', listener)
 const formatTime = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 const mmss = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
-const roomParameter = new URL(location.href).searchParams.get('room')?.trim() || ''
+let roomParameter = new URL(location.href).searchParams.get('room')?.trim() || ''
+const inviteHeroMode = new URL(location.href).searchParams.get('heroes') !== '0'
 const gameStatus = { mode: 'lobby' as 'lobby' | 'local' | 'online' | 'solo-online' }
 const ai = { enabled: false, message: '', busy: false }
 let serverHasGeneral = false
@@ -157,6 +186,8 @@ let ownRoom = false
 let live = false
 let zoomed = false
 let aim: Ability | null = null
+let heroAim: HeroSkill | null = null
+let moveSequence = 0
 let resultShown = false
 let toastTimer = 0
 let seenEvent = 0
@@ -174,7 +205,9 @@ const arena = createArena(element('field'), ({ x, slot }) => {
     send({ type: 'ability', ability: aim, slot })
   }
   setAim(null)
-})
+}, { move: moveHero, cast: castHero })
+const minimap = createMinimap(element<HTMLButtonElement>('minimap'), point => arena.focus(point))
+const heroHud = createHeroHud(element('hero-hud'), selectHeroSkill)
 const planner = createPlanner(element<HTMLDialogElement>('planner'), send)
 const orderConsole = createConsole(element('orders'), {
   send, ask, aim: setAim, scout,
@@ -209,29 +242,81 @@ function selectMode(mode: typeof gameStatus.mode) {
   if (inLobby) orderConsole.resetVoice(true)
   root.classList.toggle('in-match', !inLobby)
   setHidden('lobby', !inLobby)
-  for (const id of ['back', 'plans', 'dispatch', 'orders', 'zoom', 'field-bottom']) setHidden(id, inLobby)
+  for (const id of ['back', 'plans', 'dispatch', 'orders', 'zoom', 'field-bottom', 'minimap']) setHidden(id, inLobby)
+  if (inLobby) {
+    setHidden('follow', true)
+    heroHud.update(null, 0, null, false)
+  }
   setHidden('lobby-footer', !inLobby)
   if (inLobby) setHidden('endgame-banner', true)
 }
 function setWaiting(active: boolean, message = '') {
   waiting = active
-  setHidden('lobby-actions', active)
+  const inviting = Boolean(roomParameter && roomParameter !== connection.seat?.room)
+  setHidden('lobby-actions', active || inviting)
+  setHidden('invite-actions', active || !inviting)
+  setHidden('match-options', active)
+  setHidden('difficulty-option', inviting)
+  setHidden('heroes-option', inviting)
+  setHidden('hero-picker', inviting ? !inviteHeroMode : !heroesOn())
   setHidden('waiting-actions', !active)
   setHidden('copy-invite', !(active && ownRoom))
   text('lobby-info', message)
 }
 function clearRoomQuery() {
+  roomParameter = ''
   const url = new URL(location.href)
   if (!url.searchParams.has('room')) return
   url.searchParams.delete('room')
+  url.searchParams.delete('heroes')
   history.replaceState(null, '', url)
 }
 function setAim(value: Ability | null) {
   aim = aim === value ? null : value
+  heroAim = null
+  refreshAim()
+}
+function refreshAim() {
   arena.aim(aim !== null)
-  setHidden('target-hint', aim === null)
+  const hero = activeView?.heroes?.[activeView.side] ?? null
+  arena.aimHero(hero && heroAim !== null ? heroAimPreview(hero.kind, HERO[hero.kind].skills[heroAim]) : null)
+  element('field').classList.toggle('hero-aiming', heroAim !== null)
+  setHidden('target-hint', aim === null && heroAim === null)
   if (aim) text('target-hint', aim === 'repair' ? 'Repair · select one of your damaged turrets' : 'Bombard · select a position on the lane')
-  if (activeView) orderConsole.update(activeView, ai, aim)
+  if (activeView) {
+    orderConsole.update(activeView, ai, aim)
+    if (heroAim !== null && hero) text('target-hint', `${HERO[hero.kind].skills[heroAim].name} · choose a target`)
+    heroHud.update(hero, activeView.tick, heroAim, activeView.winner !== null)
+  }
+}
+function selectHeroSkill(skill: HeroSkill) {
+  const hero = activeView?.heroes?.[activeView.side]
+  if (!activeView || !hero || hero.hp <= 0 || activeView.winner !== null || hero.cooldowns[skill] > activeView.tick) return
+  aim = null
+  heroAim = heroAim === skill ? null : skill
+  refreshAim()
+}
+function fieldPoint(point: HeroPoint) {
+  return { x: Math.max(-65, Math.min(65, point.x)), z: Math.max(-HERO_DEPTH, Math.min(HERO_DEPTH, point.z)) }
+}
+function moveHero(point: HeroPoint) {
+  const hero = activeView?.heroes?.[activeView.side]
+  if (!hero || hero.hp <= 0 || activeView?.winner !== null || aim !== null) return
+  if (heroAim !== null) {
+    castHero(point)
+    return
+  }
+  const to = fieldPoint(point)
+  const sequence = ++moveSequence
+  if (send({ type: 'hero-move', ...to, sequence }) && gameStatus.mode !== 'local') arena.queueHeroMove(to, sequence)
+}
+function castHero(point: HeroPoint) {
+  if (heroAim === null) return false
+  if (send({ type: 'hero-skill', ...fieldPoint(point), skill: heroAim })) {
+    heroAim = null
+    refreshAim()
+  }
+  return true
 }
 function refreshSound() {
   const enabled = sound.enabled()
@@ -265,6 +350,16 @@ function render(view: MatchView) {
   activeView = view
   root.classList.toggle('without-general', !ai.enabled)
   arena.update(view)
+  const hero = view.heroes?.[view.side] ?? null
+  if (hero) moveSequence = Math.max(moveSequence, hero.moveSequence)
+  if (hero && (hero.hp <= 0 || view.winner !== null) && heroAim !== null) {
+    heroAim = null
+    refreshAim()
+  }
+  heroHud.update(hero, view.tick, heroAim, view.winner !== null)
+  setHidden('follow', !hero)
+  refreshFollow()
+  minimap.update(view, arena.viewport())
   orderConsole.update(view, ai, aim)
   const second = Math.floor(view.tick / TICK_RATE)
   text('clock', formatTime(second))
@@ -290,8 +385,8 @@ function render(view: MatchView) {
     const name = side === 0 ? 'left' : 'right'
     const percent = Math.max(0, view.keeps[side].hp / view.keeps[side].maxHp * 100)
     text(`${name}-status`, side === view.side ? 'YOUR KEEP' : 'RIVAL KEEP')
-    text(`${name}-hp`, `${Math.ceil(percent)}%`)
-    element(`${name}-health`).style.width = `${percent}%`
+    text(`${name}-hp`, view.keeps[side].visible ? `${Math.ceil(percent)}%` : 'Fog')
+    element(`${name}-health`).style.width = view.keeps[side].visible ? `${percent}%` : '0%'
   }
   const held = heldWaveCount(view, view.side, true)
   const income = incomeAfterUpkeep(view.own.mine, held)
@@ -305,7 +400,7 @@ function render(view: MatchView) {
     lastUpdateSeconds = second
     const friendly = view.units.filter(unit => unit.side === view.side).length
     const enemy = view.units.length - friendly
-    text('army-count', `${friendly} allies · ${enemy} rivals`)
+    text('army-count', `${friendly} allies · ${enemy} rivals seen`)
   }
   for (const event of view.events) {
     if (event.id <= seenEvent) continue
@@ -314,6 +409,7 @@ function render(view: MatchView) {
     if (event.kind === 'wave' && event.side === view.side) sound.play('wave')
     else if (event.kind === 'turretDown') sound.play('collapse')
     else if (event.kind === 'impact') sound.play('impact')
+    else if (event.kind === 'heroSkill' && event.side === view.side) sound.play('impact')
     else if (event.kind === 'upgrade' && event.side === view.side) sound.play('upgrade')
   }
   updateFeed(view)
@@ -337,13 +433,22 @@ function selectedDifficulty() {
   const level = element<HTMLSelectElement>('difficulty').value
   return isDifficulty(level) ? level : DEFAULT_DIFFICULTY
 }
+const heroesOn = () => element<HTMLInputElement>('heroes-enabled').checked
+function chosenHero() {
+  const value = element<HTMLSelectElement>('hero-class').value
+  return isHeroKind(value) ? value : 'vanguard'
+}
+const lobbyOptions = () => ({ heroes: heroesOn(), hero: chosenHero() })
 
 function startLocal() {
   ai.enabled = false
   ai.busy = false
   ai.message = ''
   const difficulty = selectedDifficulty()
-  local = createGame()
+  local = createGame({
+    heroes: heroesOn(),
+    heroClasses: [chosenHero(), HERO_KINDS[Math.floor(Math.random() * HERO_KINDS.length)]],
+  })
   localBot = createBot(difficulty, Math.floor(Math.random() * 0x100000000))
   resetDisplay()
   selectMode('local')
@@ -358,25 +463,28 @@ function startLocal() {
   }, 1000 / TICK_RATE)
 }
 function send(command: Command) {
+  const move = command.type === 'hero-move'
   if (gameStatus.mode === 'local' && local) {
     const result = applyCommand(local, 0, command)
     if (!result.ok) toast(result.reason)
     else {
-      sound.play('click')
+      if (!move) sound.play('click')
       if (command.type === 'undo') ai.message = 'Standing orders restored.'
       if (command.type === 'orders') toast('Standing orders queued for the next wave.')
       render(matchView(local, 0))
     }
-    return
+    return result.ok
   }
   if (!live || !connection.send({ type: 'command', command })) toast('Waiting for the arena server.')
   else {
-    sound.play('click')
+    if (!move) sound.play('click')
     if (command.type === 'undo') {
       ai.message = 'Standing orders restored.'
       if (activeView) orderConsole.update(activeView, ai, aim)
     }
+    return true
   }
+  return false
 }
 function ask(value: string, personality: Personality) {
   if (!ai.enabled || ai.busy || !live) return false
@@ -404,6 +512,7 @@ function resetDisplay() {
   seenEvent = 0
   lastFeed = '__reset__'
   lastUpdateSeconds = -1
+  moveSequence = 0
   resultShown = false
   setHidden('result', true)
   setHidden('rival-line', true)
@@ -425,11 +534,11 @@ function returnToLobby() {
   ai.message = ''
   clearRoomQuery()
   setWaiting(false)
+  activeView = null
   selectMode('lobby')
   resetDisplay()
   const empty = matchView(createGame(), 0)
   arena.update(empty)
-  activeView = null
 }
 function receive(message: ServerMessage) {
   switch (message.type) {
@@ -509,20 +618,26 @@ onClick('solo', () => {
     ownRoom = false
     resetDisplay()
     setWaiting(true, 'Starting the rival battle…')
-    connection.send({ type: 'solo', difficulty: selectedDifficulty() })
+    connection.send({ type: 'solo', difficulty: selectedDifficulty(), ...lobbyOptions() })
   } else startLocal()
 })
 onClick('create', () => {
   ownRoom = true
   setWaiting(true, 'Creating an arena…')
   setHidden('copy-invite', true)
-  connection.send({ type: 'create' })
+  connection.send({ type: 'create', ...lobbyOptions() })
 })
 onClick('quick', () => {
   ownRoom = false
   setWaiting(true, 'Looking for a rival…')
-  connection.send({ type: 'quick' })
+  connection.send({ type: 'quick', ...lobbyOptions() })
 })
+element('heroes-enabled').addEventListener('change', () => setHidden('hero-picker', !heroesOn()))
+onClick('join-invite', () => {
+  setWaiting(true, 'Opening your invitation…')
+  connection.send({ type: 'join', room: roomParameter, hero: chosenHero() })
+})
+onClick('decline-invite', returnToLobby)
 onClick('cancel', returnToLobby)
 onClick('back', returnToLobby)
 onClick('return', returnToLobby)
@@ -532,6 +647,7 @@ onClick('copy-invite', () => {
   if (!seat) return
   const url = new URL(location.href)
   url.searchParams.set('room', seat.room)
+  url.searchParams.set('heroes', seat.heroes ? '1' : '0')
   void navigator.clipboard?.writeText(url.toString()).then(() => toast('Invite link copied.')).catch(() => showInvite(url.toString()))
   if (!navigator.clipboard) showInvite(url.toString())
 })
@@ -554,8 +670,30 @@ onClick('zoom', () => {
   arena.zoom(zoomed)
 })
 onClick('scout', scout)
+function refreshFollow() {
+  const following = arena.isFollowing()
+  text('follow', following ? 'Following hero' : 'Follow hero')
+  element('follow').setAttribute('aria-pressed', String(following))
+}
+function toggleFollow() {
+  if (!activeView?.heroes?.[activeView.side]) return
+  arena.setFollow(!arena.isFollowing())
+  refreshFollow()
+}
+onClick('follow', toggleFollow)
 window.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && aim) setAim(null)
+  if (event.key === 'Escape' && (aim || heroAim !== null)) setAim(null)
+  if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey
+    || (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable], dialog'))) return
+  if (gameStatus.mode === 'lobby' || !activeView?.heroes?.[activeView.side]) return
+  const key = event.key.toLowerCase()
+  if (key === 'f') toggleFollow()
+  else {
+    const skill = 'qwer'.indexOf(key)
+    if (key.length !== 1 || skill < 0) return
+    selectHeroSkill(skill as HeroSkill)
+  }
+  event.preventDefault()
 })
 selectMode('lobby')
 refreshSound()
@@ -565,8 +703,8 @@ for (const side of [0, 1] as const) for (let i = 0; i < 4; i++) {
   demo.units.push({ id: demo.nextId++, side, kind, wave: 0, x: (side === 0 ? -1 : 1) * (30 + i * 2.35), z: i % 2 ? -.9 : 1.1, hp: UNIT[kind].hp, maxHp: UNIT[kind].hp, nextAttack: 0, slowUntil: 0, stance: 'march' })
 }
 arena.update(matchView(demo, 0))
-connection.connect()
 if (roomParameter && roomParameter !== connection.seat?.room) {
-  setWaiting(true, 'Opening your invitation…')
-  connection.send({ type: 'join', room: roomParameter })
+  connection.forget()
+  setWaiting(false, inviteHeroMode ? 'Choose your hero for this invitation.' : 'You were invited to an army-only battle.')
 }
+connection.connect()

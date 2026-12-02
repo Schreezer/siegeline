@@ -25,3 +25,16 @@ A second run with `--seed-start=9` produced 90 Keep destructions and six draws a
 The first wave still leaves at eight seconds. The default draft now costs 84 gold per wave, down from 166. Base income provides 135 gold per 15-second cycle. Standard rams still have 90 seconds between deployments, or 60 seconds with Siege doctrine. At minute 19, sudden siege increases structure damage by 35 percentage points per minute. Bombard gains structure damage and recharges in 35 seconds. Keep health rises to 6,000 and its early damage resistance fades over time. Base turret health rises by about 75%, and rebuilt turrets return at 65% health.
 
 The balance results measure scripted matchups. Human match balance and physical phone performance remain to be measured.
+
+## Heroes, fog and angled camera
+
+The [desktop match](heroes-desktop.png) shows an online Engineer in hero-follow mode. The [phone layout](heroes-phone.png) shows a Ranger after casting Piercing Volley. Browser checks exercised two online seats with 170 ms of added round-trip latency, local touch targeting, minimap navigation in army-only mode, and the 2D fallback.
+
+Each mode used seeds 1–8 over all five difficulties. Both runs included 240 varied matches and 40 identical-strategy controls.
+
+| Mode | Median | Decided | Before 20:00 | Overtime | Sudden death | 15–25 minutes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Army only | 21:40 | 240 | 102 | 122 | 16 | 147 |
+| Heroes | 21:30 | 238 | 104 | 112 | 24 | 146 |
+
+The two varied hero draws came from simultaneous Keep destruction. All identical-strategy controls ended with both Keeps falling in sudden death, and neither run reached the 30-minute damage tiebreak.

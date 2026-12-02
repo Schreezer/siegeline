@@ -13,6 +13,8 @@ npm run dev
 
 Open **http://localhost:5173**, choose an AI difficulty, and select **Play vs AI**. The five levels are Recruit (Beginner), Scout (Easy), Captain (Normal), Marshal (Hard), and Warlord (Expert). Higher levels react sooner, adapt their formations more often, and use abilities more readily. Without an enabled player general, the rival runs in your browser.
 
+Enable **Heroes** in the lobby and pick a class to fight alongside your army. Leave it unchecked for army-only play. An invite uses the host's mode and lets the guest pick their own hero. Quick matchmaking pairs players who picked the same mode.
+
 For a friend on the same local network, run the build and start the game server:
 
 ```sh
@@ -28,10 +30,18 @@ Open the app using the host computer's LAN address on port **8787**. Select **In
 - **Hold at midfield** stages your formations. **Release** sends them together. Each formation held at midfield reduces passive income by 6%.
 - **Keep** upgrades open troops and slots. Base income is 9 gold per second, rising to 11, 13, and 16 with mine upgrades. At Keep II, choose one doctrine.
 - **Defenses** lets you refit, upgrade, and rebuild turrets. Rebuilds require a safe area, restore 65% health, and end when overtime starts. Abilities include Rally, Bombard, Repair, and Recall.
-- **Scout** reports enemy activity. Use Zoom to get a closer view of the fighting.
+- **Scout** reports current sightings. Allied soldiers, standing turrets, the Keep, and your living hero reveal nearby enemies. The minimap shows known landmarks and current sightings. Pan at the battlefield edge, drag with the middle mouse button or Alt, or drag with one finger. Scroll to zoom or click the minimap to jump across the lane.
 - **20:00 · Overtime.** Waves launch every 10 seconds and all troops move 12% faster for five minutes. Prices per unit drop to about two-thirds and passive gold per minute stays fixed. Bombard is stronger against structures and recharges faster, while Repair restores less.
 - **25:00 · Sudden death.** Keeps take 2.5× damage from lost armor, rising by another 0.25× every 10 seconds on top of the structure damage escalation. Waves stay at 10 seconds.
 - **30:00 · Damage tiebreak.** If both Keeps stand, whoever dealt more damage to the enemy Keep wins. The result shows both totals and awards a tie only if the scores are equal.
+
+### Heroes
+
+Vanguard leads the frontline, Ranger fights from range, Arcanist hits clusters, and Engineer supports fortifications. Right-click or tap the field to move. Basic attacks fire automatically. Use **Q**, **W**, **E**, and **R** or the four skill buttons, then select a target for directed skills. Your hero respawns at your Keep. Press **F** or use the camera button to toggle follow.
+
+Turrets punish dives behind the front line. The Gate turret protects the Keep from direct hero damage until it falls or sudden death starts.
+
+Continue using the Army, Keep, and Defenses tabs and the typed or voice general while controlling your hero.
 
 ## General orders
 
@@ -64,6 +74,7 @@ With `OPENAI_API_KEY` set, run `npm run benchmark:generals -- /path/to/baseline-
 npm run check
 npm test
 npm run balance -- --seeds=8
+npm run balance -- --seeds=8 --heroes
 ```
 
 See [CREDITS.md](CREDITS.md) for asset licenses and the [local playtest notes](docs/playtest/README.md) for screenshots and results.
