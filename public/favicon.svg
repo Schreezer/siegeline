@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Siegeline">
+  <rect width="64" height="64" rx="13" fill="#1d1a17"/>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="11.5" fill="none" stroke="#3b332a"/>
+  <g fill="#e6b977">
+    <path d="M13 42V20h3.2v3.4h4.4V20h3.2v22z"/>
+    <path d="M26.6 42V14h3.4v3.8h4V14h3.4v28z"/>
+    <path d="M42.2 42V20h3.2v3.4h4.4V20H53v22z"/>
+    <rect x="12" y="45.5" width="40" height="4" rx="1"/>
+  </g>
+</svg>

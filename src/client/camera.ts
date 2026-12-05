@@ -8,6 +8,7 @@ const MIN_DISTANCE = 28
 const MAX_DISTANCE = 57
 const NORMAL_DISTANCE = 43
 const CORRIDOR = 15
+const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null
 
 export interface ArenaInput {
   move?(point: HeroPoint, allowAttack?: boolean): void
@@ -67,6 +68,7 @@ export function battleCamera() {
       return length ? { x: (.59 * horizontal - .24 * vertical) / length, z: (.24 * horizontal + .59 * vertical) / length } : { x: 0, z: 0 }
     },
     zoom(close: boolean) { if (active) scale = close ? MIN_DISTANCE + 4 : NORMAL_DISTANCE },
+    zoomBy(factor: number) { if (active && Number.isFinite(factor) && factor > 0) scale = clamp(scale * factor, MIN_DISTANCE, MAX_DISTANCE) },
     wheel(amount: number) { if (active) scale = clamp(scale * Math.exp(clamp(amount, -150, 150) * .0016), MIN_DISTANCE, MAX_DISTANCE) },
     viewport() { return { x: center.x, z: center.y } },
     isFollowing() { return following },
@@ -74,8 +76,13 @@ export function battleCamera() {
     update(delta: number, hero?: HeroPoint) {
       if (following && hero) moveTo(hero)
       if (Math.abs(scale - distance) < .002 && center.distanceToSquared(goal) < .00001 && !changed) return false
-      center.lerp(goal, 1 - Math.exp(-delta * (following ? 14 : 17)))
-      distance += (scale - distance) * (1 - Math.exp(-delta * 12))
+      if (reducedMotion?.matches) {
+        center.copy(goal)
+        distance = scale
+      } else {
+        center.lerp(goal, 1 - Math.exp(-delta * (following ? 14 : 17)))
+        distance += (scale - distance) * (1 - Math.exp(-delta * 12))
+      }
       place()
       changed = false
       return true
@@ -93,6 +100,9 @@ export function bindBattleInput(
   canSteer: () => boolean,
 ) {
   let press: { id: number; startX: number; startY: number; x: number; y: number; mode: 'pan' | 'steer'; dragging: boolean } | undefined
+  const touches = new Map<number, { x: number; y: number }>()
+  let pinchDistance = 0
+  let pinched = false
   let edge: HeroPoint | undefined
   let edgeReadyAt = 0
   let nextSteerAt = 0
@@ -113,6 +123,15 @@ export function bindBattleInput(
     canvas.classList.remove('drag-panning')
     cursor()
   }
+  function touchSpan() {
+    const [first, second] = [...touches.values()]
+    return first && second ? Math.hypot(first.x - second.x, first.y - second.y) : 0
+  }
+  function releaseTouch(pointerId: number) {
+    touches.delete(pointerId)
+    if (touches.size < 2) pinchDistance = 0
+    if (touches.size === 0) pinched = false
+  }
   const handlers = new AbortController()
   const { signal } = handlers
   canvas.addEventListener('contextmenu', event => { if (active()) event.preventDefault() }, { signal })
@@ -123,7 +142,19 @@ export function bindBattleInput(
     cursor()
   }, { passive: false, signal })
   canvas.addEventListener('pointerdown', event => {
-    if (!active() || !event.isPrimary || press || event.button > 2) return
+    if (!active()) return
+    if (event.pointerType === 'touch') {
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      if (touches.size === 2) {
+        cancelPress()
+        pinched = true
+        pinchDistance = touchSpan()
+        canvas.setPointerCapture(event.pointerId)
+        return
+      }
+      if (touches.size > 2) return
+    }
+    if (!event.isPrimary || press || event.button > 2) return
     const mode = !event.altKey && canSteer() && (event.button === 2 || event.button === 0 && view.isFollowing()) ? 'steer' : 'pan'
     press = { id: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, mode, dragging: false }
     lastDestination = undefined
@@ -134,6 +165,16 @@ export function bindBattleInput(
   canvas.addEventListener('pointermove', event => {
     if (!active()) return
     const rect = canvas.getBoundingClientRect()
+    if (event.pointerType === 'touch' && touches.has(event.pointerId)) {
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      if (touches.size >= 2) {
+        const span = touchSpan()
+        if (pinchDistance > 0 && span > 0) view.zoomBy(pinchDistance / span)
+        pinchDistance = span
+        cursor()
+        return
+      }
+    }
     if (press?.id === event.pointerId) {
       if (!press.dragging && Math.hypot(event.clientX - press.startX, event.clientY - press.startY) > 6) {
         press.dragging = true
@@ -162,10 +203,26 @@ export function bindBattleInput(
     cursor(screenPoint(event))
   }, { signal })
   canvas.addEventListener('pointerleave', () => { if (!press) { edge = undefined; cursor() } }, { signal })
-  canvas.addEventListener('pointercancel', cancelPress, { signal })
-  canvas.addEventListener('lostpointercapture', () => { if (press) cancelPress() }, { signal })
-  window.addEventListener('blur', cancelPress, { signal })
+  canvas.addEventListener('pointercancel', event => {
+    if (event.pointerType === 'touch') releaseTouch(event.pointerId)
+    cancelPress()
+  }, { signal })
+  canvas.addEventListener('lostpointercapture', event => {
+    if (event.pointerType === 'touch') releaseTouch(event.pointerId)
+    if (press) cancelPress()
+  }, { signal })
+  window.addEventListener('blur', () => {
+    touches.clear()
+    pinchDistance = 0
+    pinched = false
+    cancelPress()
+  }, { signal })
   canvas.addEventListener('pointerup', event => {
+    if (event.pointerType === 'touch') {
+      const wasPinching = pinched
+      releaseTouch(event.pointerId)
+      if (wasPinching) return
+    }
     if (event.pointerId !== press?.id) return
     const { dragging, mode } = press
     cancelPress()

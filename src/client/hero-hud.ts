@@ -50,6 +50,7 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
         for (const skill of SKILLS) {
           const details = HERO[hero.kind].skills[skill]
           labels[skill].textContent = details.name
+          buttons[skill].dataset.baseTitle = details.description
           buttons[skill].title = details.description
           buttons[skill].setAttribute('aria-label', `${details.name} (${KEYS[skill]}). ${details.description}`)
         }
@@ -70,7 +71,9 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
       hp.textContent = dead ? `Respawn ${Math.max(0, Math.ceil((hero.respawnAt - tick) / TICK_RATE))}s` : `${Math.ceil(hero.hp)} / ${hero.maxHp}`
       health.style.width = `${Math.max(0, hero.hp / hero.maxHp * 100)}%`
       const recalling = !dead && hero.recallUntil !== undefined && hero.recallUntil > tick
-      recallButton.disabled = dead || ended
+      const recallReason = dead ? 'Hero is down' : ended ? 'The match is over' : recalling ? 'Already recalling' : null
+      recallButton.setAttribute('aria-disabled', String(Boolean(recallReason)))
+      recallButton.title = recallReason ?? 'Channel for 4s to return to your gate (B)'
       recallButton.setAttribute('aria-pressed', String(recalling))
       recallBar.hidden = !recalling
       if (recalling && hero.recallUntil !== undefined) {
@@ -100,7 +103,9 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
         buttons[skill].classList.toggle('locked', locked)
         buttons[skill].classList.toggle('cooling', fraction > 0)
         buttons[skill].style.setProperty('--cd', fraction.toFixed(4))
-        buttons[skill].disabled = dead || ended || locked || remaining > 0
+        const reason = dead ? 'Hero is down' : ended ? 'The match is over' : locked ? `Unlocks at level ${HERO_ULT_UNLOCK_LEVEL}` : remaining > 0 ? `Ready in ${remaining}s` : null
+        buttons[skill].setAttribute('aria-disabled', String(Boolean(reason)))
+        buttons[skill].title = reason ? `${buttons[skill].dataset.baseTitle ?? ''} · ${reason}` : buttons[skill].dataset.baseTitle ?? ''
         buttons[skill].setAttribute('aria-pressed', String(armed === skill))
       }
     },

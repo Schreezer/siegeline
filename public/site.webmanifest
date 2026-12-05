@@ -1,0 +1,14 @@
+{
+  "name": "Siegeline",
+  "short_name": "Siegeline",
+  "description": "Raise an army, hold the line, and break the enemy keep in a real-time strategy duel.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#171615",
+  "theme_color": "#171615",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

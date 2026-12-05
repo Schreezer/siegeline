@@ -257,6 +257,43 @@
   text-transform: uppercase;
 }
 
+.slc-suggestrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+
+.slc-nextwave {
+  overflow: hidden;
+  color: #e6b977;
+  font-size: 9px;
+  letter-spacing: .08em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.slc-suggest {
+  min-height: 30px;
+  padding: 5px 10px;
+  border: 1px solid rgba(230, 185, 119, .38);
+  border-radius: 7px;
+  background: rgba(230, 185, 119, .07);
+  color: #f0cf9b;
+  font-size: 9px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.slc-suggest:hover {
+  border-color: rgba(230, 185, 119, .62);
+  background: rgba(230, 185, 119, .12);
+}
+
 .slc-chip {
   min-height: 25px;
   padding: 4px 8px;
@@ -699,8 +736,14 @@
 }
 
 .slc-aiform textarea:disabled,
-.slc-aiform select:disabled {
+.slc-aiform select:disabled,
+.slc-aiform select[aria-disabled="true"],
+.slc-aiform textarea[readonly] {
   opacity: .45;
+}
+
+.slc-aiform textarea[readonly] {
+  cursor: default;
 }
 
 .slc-aiactions {
@@ -1122,34 +1165,40 @@
   }
 
   .slc-aiform {
-    grid-template-columns: 78px minmax(0, 1fr);
-    grid-template-rows: 32px 34px;
+    grid-template-columns: minmax(88px, 104px) minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    gap: 6px;
   }
 
   .slc-aiform select {
     grid-column: 1;
     grid-row: 1;
+    height: 40px;
+    min-width: 0;
   }
 
   .slc-aiform textarea {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-    min-height: 66px;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    min-height: 46px;
     max-height: 66px;
   }
 
   .slc-aiactions {
-    grid-column: 1;
-    grid-row: 2;
+    grid-column: 2;
+    grid-row: 1;
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: stretch;
     gap: 5px;
   }
 
   .slc-aiactions button {
-    min-height: 27px;
-    padding: 3px 4px;
-    font-size: 8px;
+    flex: 1 1 auto;
+    min-height: 40px;
+    padding: 3px 6px;
+    font-size: 9px;
   }
 
   .slc-commandbar {
@@ -1187,5 +1236,49 @@
     transition-duration: .01ms !important;
     animation-duration: .01ms !important;
     animation-iteration-count: 1 !important;
+  }
+}
+
+@media (max-width: 710px) {
+  .slc-tab,
+  .slc-step,
+  .slc-chip,
+  .slc-scout,
+  .slc-release,
+  .slc-send,
+  .slc-undo,
+  .slc-mic,
+  .slc-turretactions button,
+  .slc-swapbuttons button,
+  .slc-ability,
+  .slc-posture button,
+  .slc-suggest {
+    min-height: 40px;
+  }
+
+  .slc-step {
+    width: 40px;
+  }
+
+  .slc-unitcontrols {
+    grid-template-columns: 40px 1fr 40px;
+  }
+
+  .slc-chip {
+    padding-block: 8px;
+  }
+
+  .slc-suggestrow {
+    margin-bottom: 7px;
+  }
+
+  .slc-status {
+    position: fixed;
+    left: 9px;
+    right: 9px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    z-index: 30;
+    max-width: none;
+    white-space: normal;
   }
 }

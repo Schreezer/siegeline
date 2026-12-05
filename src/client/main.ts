@@ -1,6 +1,6 @@
 import {
   ENDGAME_WAVE_SECONDS, FIRST_WAVE_AT, HOLD_UPKEEP, KEEP_X, MAX_MINUTE, MAX_TICKS, OVERTIME_MINUTE, OVERTIME_SPEED_BOOST,
-  PHASE_NAMES, REBUILD_HEALTH, SUDDEN_AT, SUDDEN_MINUTE, TICK_RATE, UNIT, WAVE_SECONDS, incomeAfterUpkeep, isEndgame, otherSide, waveTicks,
+  PHASE_NAMES, REBUILD_HEALTH, SUDDEN_AT, SUDDEN_MINUTE, TICK_RATE, UNIT, WAVE_SECONDS, compositionCost, incomeAfterUpkeep, isEndgame, otherSide, waveTicks,
 } from '../game/catalog.js'
 import { createBot } from '../game/bot.js'
 import { DEFAULT_DIFFICULTY, DIFFICULTIES, DIFFICULTY_LABELS, isDifficulty } from '../game/difficulty.js'
@@ -15,6 +15,7 @@ import { isHeroKind } from '../game/validate.js'
 import { createArena } from './arena.js'
 import { createCombatAudio } from './combat-audio.js'
 import { createConnection, createHostedConnection } from './connection.js'
+import { createConfirm } from './confirm.js'
 import { createConsole } from './console.js'
 import { heroAimPreview } from './hero-effects.js'
 import { createHeroHud } from './hero-hud.js'
@@ -23,6 +24,8 @@ import { createMinimap } from './minimap.js'
 import { createPlanner } from './plans.js'
 import { recordedSpeechRecognition, recordingFormat, uploadRecording } from './recorded-speech.js'
 import { createSound } from './sound.js'
+import { treasuryState } from './treasury.js'
+import { createTutorial } from './tutorial.js'
 import { browserVoiceRecognitionFactory, voiceRecognitionSupported } from './voice.js'
 import './style.css'
 
@@ -43,6 +46,10 @@ root.innerHTML = `
     </nav>
   </header>
   <div class="stage">
+    <div id="connection-banner" class="connection-banner" role="alert" hidden>
+      <span>Connection lost — retrying…</span>
+      <button type="button" id="banner-leave" class="secondary">Leave match</button>
+    </div>
     <section class="match-header" id="match-header" aria-label="Match status">
       <div class="faction faction-left">
         <span class="faction-icon">${crest}</span>
@@ -134,15 +141,20 @@ root.innerHTML = `
           <div class="lobby-actions"><button class="primary" id="return" type="button">Back to lobby</button>
           <button class="secondary" id="review-field" type="button">Review battlefield</button></div></div>
         </section>
+        <div id="pause-veil" class="pause-veil" hidden>
+          <div><span class="eyebrow">LOCAL BATTLE</span><strong>Paused</strong><span>The battle resumes when you return to this tab.</span></div>
+        </div>
       </section>
+      <p class="field-ticker" id="field-ticker"></p>
       <aside id="dispatch" class="dispatch" aria-label="Field dispatch" hidden>
         <div class="dispatch-heading"><h2>Field dispatch</h2><button type="button" id="scout" class="utility">Scout</button></div>
-        <div class="income">
+        <div class="income" id="treasury">
           <div><span class="eyebrow">TREASURY</span><strong><i></i><span id="gold">300</span></strong></div>
           <span id="income"></span>
         </div>
+        <p class="wave-warning" id="wave-warning" role="status" hidden></p>
         <div class="next-wave">
-          <div><span class="eyebrow" id="wave-index">WAVE 01</span><strong id="next-wave">0:08</strong></div>
+          <div><span class="eyebrow" id="wave-index">WAVE 01</span><strong id="next-wave">in 8s</strong></div>
           <div class="wave-track"><i id="wave-progress"></i></div>
         </div>
         <ol id="feed" class="feed"></ol>
@@ -164,12 +176,13 @@ root.innerHTML = `
       <dt>Counter their line</dt><dd>Shieldbearers draw tower fire. Archers punish footmen. Cavalry hunt ranged troops. Mages hit clusters. Sappers and rams break structures.</dd>
       <dt>Grow the keep</dt><dd>Spend gold on income or upgrades. Higher Keep tiers unlock slots, troops, defenses and a doctrine. Rebuilt turrets return with ${REBUILD_HEALTH * 100}% health.</dd>
       <dt>Command the field</dt><dd>Fire Bombard by choosing a point on the lane. Aim Repair at one of your own damaged turrets. Rally and Recall act immediately.</dd>
-      <dt>Move the camera</dt><dd>Click and drag in free camera. Alt-drag or middle-drag pans even while following a hero. In army-only mode, the arrow keys pan too. Scroll to zoom or tap the minimap to jump.</dd>
+      <dt>Move the camera</dt><dd>Click and drag in free camera. Alt-drag or middle-drag pans even while following a hero. In army-only mode, the arrow keys pan too. Scroll or pinch to zoom, or tap the minimap to jump.</dd>
       <dt>Play a hero</dt><dd>Right-click or tap open ground to move, or right-click/tap a visible enemy to focus-attack. Hold the arrow keys or drag while following your hero. Press Q, W, E or R, then click or tap to cast (out-of-range casts walk into range first; toggle Quick cast to fire at the cursor). Right-click cancels aim. Press B or Recall to channel back to your gate for fast healing. Heroes also regenerate slowly out of combat and gain brief haste after respawning or recalling. Press F to toggle follow.</dd>
       <dt>Speak an order</dt><dd>With the general enabled, hold V or the microphone button, speak, then release. Review and send the transcript to queue the order for the next wave.</dd>
       <dt>Overtime at ${OVERTIME_MINUTE}:00</dt><dd>For five minutes, waves arrive every ${ENDGAME_WAVE_SECONDS} seconds and troops move ${OVERTIME_SPEED_BOOST * 100}% faster. Units cost less, Bombard strengthens, and fallen turrets stay down.</dd>
       <dt>Sudden death at ${SUDDEN_MINUTE}:00</dt><dd>Keep damage escalates while ${ENDGAME_WAVE_SECONDS}-second waves continue. If both Keeps stand at ${MAX_MINUTE}:00, the player who dealt more damage to the enemy Keep wins.</dd>
     </dl>
+    <button type="button" class="utility replay-tutorial" id="replay-tutorial">Replay tutorial</button>
   </dialog>
   <dialog class="guide planner" id="planner"></dialog>`
 function element<T extends HTMLElement = HTMLElement>(id: string) {
@@ -210,9 +223,13 @@ let resultShown = false
 let toastTimer = 0
 let lastFeed = ''
 let lastUpdateSeconds = -1
+let localPaused = false
+let tutorialForce = false
 
 const sound = createSound()
 const combatAudio = createCombatAudio(sound)
+const tutorial = createTutorial()
+const leaveConfirm = createConfirm()
 const arena = createArena(element('field'), ({ x, slot }) => {
   if (aim === 'bombard') send({ type: 'ability', ability: aim, x })
   else if (aim === 'repair') {
@@ -253,6 +270,13 @@ function connectionStatus(connected: boolean, resuming: boolean) {
   } else if (!connected && waiting) {
     text('lobby-info', 'Arena server unavailable. Retrying…')
   }
+  refreshConnectionBanner(connected)
+}
+let connectionOnline = true
+function refreshConnectionBanner(online = connectionOnline) {
+  connectionOnline = online
+  const inMatch = gameStatus.mode === 'online' || gameStatus.mode === 'solo-online'
+  setHidden('connection-banner', !(inMatch && !online && activeView !== null))
 }
 let connection: ReturnType<typeof createConnection> = createConnection(receive, connectionStatus)
 function selectMode(mode: typeof gameStatus.mode) {
@@ -269,6 +293,7 @@ function selectMode(mode: typeof gameStatus.mode) {
   }
   setHidden('lobby-footer', !inLobby)
   if (inLobby) setHidden('endgame-banner', true)
+  refreshConnectionBanner()
 }
 function setWaiting(active: boolean, message = '') {
   waiting = active
@@ -312,12 +337,23 @@ function refreshAim() {
 }
 function selectHeroSkill(skill: HeroSkill) {
   const hero = activeView?.heroes?.[activeView.side]
-  if (!activeView || !hero || hero.hp <= 0 || activeView.winner !== null) return
+  if (!activeView || !hero) return
+  if (hero.hp <= 0) {
+    toast(`Hero returns in ${Math.max(0, Math.ceil((hero.respawnAt - activeView.tick) / TICK_RATE))}s.`)
+    return
+  }
+  if (activeView.winner !== null) {
+    toast('The match is over.')
+    return
+  }
   if (!heroSkillUnlocked(hero, skill)) {
     toast(`Unlocks at level ${HERO_ULT_UNLOCK_LEVEL}.`)
     return
   }
-  if (hero.cooldowns[skill] > activeView.tick) return
+  if (hero.cooldowns[skill] > activeView.tick) {
+    toast(`${HERO[hero.kind].skills[skill].name} ready in ${Math.ceil((hero.cooldowns[skill] - activeView.tick) / TICK_RATE)}s.`)
+    return
+  }
   if (HERO[hero.kind].skills[skill].range === 0) {
     if (aim !== null || heroAim !== null) setAim(null)
     send({ type: 'hero-skill', ...fieldPoint(hero), skill })
@@ -375,7 +411,19 @@ function sendHeroAttack(point: HeroPoint, target: HeroPoint) {
 }
 function recallHero() {
   const hero = activeView?.heroes?.[activeView.side]
-  if (!activeView || !hero || hero.hp <= 0 || activeView.winner !== null || (gameStatus.mode !== 'local' && !live)) return
+  if (!activeView || !hero) return
+  if (hero.hp <= 0) {
+    toast(`Hero returns in ${Math.max(0, Math.ceil((hero.respawnAt - activeView.tick) / TICK_RATE))}s.`)
+    return
+  }
+  if (activeView.winner !== null) {
+    toast('The match is over.')
+    return
+  }
+  if (gameStatus.mode !== 'local' && !live) {
+    toast('Waiting for the arena server.')
+    return
+  }
   clearArrowMovement(false)
   if (aim !== null || heroAim !== null) setAim(null)
   send({ type: 'hero-recall' })
@@ -455,7 +503,10 @@ function quickCastHero(skill: HeroSkill) {
     toast(`Unlocks at level ${HERO_ULT_UNLOCK_LEVEL}.`)
     return
   }
-  if (hero.cooldowns[skill] > activeView.tick) return
+  if (hero.cooldowns[skill] > activeView.tick) {
+    toast(`${HERO[hero.kind].skills[skill].name} ready in ${Math.ceil((hero.cooldowns[skill] - activeView.tick) / TICK_RATE)}s.`)
+    return
+  }
   if (HERO[hero.kind].skills[skill].range === 0) {
     if (aim !== null || heroAim !== null) setAim(null)
     send({ type: 'hero-skill', ...fieldPoint(hero), skill })
@@ -502,10 +553,18 @@ function updateFeed(view: MatchView) {
     items.push(start)
   }
   element('feed').replaceChildren(...items)
+  const latest = events[0]
+  text('field-ticker', latest
+    ? `${mmss(Math.floor(latest.tick / TICK_RATE))} · ${formatFeedEvent(latest, view).text}`
+    : 'The first armies are mustering.')
 }
 function render(view: MatchView) {
   activeView = view
   root.classList.toggle('without-general', !ai.enabled)
+  if ((gameStatus.mode === 'local' || gameStatus.mode === 'solo-online') && !tutorial.active()) {
+    tutorial.start(tutorialForce)
+    tutorialForce = false
+  }
   arena.update(view)
   const hero = view.heroes?.[view.side] ?? null
   if (hero) moveSequence = Math.max(moveSequence, hero.moveSequence)
@@ -552,11 +611,22 @@ function render(view: MatchView) {
   }
   const held = heldWaveCount(view, view.side, true)
   const income = incomeAfterUpkeep(view.own.mine, held)
+  const treasury = treasuryState({
+    income,
+    waveCost: compositionCost(view.own.composition, view.own.doctrine, view.phase),
+    heldWaves: held,
+    gold: view.own.gold,
+  })
   text('gold', String(Math.floor(view.own.gold)))
-  text('income', `+${Number(income.toFixed(1))}/s${held ? ' after upkeep' : ''}`)
+  text('income', treasury.summary)
+  element('treasury').classList.toggle('is-short', treasury.shortfall > 0)
+  element('treasury').title = treasury.warning ?? 'Net income after held-wave upkeep, and the cost of the drafted wave.'
+  setHidden('wave-warning', !treasury.warning)
+  if (treasury.warning) text('wave-warning', treasury.warning)
   const nextWave = Math.max(0, view.nextWaveAt - view.tick)
   text('wave-index', `WAVE ${String(view.wave + 1).padStart(2, '0')}`)
-  text('next-wave', mmss(Math.ceil(nextWave / TICK_RATE)))
+  text('next-wave', `in ${Math.ceil(nextWave / TICK_RATE)}s`)
+  element('next-wave').title = `Next wave deploys in ${Math.ceil(nextWave / TICK_RATE)} seconds`
   element('wave-progress').style.width = `${Math.max(0, 100 - nextWave / (view.wave ? waveTicks(view.phase) : FIRST_WAVE_AT) * 100)}%`
   if (lastUpdateSeconds !== second) {
     lastUpdateSeconds = second
@@ -608,13 +678,32 @@ function startLocal() {
   selectMode('local')
   element('live-status').innerHTML = '<i></i> Local battle'
   render(matchView(local, 0))
+  startLocalClock()
+}
+function startLocalClock() {
   window.clearInterval(localTimer)
   localTimer = window.setInterval(() => {
-    if (!local || !localBot || local.winner !== null) return
+    if (localPaused || !local || !localBot || local.winner !== null) return
     localBot(local, 1)
     stepGame(local)
     render(matchView(local, 0))
   }, 1000 / TICK_RATE)
+}
+function setLocalPaused(paused: boolean) {
+  if (gameStatus.mode !== 'local' || !local || local.winner !== null || localPaused === paused) return
+  localPaused = paused
+  setHidden('pause-veil', !paused)
+  if (paused) {
+    window.clearInterval(localTimer)
+    element('live-status').innerHTML = '<i></i> Paused'
+  } else {
+    startLocalClock()
+    element('live-status').innerHTML = '<i></i> Local battle'
+  }
+}
+function noteCommand(command: Command) {
+  if (command.type === 'purchase' && command.purchase.kind === 'upgrade' && command.purchase.upgrade === 'keep') tutorial.signal('keep')
+  else tutorial.signal(command.type)
 }
 function send(command: Command) {
   const move = command.type === 'hero-move' || command.type === 'hero-stop' || command.type === 'hero-attack'
@@ -625,6 +714,7 @@ function send(command: Command) {
       if (!move) sound.play('click')
       if (command.type === 'undo') ai.message = 'Standing orders restored.'
       if (command.type === 'orders') toast('Standing orders queued for the next wave.')
+      noteCommand(command)
       render(matchView(local, 0))
     }
     return result.ok
@@ -632,6 +722,7 @@ function send(command: Command) {
   if (!live || !connection.send({ type: 'command', command })) toast('Waiting for the arena server.')
   else {
     if (!move) sound.play('click')
+    noteCommand(command)
     if (command.type === 'undo') {
       ai.message = 'Standing orders restored.'
       if (activeView) orderConsole.update(activeView, ai, aim)
@@ -664,6 +755,8 @@ function scout() {
 }
 function resetDisplay() {
   clearArrowMovement(false)
+  localPaused = false
+  setHidden('pause-veil', true)
   lastFeed = '__reset__'
   lastUpdateSeconds = -1
   moveSequence = 0
@@ -681,6 +774,10 @@ function returnToLobby() {
   window.clearInterval(localTimer)
   local = null
   localBot = null
+  localPaused = false
+  tutorialForce = false
+  tutorial.stop()
+  setHidden('pause-veil', true)
   if (waiting || gameStatus.mode === 'online' || gameStatus.mode === 'solo-online') connection.send({ type: 'leave' })
   connection.forget()
   ownRoom = false
@@ -695,6 +792,30 @@ function returnToLobby() {
   resetDisplay()
   const empty = matchView(createGame(), 0)
   arena.update(empty)
+}
+function requestLeave() {
+  if (gameStatus.mode === 'lobby') return
+  if (!activeView || activeView.winner !== null) {
+    returnToLobby()
+    return
+  }
+  void leaveConfirm.ask({
+    eyebrow: 'FORFEIT',
+    title: 'Leave the battle?',
+    body: 'Leaving now forfeits this match and counts as a defeat for your keep.',
+    accept: 'Leave match',
+    cancel: 'Stay',
+  }).then(confirmed => { if (confirmed) returnToLobby() })
+}
+function replayTutorial() {
+  element<HTMLDialogElement>('guide').close()
+  if (gameStatus.mode !== 'lobby') {
+    tutorial.start(true)
+    return
+  }
+  if (!unlocked) return
+  tutorialForce = true
+  element<HTMLButtonElement>('solo').click()
 }
 function receive(message: ServerMessage) {
   switch (message.type) {
@@ -808,7 +929,9 @@ onClick('join-invite', () => {
 })
 onClick('decline-invite', returnToLobby)
 onClick('cancel', returnToLobby)
-onClick('back', returnToLobby)
+onClick('back', requestLeave)
+onClick('banner-leave', () => { setHidden('connection-banner', true); returnToLobby() })
+onClick('replay-tutorial', replayTutorial)
 onClick('return', returnToLobby)
 onClick('review-field', () => setHidden('result', true))
 onClick('copy-invite', () => {
@@ -858,7 +981,12 @@ onClick('quick-cast', () => {
 })
 const arrowKey = (key: string) => arrows.find(arrow => arrow === key)
 window.addEventListener('blur', () => clearArrowMovement())
-document.addEventListener('visibilitychange', () => { if (document.hidden) clearArrowMovement() })
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    clearArrowMovement()
+    setLocalPaused(true)
+  } else setLocalPaused(false)
+})
 document.addEventListener('focusin', event => { if (isTextControl(event.target)) clearArrowMovement() })
 window.addEventListener('keyup', event => {
   const arrow = arrowKey(event.key)

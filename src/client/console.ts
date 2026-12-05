@@ -28,6 +28,7 @@ import {
   waveSlots,
 } from '../game/catalog.js'
 import { heldWaveCount } from '../game/sim.js'
+import { suggestWave, waveLabel } from './suggested-wave.js'
 import { createVoiceInput, type VoiceRecognitionFactory } from './voice.js'
 import type { MatchView } from '../game/protocol.js'
 import type {
@@ -170,6 +171,10 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
             <div class="slc-army-numbers"><span data-ref="slotText">—</span><span data-ref="costText">—</span></div>
           </div>
           <div class="slc-composition" data-ref="compositionStrip" aria-label="Wave composition"></div>
+          <div class="slc-suggestrow">
+            <span class="slc-nextwave" data-ref="nextWave">Next wave in —</span>
+            <button type="button" class="slc-suggest" data-ref="suggest" title="Fill the draft with a composition that fits this Keep tier and gold income">Suggested wave</button>
+          </div>
           <div class="slc-unitgrid" data-ref="unitGrid"></div>
         </section>
         <section class="slc-panel slc-panel-keep" role="tabpanel" id="slc-panel-keep" aria-labelledby="slc-tab-keep" data-panel="keep" hidden>
@@ -222,6 +227,8 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     slotText: query<HTMLElement>(shell, '[data-ref="slotText"]'),
     costText: query<HTMLElement>(shell, '[data-ref="costText"]'),
     compositionStrip: query<HTMLElement>(shell, '[data-ref="compositionStrip"]'),
+    nextWave: query<HTMLElement>(shell, '[data-ref="nextWave"]'),
+    suggest: query<HTMLButtonElement>(shell, '[data-ref="suggest"]'),
     unitGrid: query<HTMLElement>(shell, '[data-ref="unitGrid"]'),
     economyGrid: query<HTMLElement>(shell, '[data-ref="economyGrid"]'),
     techGrid: query<HTMLElement>(shell, '[data-ref="techGrid"]'),
@@ -392,7 +399,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
   function abilityBlocker(kind: Ability): string | null {
     if (!view) return 'Waiting for match state'
     const cooldown = view.own.cooldowns[kind] - view.tick
-    if (cooldown > 0) return `${seconds(cooldown)}s cooldown`
+    if (cooldown > 0) return `${ABILITY[kind].name} ready in ${seconds(cooldown)}s`
     if (kind === 'rally' && !view.units.some(unit => unit.side === view!.side)) return 'No formation deployed'
     if (kind === 'recall' && !heldWaves()) return 'No formations are holding'
     if (kind === 'repair' && !view.turrets[view.side].some(turret => turret.hp > 0 && turret.hp < turret.maxHp)) return 'No damaged turret'
@@ -420,7 +427,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     const cost = upgradeCost(player, kind)
     if (cost === undefined) return 'Max level'
     if (kind !== 'keep' && kind !== 'mine' && player[kind] >= player.keep) return 'Capped by Keep'
-    if (player.gold < cost) return `Need ${cost}g`
+    if (player.gold < cost) return `Not enough gold (need ${cost})`
     return null
   }
 
@@ -431,7 +438,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     if (view.own.doctrine === kind) return 'Active'
     if (view.own.keep < 2) return 'Requires Keep II'
     if (view.own.doctrine) return 'Doctrine chosen'
-    if (view.own.gold < cost) return `Need ${cost}g`
+    if (view.own.gold < cost) return `Not enough gold (need ${cost})`
     return null
   }
 
@@ -444,7 +451,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     if (remaining > 0) return `${seconds(remaining)}s cooldown`
     if (!turretSafe(view.units, view.side, turret.slot, turret.kind, turret.tier, view.heroes?.[view.side === 0 ? 1 : 0])) return 'Enemy in range'
     const cost = rebuildCost(turret.kind, turret.tier)
-    if (view.own.gold < cost) return `Need ${cost}g`
+    if (view.own.gold < cost) return `Not enough gold (need ${cost})`
     return null
   }
 
@@ -454,7 +461,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     if (turret.hp <= 0 || turret.destroyedAt !== null || turret.swap) return 'Turret unavailable'
     if (turret.tier >= view.own.keep) return 'Capped by Keep'
     const cost = turretUpgradeCost(turret.kind, turret.tier)
-    if (view.own.gold < cost) return `Need ${cost}g`
+    if (view.own.gold < cost) return `Not enough gold (need ${cost})`
     return null
   }
 
@@ -464,7 +471,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     if (turret.kind === kind) return 'Current type'
     if (turret.hp <= 0 || turret.destroyedAt !== null || turret.swap) return 'Turret unavailable'
     const cost = swapCost(kind)
-    if (view.own.gold < cost) return `Need ${cost}g`
+    if (view.own.gold < cost) return `Not enough gold (need ${cost})`
     return null
   }
 
@@ -691,6 +698,26 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     refs.abilities.append(button)
   }
 
+  refs.suggest.addEventListener('click', () => {
+    if (!view) {
+      deny(refs.suggest, 'Waiting for match state')
+      return
+    }
+    if (view.winner !== null) {
+      deny(refs.suggest, 'The match is over')
+      return
+    }
+    const composition = suggestWave({
+      keep: view.own.keep,
+      doctrine: view.own.doctrine,
+      phase: view.phase,
+      gold: view.own.gold,
+      income: incomeAfterUpkeep(view.own.mine, heldWaves(true)),
+    })
+    setComposition(composition)
+    flash(`Suggested wave: ${waveLabel(composition)}`)
+  })
+
   refs.release.addEventListener('click', () => {
     const reason = releaseBlocker()
     if (reason) deny(refs.release, reason)
@@ -754,6 +781,9 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     refs.orderText.focus()
     flash('Order sent')
   })
+  for (const control of [refs.personality, refs.orderText]) {
+    control.addEventListener('click', () => { if (!ai.enabled) deny(control, 'General offline') })
+  }
   refs.orderText.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || event.shiftKey) return
     event.preventDefault()
@@ -806,6 +836,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     const income = incomeAfterUpkeep(own.mine, heldWaves(true))
     refs.gold.textContent = String(Math.floor(own.gold))
     refs.wave.textContent = `${view.wave + 1} · ${seconds(view.nextWaveAt - view.tick)}s`
+    refs.nextWave.textContent = `Next wave in ${seconds(view.nextWaveAt - view.tick)}s`
     refs.income.textContent = `+${Number(income.toFixed(1))}/s`
     refs.slots.textContent = `${used}/${capacity}`
     refs.cost.textContent = `${cost}g`
@@ -934,8 +965,10 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     refs.aiState.textContent = ai.busy ? 'Thinking' : ai.enabled ? 'Ready' : 'Offline'
     refs.aiState.classList.toggle('is-busy', ai.busy)
     refs.readback.textContent = ai.message || '—'
-    refs.personality.disabled = !ai.enabled
-    refs.orderText.disabled = !ai.enabled
+    refs.personality.setAttribute('aria-disabled', String(!ai.enabled))
+    refs.personality.title = ai.enabled ? 'General personality' : 'General offline'
+    refs.orderText.readOnly = !ai.enabled
+    refs.orderText.title = ai.enabled ? '' : 'General offline'
     refs.sendOrder.textContent = ai.busy ? '…' : 'Send'
     setActionable(refs.sendOrder, !ai.enabled ? 'General offline' : ai.busy ? 'General busy' : null)
     setActionable(refs.voice, !voiceInput.supported ? 'Voice input unsupported' : !ai.enabled ? 'General offline' : null)
