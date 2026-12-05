@@ -20,6 +20,9 @@ const UNSUPPORTED_ACTION = /\b(?:cast|bombard|rally|recall|use (?:my|our) abilit
 // An explicit formation, purchase or rule request is handled by the candidate
 // parser or clarified; the vague-intent layer must not apply only part of it.
 const EXPLICIT = /^(?:field|send|deploy|set (?:the |our )?(?:recurring )?formation|swap|queue|if )\b/
+// Orders that name a concrete unit, upgrade, structure or count are specific;
+// they go to the model so a vague template never overrides what was asked.
+const SPECIFIC = /\b(?:\d+|one|two|three|four|five|six|footm[ae]n|archers?|shieldbearers?|cavalry|horsem[ae]n|mages?|healers?|sappers?|rams?|weapons?|armou?r|keep (?:ii|iii|2|3|two|three|level|upgrade)|upgrade|buy|purchase|doctrine|swarm|fortress|turrets?|towers?|tier|frost|mortar|rebuild|refit)\b/
 
 const PATTERNS = {
   allIn: /\ball[ -]?in\b/,
@@ -35,7 +38,7 @@ function available(kind: UnitKind, keep: Tier) {
   return UNIT[kind].tier <= keep
 }
 
-function fit(desired: Composition, keep: Tier, filler: UnitKind = 'archer', priority: readonly UnitKind[] = []): Composition {
+function fit(desired: Composition, keep: Tier, filler: UnitKind | null = 'archer', priority: readonly UnitKind[] = []): Composition {
   const capacity = waveSlots(keep)
   const result: Composition = {}
   let used = 0
@@ -49,6 +52,7 @@ function fit(desired: Composition, keep: Tier, filler: UnitKind = 'archer', prio
     result[kind] = count
     used += count * UNIT[kind].slots
   }
+  if (filler === null) return result
   const fill = available(filler, keep) ? filler : 'footman'
   while (used + UNIT[fill].slots <= capacity && (result[fill] ?? 0) < (fill === 'ram' ? 1 : 12)) {
     result[fill] = (result[fill] ?? 0) + 1
@@ -69,9 +73,10 @@ function pushPlan(keep: Tier, personality: Personality): StandingOrders {
     : personality === 'cautious'
       ? { footman: 2, archer: 3, shieldbearer: 1, healer: keep >= 2 ? 1 : 0 }
       : { footman: 2, archer: 3, shieldbearer: 1, sapper: keep >= 3 ? 1 : 0 }
-  const orders: StandingOrders = { composition: fit(desired, keep), posture: personality === 'cautious' ? 'hold' : 'march' }
-  if (personality === 'cautious') orders.releaseAt = 2
-  else if (personality === 'aggressive') orders.buyQueue = [{ kind: 'upgrade', upgrade: 'weapons' }]
+  const priority: UnitKind[] = personality === 'cautious' ? ['shieldbearer', 'healer'] : []
+  const orders: StandingOrders = { composition: fit(desired, keep, 'archer', priority), posture: 'march' }
+  if (personality === 'aggressive') orders.buyQueue = [{ kind: 'upgrade', upgrade: 'weapons' }]
+  else if (personality === 'cautious') orders.buyQueue = [{ kind: 'upgrade', upgrade: 'armor' }]
   else orders.buyQueue = mine()
   return orders
 }
@@ -80,7 +85,8 @@ function allInPlan(keep: Tier, personality: Personality): StandingOrders {
   const desired: Composition = {
     footman: 4, archer: 4, sapper: keep >= 1 ? 1 : 0, cavalry: keep >= 2 ? 1 : 0, ram: keep >= 3 ? 1 : 0,
   }
-  const orders: StandingOrders = { composition: fit(desired, keep), posture: 'march' }
+  const priority: UnitKind[] = personality === 'cautious' ? ['shieldbearer', 'healer'] : []
+  const orders: StandingOrders = { composition: fit(desired, keep, 'archer', priority), posture: 'march' }
   if (personality === 'cautious') {
     orders.posture = 'hold'
     orders.releaseAt = 1
@@ -130,7 +136,8 @@ function siegePlan(keep: Tier, personality: Personality): StandingOrders {
 
 function savePlan(keep: Tier, personality: Personality): StandingOrders {
   const orders: StandingOrders = {
-    composition: fit({ footman: 3, archer: 3 }, keep),
+    // A lean wave: fewer, cheaper troops so gold builds up between deployments.
+    composition: fit(personality === 'cautious' ? { footman: 2, archer: 2 } : { footman: 2, archer: 1 }, keep, null),
     posture: 'hold',
     releaseAt: personality === 'cautious' ? 3 : 2,
     buyQueue: [],
@@ -180,6 +187,13 @@ export function intentOrder(text: string, field: OrderField, personality: Person
   const cleared = clearPlan(request)
   if (cleared) return cleared
   if (request.endsWith('?') || QUESTION.test(request) || UNSUPPORTED_ACTION.test(request) || EXPLICIT.test(request)) return
+
+  // "Counter their archers" names an enemy unit on purpose; everything else
+  // that names something concrete is a specific order, not a vague one.
+  const remainder = request
+    .replace(/\bcounter\w*\s+(?:their |the |enemy |those )?\w+/, '')
+    .replace(PATTERNS.siege, '')
+  if (SPECIFIC.test(remainder)) return
 
   const keep = field.own.keep
   const eco = PATTERNS.eco.test(request)

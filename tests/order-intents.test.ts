@@ -50,15 +50,29 @@ test('every vague intent produces a legal, slot-fitting plan for every personali
   }
 })
 
-test('personality changes posture, release timing and the opening purchase', () => {
+test('a push always marches; personality shapes the troops and the opening purchase', () => {
   const cautious = intentOrder('Be aggressive.', field(1), 'cautious')
   const aggressive = intentOrder('Be aggressive.', field(1), 'aggressive')
   const economist = intentOrder('Be aggressive.', field(1), 'economist')
-  assert.equal(cautious?.orders.posture, 'hold')
-  assert.equal(cautious?.orders.releaseAt, 2)
-  assert.equal(aggressive?.orders.posture, 'march')
+  for (const plan of [cautious, aggressive, economist]) assert.equal(plan?.orders.posture, 'march')
+  assert.equal(cautious?.orders.composition?.shieldbearer, 1)
+  assert.deepEqual(cautious?.orders.buyQueue, [{ kind: 'upgrade', upgrade: 'armor' }])
+  assert.deepEqual(aggressive?.orders.buyQueue, [{ kind: 'upgrade', upgrade: 'weapons' }])
   assert.deepEqual(economist?.orders.buyQueue?.[0], { kind: 'upgrade', upgrade: 'mine' })
-  assert.equal(cautious?.orders.buyQueue, undefined)
+})
+
+test('orders that name units, upgrades or structures are left to the model', () => {
+  for (const text of ['Upgrade the mine', 'Push with cavalry and mages', 'Attack with 3 footmen', 'Protect the inner turret', 'Upgrade keep then push']) {
+    assert.equal(intentOrder(text, field(2), 'aggressive'), undefined, text)
+  }
+  assert.ok(intentOrder('Counter their archers', field(2), 'aggressive'))
+  assert.ok(intentOrder('Siege their towers', field(3), 'aggressive'))
+})
+
+test('saving gold fields a lean wave', () => {
+  const plan = intentOrder('Save gold.', field(2), 'economist')
+  const units = Object.values(plan?.orders.composition ?? {}).reduce((sum, count) => sum + (count ?? 0), 0)
+  assert.ok(units <= 4, `lean wave has ${units} units`)
 })
 
 test('economist buys mines first while cautious keeps a reserve', () => {
