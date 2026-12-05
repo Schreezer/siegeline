@@ -19,6 +19,9 @@ function validPersonality(value: unknown): value is Personality {
   return value === 'cautious' || value === 'aggressive' || value === 'economist'
 }
 
+// A solo pause lapses on its own so an abandoned tab cannot hold a room forever.
+export const SOLO_PAUSE_MAX_MS = 3 * 60_000
+
 export function parseClientMessage(text: string): ClientMessage | undefined {
   let value: unknown
   try {
@@ -36,6 +39,8 @@ export function parseClientMessage(text: string): ClientMessage | undefined {
     case 'scout':
     case 'ping':
       return onlyKeys(value, ['type']) ? { type: value.type } : undefined
+    case 'pause':
+      return onlyKeys(value, ['type', 'paused']) && typeof value.paused === 'boolean' ? { type: 'pause', paused: value.paused } : undefined
     case 'solo':
       if (!onlyKeys(value, ['type', 'difficulty', 'heroes', 'hero']) || !isDifficulty(value.difficulty) || !validLobbyOptions(value)) return undefined
       return { type: 'solo', difficulty: value.difficulty, heroes: value.heroes, hero: value.hero }

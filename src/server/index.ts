@@ -11,7 +11,7 @@ import { finishGame } from '../game/outcome.js'
 import { matchView, type ClientMessage, type LobbyOptions, type MatchView, type ServerMessage } from '../game/protocol.js'
 import { applyCommand, createGame, stepGame } from '../game/sim.js'
 import { HERO_KINDS, type Command, type GameState, type GeneralReply, type HeroKind, type Personality, type Side } from '../game/types.js'
-import { hitWindow, parseClientMessage, RATE_LIMITS } from './client-messages.js'
+import { hitWindow, parseClientMessage, RATE_LIMITS, SOLO_PAUSE_MAX_MS } from './client-messages.js'
 import { generalEnabled, generalOrder } from './general.js'
 import { scoutReport } from '../game/scout.js'
 import { transcribeOrder, transcriptionEnabled } from './openai.js'
@@ -97,6 +97,7 @@ interface Room {
   state: GameState | null
   seats: [Seat | null, Seat | null]
   rival: SoloRival | null
+  pausedUntil?: number | null
 }
 
 interface QueuedConnection {
@@ -717,6 +718,11 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
       case 'scout':
         handleAiRequest(connection, 'scout')
         return
+      case 'pause': {
+        const room = connection.room
+        if (room?.rival && room.state?.winner === null) room.pausedUntil = message.paused ? Date.now() + SOLO_PAUSE_MAX_MS : null
+        return
+      }
       case 'ping':
         send(connection.socket, { type: 'pong' })
         return
@@ -757,6 +763,10 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
     for (const room of rooms.values()) {
       const state = room.state
       if (!state || state.winner !== null) continue
+      if (room.pausedUntil) {
+        if (Date.now() < room.pausedUntil) continue
+        room.pausedUntil = null
+      }
       if (room.rival) {
         try {
           room.rival.controller.step(state, line => sendRivalLine(room, line))

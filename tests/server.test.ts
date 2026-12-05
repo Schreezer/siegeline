@@ -677,3 +677,31 @@ test('production static mode serves the vite build with SPA fallback and safe pa
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+test('a solo player can hold the server clock while the tutorial is open', async () => {
+  const target = await startTestServer({
+    general: {
+      enabled: () => false,
+      order: async () => { throw new Error('Disabled general must never be called.') },
+      scout: async () => ({ message: 'Enemy formations are off the field.' }),
+    },
+  })
+  const client = await TestClient.connect(target.ws)
+  try {
+    await client.wait('hello')
+    client.send({ type: 'solo', difficulty: 'captain' })
+    await client.wait('status', message => message.status === 'active')
+    await client.wait('state', message => message.view.tick > 2)
+    client.send({ type: 'pause', paused: true })
+    await new Promise(resolve => setTimeout(resolve, 200))
+    client.send({ type: 'command', command: { type: 'posture', posture: 'hold' } })
+    // Commands still apply, but no new state is broadcast while the clock is held.
+    const during = await client.wait('state', message => message.view.own.posture === 'hold', 700).catch(() => null)
+    assert.equal(during, null)
+    client.send({ type: 'pause', paused: false })
+    await client.wait('state', message => message.view.own.posture === 'hold')
+  } finally {
+    await client.close()
+    await target.server.close()
+  }
+})

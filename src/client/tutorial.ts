@@ -11,7 +11,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
   {
     id: 'wave',
     title: 'This is your wave',
-    body: 'It repeats every 15 seconds. Every unit in the draft is paid for again when the wave arrives.',
+    body: 'It repeats every 15 seconds. Every unit in the draft is paid for again when the wave arrives. The battle waits while this guide is open.',
     anchor: '.next-wave',
   },
   {

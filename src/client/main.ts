@@ -230,6 +230,14 @@ let tutorialAutoStarted = false
 const sound = createSound()
 const combatAudio = createCombatAudio(sound)
 const tutorial = createTutorial()
+// Server-run solo matches hold their clock while the coach is open or the tab is hidden, like local ones.
+let soloPauseSent = false
+window.setInterval(() => {
+  const want = gameStatus.mode === 'solo-online' && activeView !== null && activeView.winner === null
+    && (tutorial.active() || document.hidden)
+  if (want === soloPauseSent) return
+  if (connection.send({ type: 'pause', paused: want })) soloPauseSent = want
+}, 250)
 const leaveConfirm = createConfirm()
 const arena = createArena(element('field'), ({ x, slot }) => {
   if (aim === 'bombard') send({ type: 'ability', ability: aim, x })
@@ -690,6 +698,11 @@ function startLocalClock() {
   let due = performance.now()
   localTimer = window.setInterval(() => {
     if (localPaused || !local || !localBot || local.winner !== null) return
+    // The first-match coach dims the field, so the vs-AI clock waits while it is open.
+    if (tutorial.active()) {
+      due = performance.now()
+      return
+    }
     const now = performance.now()
     let steps = 0
     while (due <= now && steps < LOCAL_MAX_CATCH_UP && local.winner === null) {
@@ -785,6 +798,7 @@ function resetDisplay() {
   element('zoom').setAttribute('aria-pressed', 'false')
 }
 function returnToLobby() {
+  soloPauseSent = false
   window.clearInterval(localTimer)
   local = null
   localBot = null

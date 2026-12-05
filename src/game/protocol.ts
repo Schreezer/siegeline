@@ -44,6 +44,8 @@ export type ClientMessage =
   | { type: 'general'; text: string; personality: Personality }
   | { type: 'scout' }
   | { type: 'ping' }
+  // Solo matches only: the player's own tutorial or a hidden tab holds the server clock.
+  | { type: 'pause'; paused: boolean }
 export type ServerMessage =
   | { type: 'hello'; generalEnabled: boolean; transcriptionEnabled?: boolean }
   | { type: 'seat'; room: string; token: string; side: Side; heroes?: boolean }

@@ -123,7 +123,7 @@ export function createConnection(onMessage: (message: ServerMessage) => void, st
         transmit(message)
         return true
       }
-      if (message.type === 'command' || message.type === 'general' || message.type === 'scout') return false
+      if (message.type === 'command' || message.type === 'general' || message.type === 'scout' || message.type === 'pause' || message.type === 'ping') return false
       if (message.type !== 'leave') {
         waiting = [message]
         reconnectStartedAt = 0

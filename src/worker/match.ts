@@ -6,7 +6,7 @@ import { matchView, type ClientMessage, type ServerMessage } from '../game/proto
 import { applyCommand, createGame, normalizeGame, stepGame } from '../game/sim.js'
 import { HERO_KINDS, type GameState, type HeroKind, type Pair, type Side } from '../game/types.js'
 import { busyMessage, takeBudget, type BudgetStore } from '../server/budget.js'
-import { hitWindow, parseClientMessage, RATE_LIMITS } from '../server/client-messages.js'
+import { hitWindow, parseClientMessage, RATE_LIMITS, SOLO_PAUSE_MAX_MS } from '../server/client-messages.js'
 import { generalEnabled, generalOrder, rivalEnabled, rivalOrder } from '../server/general.js'
 import { scoutReport } from '../game/scout.js'
 import { transcribeOrder, transcriptionEnabled } from '../server/openai.js'
@@ -61,6 +61,7 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
   private limits: Pair<Limits> = [this.newLimits(), this.newLimits()]
   private budgets: BudgetStore | undefined
   private nextTickAt = 0
+  private soloPausedUntil = 0
 
   constructor(ctx: DurableObjectState, env: WorkerEnv) {
     super(ctx, env)
@@ -149,6 +150,10 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
       else if (!room.game) this.closeRoom('The room closed.')
       socket.close(1000, 'Left')
       if (this.room) await this.persist()
+      return
+    }
+    if (message.type === 'pause') {
+      if (room.solo && room.game?.winner === null) this.soloPausedUntil = message.paused ? Date.now() + SOLO_PAUSE_MAX_MS : 0
       return
     }
     if (message.type === 'command' && room.game) {
@@ -280,6 +285,10 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
     const game = room?.game
     if (!room || !game || game.winner !== null) { this.stopClock(); return }
     const now = Date.now()
+    if (now < this.soloPausedUntil) {
+      this.nextTickAt = now + TICK_MS
+      return
+    }
     let count = 0
     try {
       while (now >= this.nextTickAt && game.winner === null && count < 10) {
