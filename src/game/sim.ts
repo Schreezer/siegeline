@@ -6,7 +6,7 @@ import {
 } from './catalog.js'
 import { stepCombat } from './combat.js'
 import { HERO_MAX_LEVEL, HERO_XP_THRESHOLDS, applyHeroCommand, createHero, heroMaxHp, stepHeroes } from './heroes.js'
-import { mergePendingOrders, pushUndo, restoreUndo, snapshotOrders } from './orders.js'
+import { activatePendingOrders, pushUndo, restoreUndo, snapshotOrders, stagePendingOrders } from './orders.js'
 import { finishByDamage } from './outcome.js'
 import type { Ability, CommandResult, Composition, GameState, HeroKind, Pair, Player, Purchase, Side, Tier, Turret, TurretSlot, UnitKind } from './types.js'
 import { isCommand } from './validate.js'
@@ -44,6 +44,7 @@ export function normalizeGame(state: GameState): GameState {
   for (const player of state.players) {
     if (!Array.isArray(player.undoStack)) player.undoStack = player.undoOrders ? [player.undoOrders] : []
     player.undoOrders = player.undoStack[player.undoStack.length - 1] ?? null
+    if (!Array.isArray(player.pendingClear)) player.pendingClear = []
   }
   if (state.heroes) {
     for (const hero of state.heroes) {
@@ -230,6 +231,7 @@ export function applyCommand(state: GameState, side: Side, command: unknown): Co
       const error = compositionError(player, command.composition)
       if (error) return reject(error)
       player.composition = { ...command.composition }
+      delete player.orders.composition
       delete player.orders.conditions
       if (player.pendingOrders) {
         delete player.pendingOrders.composition
@@ -241,6 +243,7 @@ export function applyCommand(state: GameState, side: Side, command: unknown): Co
     }
     case 'posture':
       player.posture = command.posture
+      delete player.orders.posture
       if (player.pendingOrders) delete player.pendingOrders.posture
       delete player.orders.releaseAt
       if (player.pendingOrders) delete player.pendingOrders.releaseAt
@@ -261,7 +264,7 @@ export function applyCommand(state: GameState, side: Side, command: unknown): Co
       }
       player.undoStack = pushUndo(player.undoStack, snapshotOrders(player))
       player.undoOrders = player.undoStack[player.undoStack.length - 1]
-      player.pendingOrders = mergePendingOrders(player, command.orders, command.clear)
+      stagePendingOrders(player, command.orders, command.clear)
       emit(state, 'orders', 'Standing orders queued for the next wave', side)
       return ok
     }
@@ -300,12 +303,7 @@ const DEPLOY_ORDER: readonly UnitKind[] = ['shieldbearer', 'footman', 'archer', 
 const FORMATION_Z = [0, -1.3, 1.3, -2.6, 2.6, -.65, .65, -1.95, 1.95, -3.25, 3.25, 0]
 function deploy(state: GameState, side: Side, visibleUnits: GameState['units']) {
   const player = state.players[side]
-  if (player.pendingOrders) {
-    player.orders = player.pendingOrders
-    player.pendingOrders = null
-    if (player.orders.composition) player.composition = { ...player.orders.composition }
-    if (player.orders.posture) player.posture = player.orders.posture
-  }
+  activatePendingOrders(player)
   const condition = player.orders.conditions?.find(rule => visibleUnits.filter(unit => unit.side !== side && unit.kind === rule.unit).length >= rule.atLeast)
   const composition = condition?.composition ?? player.composition
   let deployed = 0

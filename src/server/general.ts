@@ -3,7 +3,7 @@ import {
   DOCTRINES, ENDGAME_WAVE_SECONDS, MAX_MINUTE, MAX_TICKS, OVERTIME_MINUTE, SUDDEN_AT, SUDDEN_MINUTE,
   TURRET_KINDS, UNIT, UNIT_KINDS, UPGRADES, TICK_RATE, WAVE_SECONDS, isEndgame, otherSide, ramCooldownTicks, waveSlots, waveTicks,
 } from '../game/catalog.js'
-import { mergeOrders } from '../game/orders.js'
+import { mergeOrders, previewOrders } from '../game/orders.js'
 import { fieldCounts, focusedScoutReport, scoutReport, scoutingView, type ScoutField } from '../game/scout.js'
 import { compositionError } from '../game/sim.js'
 import { object, isStandingOrders } from '../game/validate.js'
@@ -237,7 +237,7 @@ export function generalSnapshot(state: ScoutField, side: Side) {
 }
 function planContext(state: ScoutField, side: Side, patch: StandingOrders, clear?: OrderClear[]) {
   const field = scoutingView(state, side)
-  const previous = field.own.pendingOrders ?? field.own.orders
+  const previous = previewOrders(field.own)
   const merged = mergeOrders(previous, patch, { clear })
   const context: ReadbackContext = {
     keep: field.own.keep,
@@ -255,7 +255,7 @@ function planError(orders: StandingOrders, state: ScoutField, side: Side) {
   if (isEndgame(field.phase) && (orders.rebuild?.length || orders.buyQueue?.some(item => item.kind === 'rebuild'))) {
     return 'Rebuilding ends when overtime starts.'
   }
-  if (orders.releaseAt && (orders.posture ?? field.own.posture) !== 'hold') {
+  if (orders.releaseAt && (orders.posture ?? previewOrders(field.own).posture ?? field.own.posture) !== 'hold') {
     return 'Automatic release requires hold posture.'
   }
   for (const composition of [orders.composition, ...(orders.conditions ?? []).map(rule => rule.composition)]) {

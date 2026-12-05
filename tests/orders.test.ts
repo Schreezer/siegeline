@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
-import { mergeOrders, pushUndo, UNDO_DEPTH } from '../src/game/orders.js'
-import { applyCommand, createGame } from '../src/game/sim.js'
+import { mergeOrders, previewOrders, pushUndo, UNDO_DEPTH } from '../src/game/orders.js'
+import { applyCommand, createGame, stepGame } from '../src/game/sim.js'
 import type { Condition, StandingOrders } from '../src/game/types.js'
 
 const mageRule: Condition = { unit: 'mage', atLeast: 3, composition: { cavalry: 2 } }
@@ -104,4 +104,44 @@ test('pushUndo caps the stack without mutating the input', () => {
   assert.equal(stack.length, UNDO_DEPTH)
   assert.equal(next.length, UNDO_DEPTH)
   assert.equal(next.at(-1)?.posture, 'hold')
+})
+
+test('a queued order does not revert a manual draft change made after the last wave', () => {
+  const state = createGame()
+  const player = state.players[0]
+  player.gold = 3000
+  assert.ok(applyCommand(state, 0, { type: 'orders', orders: { composition: { footman: 4, archer: 2 } } }).ok)
+  while (state.wave < 1) stepGame(state)
+  assert.ok(applyCommand(state, 0, { type: 'composition', composition: { archer: 5 } }).ok)
+  assert.ok(applyCommand(state, 0, { type: 'orders', orders: { buyQueue: [{ kind: 'upgrade', upgrade: 'mine' }] } }).ok)
+  const wave = state.wave
+  while (state.wave === wave) stepGame(state)
+  assert.deepEqual(player.composition, { archer: 5 })
+})
+
+test('a queued order does not re-buy upgrades the live queue already bought', () => {
+  const state = createGame()
+  const player = state.players[0]
+  player.gold = 3000
+  const queue = [{ kind: 'upgrade', upgrade: 'mine' }, { kind: 'upgrade', upgrade: 'mine' }, { kind: 'upgrade', upgrade: 'weapons' }] as const
+  assert.ok(applyCommand(state, 0, { type: 'orders', orders: { buyQueue: [...queue] } }).ok)
+  while (state.wave < 1) stepGame(state)
+  stepGame(state)
+  assert.equal(player.mine, 1)
+  assert.ok(applyCommand(state, 0, { type: 'orders', orders: { posture: 'hold' } }).ok)
+  const wave = state.wave
+  while (state.wave === wave) stepGame(state)
+  for (let tick = 0; tick < 50; tick++) stepGame(state)
+  assert.equal(player.mine, 2)
+  assert.equal(player.weapons, 1)
+})
+
+test('previewOrders shows the plan as it will stand after the next deployment', () => {
+  const state = createGame()
+  const player = state.players[0]
+  assert.ok(applyCommand(state, 0, { type: 'orders', orders: { posture: 'hold', buyQueue: [{ kind: 'upgrade', upgrade: 'mine' }] } }).ok)
+  assert.ok(applyCommand(state, 0, { type: 'orders', orders: { releaseAt: 2 } }).ok)
+  assert.deepEqual(previewOrders(player), { posture: 'hold', releaseAt: 2, buyQueue: [{ kind: 'upgrade', upgrade: 'mine' }] })
+  assert.ok(applyCommand(state, 0, { type: 'orders', orders: {}, clear: ['buyQueue'] }).ok)
+  assert.equal(previewOrders(player).buyQueue, undefined)
 })

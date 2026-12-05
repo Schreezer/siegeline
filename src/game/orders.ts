@@ -66,10 +66,11 @@ export function mergeOrders(current: StandingOrders, incoming: StandingOrders, o
   return next
 }
 
-export function snapshotOrders(player: Pick<Player, 'orders' | 'pendingOrders' | 'composition' | 'posture'>): OrderUndo {
+export function snapshotOrders(player: Pick<Player, 'orders' | 'pendingOrders' | 'pendingClear' | 'composition' | 'posture'>): OrderUndo {
   return {
     orders: structuredClone(player.orders),
     pendingOrders: structuredClone(player.pendingOrders),
+    pendingClear: [...(player.pendingClear ?? [])],
     composition: { ...player.composition },
     posture: player.posture,
   }
@@ -83,10 +84,38 @@ export function pushUndo(stack: readonly OrderUndo[], snapshot: OrderUndo): Orde
 export function restoreUndo(player: Player, snapshot: OrderUndo) {
   player.orders = snapshot.orders
   player.pendingOrders = snapshot.pendingOrders
+  player.pendingClear = [...(snapshot.pendingClear ?? [])]
   player.composition = snapshot.composition
   player.posture = snapshot.posture
 }
 
-export function mergePendingOrders(player: Player, incoming: StandingOrders, clear?: readonly OrderClear[]) {
-  return mergeOrders(player.pendingOrders ?? player.orders, incoming, { clear })
+/**
+ * Queue an order as a patch. Only the fields it names (plus explicit clears) are
+ * staged, so the live plan keeps evolving until deployment: a buy queue that is
+ * still being bought down is not snapshotted and bought again, and manual draft
+ * or posture changes are not overwritten by a stale copy.
+ */
+export function stagePendingOrders(player: Player, incoming: StandingOrders, clear?: readonly OrderClear[]) {
+  const clears = new Set<OrderClear>([...(player.pendingClear ?? []), ...(clear ?? [])])
+  if (incoming.conditions && incoming.conditions.length === 0) clears.add('conditions')
+  player.pendingOrders = mergeOrders(player.pendingOrders ?? {}, incoming, { clear })
+  player.pendingClear = [...clears]
+}
+
+/** The standing plan as it will stand after the next deployment. */
+export function previewOrders(player: Pick<Player, 'orders' | 'pendingOrders' | 'pendingClear'>): StandingOrders {
+  return player.pendingOrders ? mergeOrders(player.orders, player.pendingOrders, { clear: player.pendingClear }) : player.orders
+}
+
+/** Apply the queued patch at deployment. Draft and posture are one-shot settings that move onto the player. */
+export function activatePendingOrders(player: Player) {
+  const patch = player.pendingOrders
+  if (!patch) return
+  player.orders = mergeOrders(player.orders, patch, { clear: player.pendingClear })
+  player.pendingOrders = null
+  player.pendingClear = []
+  if (patch.composition) player.composition = { ...patch.composition }
+  if (patch.posture) player.posture = patch.posture
+  delete player.orders.composition
+  delete player.orders.posture
 }

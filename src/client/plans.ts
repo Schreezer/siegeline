@@ -1,3 +1,4 @@
+import { previewOrders } from '../game/orders.js'
 import { DOCTRINE, DOCTRINES, SLOTS, TURRET, TURRET_KINDS, TURRET_NAMES, UNIT, UNIT_KINDS, UPGRADE, UPGRADES, compositionSlots, waveSlots } from '../game/catalog.js'
 import type { MatchView } from '../game/protocol.js'
 import type { Command, Composition, Condition, Purchase, StandingOrders, UnitKind } from '../game/types.js'
@@ -120,7 +121,8 @@ export function createPlanner(dialog: HTMLDialogElement, send: (command: Command
       }
       orders.releaseAt = Number(release.value)
     }
-    send({ type: 'orders', orders })
+    // The planner edits the whole plan, so it replaces the queue, rules, rebuilds and release trigger.
+    send({ type: 'orders', orders, clear: ['buyQueue', 'conditions', 'rebuild', 'releaseAt'] })
     close()
   })
   return {
@@ -128,7 +130,7 @@ export function createPlanner(dialog: HTMLDialogElement, send: (command: Command
       if (view.winner !== null) return
       current = view
       dialog.querySelector<HTMLButtonElement>('[data-undo]')!.hidden = !view.own.undoOrders
-      const plan = view.own.pendingOrders ?? view.own.orders
+      const plan = previewOrders(view.own)
       form.reset()
       error.textContent = ''
       queue = [...(plan.buyQueue ?? [])]

@@ -150,7 +150,9 @@ export interface Player {
   rallyWave: number | null
   cooldowns: Record<Ability, number> // absolute tick
   orders: StandingOrders
+  // A patch of the fields the queued orders change, applied onto `orders` at the next deployment.
   pendingOrders: StandingOrders | null
+  pendingClear?: OrderClear[]
   // Prior orders and manual settings saved so undo works across the wave boundary.
   undoOrders: OrderUndo | null
   undoStack: OrderUndo[]
@@ -159,6 +161,7 @@ export interface Player {
 export interface OrderUndo {
   orders: StandingOrders
   pendingOrders: StandingOrders | null
+  pendingClear?: OrderClear[]
   composition: Composition
   posture: Player['posture']
 }

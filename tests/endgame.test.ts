@@ -129,7 +129,10 @@ test('standing orders still activate on the next shortened wave and ram cooldown
   stepGame(state)
   assert.equal(player.posture, 'march')
   advance(state, state.nextWaveAt)
-  assert.deepEqual(player.orders, queued)
+  // Draft and posture move onto the player; the standing plan keeps the release trigger.
+  assert.deepEqual(player.orders, { releaseAt: 2 })
+  assert.deepEqual(player.composition, { archer: 4 })
+  assert.equal(player.posture, 'hold')
   const readyAt = OVERTIME_AT + 4 * TICK_RATE
   player.lastRamAt = readyAt - ramCooldownTicks(null)
   assert.equal(isRamReady(player, readyAt - 1), false)
