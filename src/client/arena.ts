@@ -14,10 +14,29 @@ import { createHeroArt } from './hero-art.js'
 import { HERO_COLORS, createHeroEffects, heroAimPreview, type HeroAimPreview, type HeroMarkerState } from './hero-effects.js'
 import { createHeroMotion } from './hero-motion.js'
 import { detectDashTrail, diffDamageNumbers, windupProgress, type DashSegment } from './hero-readability.js'
+import { createTrack, trackMoving, trackPush, trackSample, turnToward, unitHeading, type Track } from './motion.js'
 
 type Target = { x: number; slot?: TurretSlot }
-type Marker = { element: HTMLElement; x: number; y: number; z: number }
-type UnitMesh = { figure: ReturnType<typeof createFigure>; group: T.Group; model: T.Group; health: T.Mesh; targetX: number; targetZ: number; unit: Unit; hit: number }
+type Marker = { element: HTMLElement; em: HTMLElement | null; x: number; y: number; z: number }
+type UnitMesh = {
+  figure: ReturnType<typeof createFigure>
+  group: T.Group
+  model: T.Group
+  health: T.Mesh
+  shadow: T.Mesh
+  unit: Unit
+  hit: number
+  hurt: number
+  tick: number
+  track: Track
+  facing: number
+  walk: number
+  walkTarget: number
+  bar: number
+  barTarget: number
+  enemyAngle: number | null
+  removing: { mode: 'death' | 'fade'; at: number } | null
+}
 type HeroMesh = {
   art: ReturnType<ReturnType<typeof createHeroArt>['create']>
   group: T.Group
@@ -26,12 +45,13 @@ type HeroMesh = {
   healthGroup: T.Group
   health: T.Mesh
   levelBadge: T.Mesh
+  shadow: T.Mesh
   level: number
   hit: number
   defeated: number
 }
 type Projectile = { mesh: T.Mesh; start: number; duration: number; from: T.Vector3; to: T.Vector3; arc: number }
-type Pulse = { mesh: T.Mesh; start: number; duration: number; x: number; scale: number }
+type Pulse = { mesh: T.Mesh; material: T.MeshBasicMaterial; start: number; duration: number; x: number; scale: number }
 const stone = [0x666453, 0x756d56, 0x84765b, 0x72634e, 0x685c49, 0x8d795c, 0x615743]
 const forest = [0x293a30, 0x354737, 0x3e4c36, 0x434832, 0x4a5039, 0x536046]
 const dirt = [0x5c5745, 0x625946, 0x655c45, 0x554d40, 0x5d5344, 0x665746, 0x5f553f]
@@ -242,7 +262,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     element.className = `field-marker ${kind}`
     element.innerHTML = html
     labels.append(element)
-    return { element, x, y, z }
+    return { element, em: element.querySelector('em'), x, y, z }
   }
   const centers = [0, 1].map(index => {
     const side = index as Side
@@ -266,6 +286,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
   const fieldCamera = battleCamera()
   const camera = fieldCamera.camera
   const projected = new T.Vector3()
+  const sample = { x: 0, z: 0, t: 0 }
   const units = new Map<number, UnitMesh>()
   const heroes = new Map<Side, HeroMesh>()
   const healthGeometry = new T.PlaneGeometry(1.16, .135)
@@ -301,8 +322,41 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     return mat
   }
   const healthMaterial = [new T.MeshBasicMaterial({ color: faction[0], side: T.DoubleSide }), new T.MeshBasicMaterial({ color: faction[1], side: T.DoubleSide })]
+  const blobTexture = (() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 128
+    const ctx = canvas.getContext('2d')
+    if (ctx) {
+      const gradient = ctx.createRadialGradient(64, 64, 4, 64, 64, 62)
+      gradient.addColorStop(0, 'rgba(0,0,0,.66)')
+      gradient.addColorStop(.55, 'rgba(0,0,0,.34)')
+      gradient.addColorStop(1, 'rgba(0,0,0,0)')
+      ctx.fillStyle = gradient
+      ctx.fillRect(0, 0, 128, 128)
+    }
+    return new T.CanvasTexture(canvas)
+  })()
+  const blobGeometry = new T.PlaneGeometry(1, 1)
+  const blobMaterial = new T.MeshBasicMaterial({ map: blobTexture, transparent: true, depthWrite: false })
+  function blobShadow(size: number) {
+    const shadow = new T.Mesh(blobGeometry, blobMaterial)
+    shadow.rotation.x = -Math.PI / 2
+    shadow.scale.setScalar(size)
+    return shadow
+  }
+  const projectileMaterials = new Map<number, T.MeshBasicMaterial>()
+  function projectileMaterial(color: number) {
+    let mat = projectileMaterials.get(color)
+    if (!mat) {
+      mat = new T.MeshBasicMaterial({ color })
+      projectileMaterials.set(color, mat)
+    }
+    return mat
+  }
   const pulses: Pulse[] = []
+  const pulsePool: { mesh: T.Mesh; material: T.MeshBasicMaterial }[] = []
   const projectiles: Projectile[] = []
+  const projectilePool: Projectile[] = []
   const projectileGeometry = new T.IcosahedronGeometry(.22, 0)
   const bombardMarkers = new Map<string, T.Mesh>()
   const warningMaterial = new T.MeshBasicMaterial({ color: 0xffab72, transparent: true, opacity: .66, side: T.DoubleSide, depthWrite: false })
@@ -361,21 +415,31 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
   }
   function pulse(event: GameEvent) {
     if (event.x === undefined || (event.kind !== 'impact' && event.kind !== 'turretDown' && event.kind !== 'release' && event.kind !== 'rebuild')) return
-    const mesh = new T.Mesh(pulseGeometry, new T.MeshBasicMaterial({
-      color: event.kind === 'turretDown' ? 0xff985e : event.side === undefined ? 0xe1b381 : faction[event.side],
-      transparent: true, opacity: .86, side: T.DoubleSide, depthWrite: false,
-    }))
+    const slot = pulsePool.pop() ?? (() => {
+      const material = new T.MeshBasicMaterial({ transparent: true, side: T.DoubleSide, depthWrite: false })
+      return { mesh: new T.Mesh(pulseGeometry, material), material }
+    })()
+    const mesh = slot.mesh
+    mesh.material = slot.material
+    slot.material.color.setHex(event.kind === 'turretDown' ? 0xff985e : event.side === undefined ? 0xe1b381 : faction[event.side])
+    slot.material.opacity = .86
     mesh.rotation.x = -Math.PI / 2
     scene.add(mesh)
-    pulses.push({ mesh, x: event.x, start: performance.now(), duration: event.kind === 'turretDown' ? 1100 : 580, scale: event.kind === 'impact' ? 5.5 : 4.5 })
+    pulses.push({ mesh, material: slot.material, x: event.x, start: performance.now(), duration: event.kind === 'turretDown' ? 1100 : 580, scale: event.kind === 'impact' ? 5.5 : 4.5 })
   }
   function shoot(x: number, y: number, z: number, hit: Strike, color: number, arc: number) {
-    const mesh = new T.Mesh(projectileGeometry, new T.MeshBasicMaterial({ color }))
-    mesh.position.set(x, y, z)
-    const from = mesh.position.clone()
-    const to = new T.Vector3(hit.x, .9, hit.z)
-    scene.add(mesh)
-    projectiles.push({ mesh, start: performance.now(), duration: arc > 3 ? 440 : 270, from, to, arc })
+    const shot = projectilePool.pop() ?? {
+      mesh: new T.Mesh(projectileGeometry), start: 0, duration: 0, from: new T.Vector3(), to: new T.Vector3(), arc: 0,
+    }
+    shot.mesh.material = projectileMaterial(color)
+    shot.mesh.position.set(x, y, z)
+    shot.from.copy(shot.mesh.position)
+    shot.to.set(hit.x, .9, hit.z)
+    shot.start = performance.now()
+    shot.duration = arc > 3 ? 440 : 270
+    shot.arc = arc
+    scene.add(shot.mesh)
+    projectiles.push(shot)
   }
   function syncBombards(view: MatchView) {
     const current = new Set<string>()
@@ -401,6 +465,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       const hero = view.heroes?.[side]
       let mesh = heroes.get(side)
       if (!hero || reset || mesh && mesh.hero.kind !== hero.kind) {
+        mesh?.art.dispose()
         mesh?.group.removeFromParent()
         heroes.delete(side)
         mesh = undefined
@@ -420,9 +485,12 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
         levelBadge.position.set(-1.38, 0, .005)
         healthGroup.add(track, health, levelBadge)
         group.add(healthGroup)
+        const shadow = blobShadow(2.5)
+        shadow.position.y = -.05
+        group.add(shadow)
         group.position.set(hero.x, .15, hero.z)
         scene.add(group)
-        mesh = { art, group, motion: createHeroMotion(hero), hero, healthGroup, health, levelBadge, level: hero.level, hit: 0, defeated: hero.hp > 0 ? 0 : performance.now() }
+        mesh = { art, group, motion: createHeroMotion(hero), hero, healthGroup, health, levelBadge, shadow, level: hero.level, hit: 0, defeated: hero.hp > 0 ? 0 : performance.now() }
         heroes.set(side, mesh)
       }
       if (hero.hp <= 0 && mesh.hero.hp > 0) mesh.defeated = performance.now()
@@ -441,6 +509,17 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       mesh.motion.sync(hero, view.tick)
     }
   }
+  function disposeUnitMesh(id: number, mesh: UnitMesh) {
+    mesh.figure?.release()
+    ;(mesh.health.material as T.Material).dispose()
+    mesh.group.removeFromParent()
+    units.delete(id)
+  }
+  // Turret models are freshly merged per rebuild, so their geometry is ours to dispose.
+  function disposeModel(model: T.Object3D) {
+    model.traverse(child => { if (child instanceof T.Mesh) child.geometry.dispose() })
+    model.removeFromParent()
+  }
   function update(view: MatchView) {
     const now = performance.now()
     const inMatch = Boolean(root.closest('.in-match'))
@@ -450,6 +529,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       heroEffects.reset()
       damageNumbers.clear()
       for (const turret of turrets) turret.lastStrike = -1
+      for (const [id, mesh] of [...units]) disposeUnitMesh(id, mesh)
       const hero = view.heroes?.[view.side]
       fieldCamera.enter(inMatch, hero ?? { x: inMatch ? -sideDirection(view.side) * 39 : 0, z: 0 }, Boolean(hero))
       markerDirty = true
@@ -467,7 +547,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     syncHeroes(view, reset)
     heroEffects.overlays(view, now)
     dirty = true
-    if (inMatch && (view.units.length || view.heroes)) animatedUntil = now + 280
+    if (inMatch && (view.units.length || view.heroes)) animatedUntil = now + 420
     latest = view
     for (const center of centers) {
       const side = center.anchor.position.x < 0 ? 0 : 1
@@ -483,7 +563,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
         markerDirty = true
         renderer.shadowMap.needsUpdate = true
       }
-      center.marker.element.querySelector('em')!.style.width = `${Math.max(0, keep.hp / keep.maxHp * 100)}%`
+      if (center.marker.em) center.marker.em.style.width = `${Math.max(0, keep.hp / keep.maxHp * 100)}%`
     }
     for (const el of turrets) {
       const turret = view.turrets[el.side][el.slot]
@@ -502,7 +582,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       }
       const signature = `${turret.kind}-${turret.tier}-${turret.hp <= 0 && inMatch}`
       if (signature !== el.signature) {
-        el.model?.removeFromParent()
+        if (el.model) disposeModel(el.model)
         el.model = turretModel(el.side, turret.kind, turret.tier, turret.hp <= 0 && inMatch)
         el.model.position.x = el.x
         scene.add(el.model)
@@ -516,9 +596,11 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       }
       el.marker.y = turret.hp > 0 ? 4.35 + (turret.tier - 1) * .45 : 1.18
       el.marker.element.classList.toggle('ruined', turret.hp <= 0)
-      el.marker.element.querySelector('em')!.style.width = `${Math.max(0, turret.hp / turret.maxHp * 100)}%`
+      if (el.marker.em) el.marker.em.style.width = `${Math.max(0, turret.hp / turret.maxHp * 100)}%`
     }
     const active = new Set<number>()
+    const foes: [Unit[], Unit[]] = [[], []]
+    for (const unit of view.units) if (unit.hp > 0) foes[unit.side === 0 ? 1 : 0].push(unit)
     for (const unit of view.units) {
       active.add(unit.id)
       let mesh = units.get(unit.id)
@@ -527,32 +609,75 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
         const figure = createFigure(unit.kind, unit.side)
         const model = figure?.model ?? unitModel(unit.kind, unit.side)
         model.scale.setScalar(unit.kind === 'ram' ? 1.2 : 1.48)
-        model.rotation.y = unit.side === 0 ? 0 : Math.PI
+        const facing = unit.side === 0 ? 0 : Math.PI
+        model.rotation.y = facing
         group.position.set(unit.x, .15, unit.z)
         group.add(model)
-        const health = new T.Mesh(healthGeometry, healthMaterial[unit.side])
+        const healthMaterialClone = healthMaterial[unit.side].clone()
+        healthMaterialClone.transparent = true
+        healthMaterialClone.depthWrite = false
+        healthMaterialClone.opacity = 0
+        const health = new T.Mesh(healthGeometry, healthMaterialClone)
         health.position.y = unit.kind === 'cavalry' ? 4.70 : 3.30
+        health.visible = false
         group.add(health)
+        const shadow = blobShadow(unit.kind === 'ram' ? 2.6 : 1.35)
+        shadow.position.y = -.05
+        group.add(shadow)
         scene.add(group)
-        mesh = { figure, group, model, health, targetX: unit.x, targetZ: unit.z, unit, hit: 0 }
+        mesh = {
+          figure, group, model, health, shadow, unit, hit: 0, hurt: 0, tick: -1,
+          track: createTrack(unit.x, unit.z, now), facing, walk: 0, walkTarget: 0,
+          bar: 0, barTarget: 0, enemyAngle: null, removing: null,
+        }
         units.set(unit.id, mesh)
+      } else if (mesh.removing) {
+        mesh.removing = null
+        mesh.group.visible = true
+        mesh.group.scale.setScalar(1)
+        mesh.group.position.y = .15
+        mesh.model.rotation.z = 0
+        mesh.track = createTrack(unit.x, unit.z, now)
       }
       if (unit.strike && unit.strike.tick !== mesh.unit.strike?.tick) {
-        mesh.hit = performance.now()
-        if (unit.strike && (unit.kind === 'archer' || unit.kind === 'mage' || unit.kind === 'healer')) {
+        mesh.hit = now
+        if (unit.kind === 'archer' || unit.kind === 'mage' || unit.kind === 'healer') {
           const color = unit.kind === 'mage' ? 0xe2a0f3 : unit.kind === 'healer' ? 0xffdd89 : 0xe9ce9d
           shoot(unit.x, 2.05, unit.z, unit.strike, color, unit.kind === 'archer' ? 1.8 : 1.1)
         }
       }
-      mesh.targetX = unit.x
-      mesh.targetZ = unit.z
+      if (unit.hp < mesh.unit.hp) {
+        mesh.hit = now
+        mesh.hurt = now
+      }
+      if (view.tick !== mesh.tick) {
+        mesh.tick = view.tick
+        trackPush(mesh.track, unit.x, unit.z, now)
+        mesh.walkTarget = trackMoving(mesh.track, now) ? 1 : 0
+      }
+      let enemyAngle: number | null = null
+      let nearest = 4.4
+      for (const foe of foes[unit.side]) {
+        const gap = Math.hypot(foe.x - unit.x, foe.z - unit.z)
+        if (gap < nearest) {
+          nearest = gap
+          enemyAngle = unitHeading(foe.x - unit.x, foe.z - unit.z)
+        }
+      }
+      mesh.enemyAngle = enemyAngle
+      mesh.barTarget = unit.hp < unit.maxHp || now - mesh.hurt < 2400 ? 1 : 0
       mesh.unit = unit
       mesh.health.scale.x = Math.max(.03, unit.hp / unit.maxHp)
     }
-    for (const [id, mesh] of units) if (!active.has(id)) {
-      mesh.figure?.release()
-      mesh.group.removeFromParent()
-      units.delete(id)
+    for (const mesh of units.values()) if (!active.has(mesh.unit.id) && !mesh.removing) {
+      mesh.walkTarget = 0
+      mesh.barTarget = 0
+      mesh.shadow.visible = false
+      // Dead units are dropped from the snapshot before their hp reaches zero, so
+      // a damaged or recently-fighting unit that vanishes reads as a death while
+      // a healthy one that slips out of vision gets the quick fog fade.
+      const dead = mesh.unit.hp < mesh.unit.maxHp || now - mesh.hit < 900
+      mesh.removing = { mode: dead ? 'death' : 'fade', at: now }
     }
     for (const event of view.events) if (event.id > lastEvent) {
       if (view.tick - event.tick < 15) {
@@ -585,6 +710,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       } else if (moving) art.root.rotation.y = Math.atan2(travel.x, travel.z)
       art.update(delta / 1000, hero.hp <= 0 ? 'dead' : attacking ? 'attack' : moving ? 'move' : 'idle')
       healthGroup.quaternion.copy(camera.quaternion)
+      mesh.shadow.visible = hero.hp > 0
     }
     if (fieldCamera.update(delta / 1000, local?.motion.pose)) dirty = markerDirty = true
     const castingFx = heroEffects.animate(time)
@@ -613,7 +739,14 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       }
     })
     const hasMarkers = Boolean(focusPoint || hasHeroStatuses || ownIntent)
-    if (!dirty && !castingFx && !hasMarkers && !hasDamageNumbers && !pulses.length && !projectiles.length && !bombardMarkers.size && time > animatedUntil) return
+    let unitsAnimating = false
+    for (const mesh of units.values()) {
+      if (mesh.removing || Math.abs(mesh.walk - mesh.walkTarget) > .01 || Math.abs(mesh.bar - mesh.barTarget) > .01) {
+        unitsAnimating = true
+        break
+      }
+    }
+    if (!dirty && !castingFx && !hasMarkers && !hasDamageNumbers && !unitsAnimating && !pulses.length && !projectiles.length && !bombardMarkers.size && time > animatedUntil) return
     dirty = false
     const preview = heroAim ?? (ownIntent && local ? heroAimPreview(local.hero.kind, HERO[local.hero.kind].skills[ownIntent.skill]) : null)
     const aimTarget = heroAim
@@ -621,29 +754,61 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       : ownIntent
     heroEffects.aim(preview, local?.motion.pose, aimTarget, Boolean(ownIntent), latest?.side ?? 0)
     heroEffects.markers(focusPoint, heroMarkers, time)
-    const easing = 1 - Math.exp(-delta / 55)
-    for (const { figure, group, model, health, targetX, targetZ, unit, hit } of units.values()) {
-      const travel = targetX - group.position.x
-      const moving = Math.abs(travel) > .08
-      if (moving) model.rotation.y = travel > 0 ? 0 : Math.PI
-      group.position.x += (targetX - group.position.x) * easing
-      group.position.z += (targetZ - group.position.z) * easing
-      figure?.animate(moving, time - hit < 110, delta / 1000)
-      model.position.y = moving && !figure ? Math.abs(Math.sin(time / 76 + unit.id)) * .21 : 0
-      model.rotation.z = hit > 0 && time - hit < 160 ? Math.sin((time - hit) / 160 * Math.PI) * (unit.side === 0 ? -.17 : .17) : 0
+    const seconds = delta / 1000
+    for (const [id, mesh] of units) {
+      const { figure, group, model, health, unit, track } = mesh
+      if (mesh.removing) {
+        const duration = mesh.removing.mode === 'death' ? 340 : 190
+        const progress = clamp((time - mesh.removing.at) / duration, 0, 1)
+        const eased = 1 - (1 - progress) * (1 - progress)
+        model.position.y = 0
+        if (mesh.removing.mode === 'death') {
+          model.rotation.z = (unit.side === 0 ? -1 : 1) * eased * 1.45
+          group.position.y = .15 - eased * .55
+          group.scale.setScalar(1 - eased * .28)
+        } else {
+          group.position.y = .15 - eased * .5
+          group.scale.setScalar(1 - eased * .6)
+        }
+        health.visible = false
+        if (progress >= 1) disposeUnitMesh(id, mesh)
+        continue
+      }
+      trackSample(track, time, sample)
+      group.position.set(sample.x, .15, sample.z)
+      mesh.walk += (mesh.walkTarget - mesh.walk) * (1 - Math.exp(-seconds / .075))
+      const moving = mesh.walk > .5
+      let heading = mesh.facing
+      if (time - mesh.hit < 480 && unit.strike) {
+        heading = unitHeading(unit.strike.x - sample.x, unit.strike.z - sample.z)
+      } else if (mesh.walkTarget > .5) {
+        const dx = track.toX - track.fromX
+        const dz = track.toZ - track.fromZ
+        if (dx * dx + dz * dz > 1e-6) heading = unitHeading(dx, dz)
+      } else if (mesh.enemyAngle !== null) {
+        heading = mesh.enemyAngle
+      }
+      mesh.facing = turnToward(mesh.facing, heading, seconds)
+      model.rotation.y = mesh.facing
+      figure?.animate(moving, time - mesh.hit < 110, seconds)
+      model.position.y = !figure ? Math.abs(Math.sin(time / 76 + unit.id)) * .21 * mesh.walk : 0
+      model.rotation.z = time - mesh.hit < 160 ? Math.sin((time - mesh.hit) / 160 * Math.PI) * (unit.side === 0 ? -.17 : .17) : 0
       health.quaternion.copy(camera.quaternion)
+      mesh.bar += (mesh.barTarget - mesh.bar) * (1 - Math.exp(-seconds / .18))
+      ;(health.material as T.MeshBasicMaterial).opacity = mesh.bar
+      health.visible = mesh.bar > .015
     }
     for (let index = pulses.length - 1; index >= 0; index--) {
       const current = pulses[index]
       const progress = (time - current.start) / current.duration
       if (progress >= 1) {
         current.mesh.removeFromParent()
-        ;(current.mesh.material as T.Material).dispose()
+        pulsePool.push({ mesh: current.mesh, material: current.material })
         pulses.splice(index, 1)
       } else {
         current.mesh.position.set(current.x, .30, 0)
         current.mesh.scale.setScalar(.33 + progress * current.scale)
-        ;(current.mesh.material as T.MeshBasicMaterial).opacity = (1 - progress) * .84
+        current.material.opacity = (1 - progress) * .84
       }
     }
     for (let index = projectiles.length - 1; index >= 0; index--) {
@@ -651,7 +816,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       const progress = (time - shot.start) / shot.duration
       if (progress >= 1) {
         shot.mesh.removeFromParent()
-        ;(shot.mesh.material as T.Material).dispose()
+        projectilePool.push(shot)
         projectiles.splice(index, 1)
       } else {
         shot.mesh.position.lerpVectors(shot.from, shot.to, progress)
@@ -696,10 +861,27 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       heroEffects.dispose()
       damageNumbers.dispose()
       pointInput.dispose()
-      for (const mesh of units.values()) mesh.figure?.release()
+      for (const [id, mesh] of [...units]) disposeUnitMesh(id, mesh)
+      for (const mesh of heroes.values()) mesh.art.dispose()
+      for (const turret of turrets) if (turret.model) disposeModel(turret.model)
       heroHealthTrackGeometry.dispose()
       heroHealthTrackMaterial.dispose()
+      heroHealthGeometry.dispose()
       heroLevelGeometry.dispose()
+      healthGeometry.dispose()
+      healthMaterial[0].dispose()
+      healthMaterial[1].dispose()
+      blobTexture.dispose()
+      blobGeometry.dispose()
+      blobMaterial.dispose()
+      projectileGeometry.dispose()
+      for (const mat of projectileMaterials.values()) mat.dispose()
+      for (const slot of pulsePool) slot.material.dispose()
+      for (const ring of bombardMarkers.values()) ring.removeFromParent()
+      bombardMarkers.clear()
+      warningMaterial.dispose()
+      ;(reticle.material as T.Material).dispose()
+      pulseGeometry.dispose()
       for (const mat of levelMaterials.values()) {
         mat.map?.dispose()
         mat.dispose()

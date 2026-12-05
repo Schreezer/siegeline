@@ -8,10 +8,12 @@ export type HeroMotion = 'idle' | 'move' | 'attack' | 'dead'
 export interface HeroInstance {
   root: T.Group
   update(dt: number, motion: HeroMotion): void
+  dispose(): void
 }
 type HeroSource = { scene: T.Group; animations: T.AnimationClip[] }
 type Rig = {
   group: T.Group
+  root: T.Object3D
   mixer: T.AnimationMixer
   actions: Partial<Record<HeroMotion, T.AnimationAction>>
   current?: T.AnimationAction
@@ -183,7 +185,7 @@ function createRig(source: HeroSource, kind: HeroKind, side: Side): Rig {
     action.clampWhenFinished = motion === 'dead'
     actions[motion] = action
   }
-  return { group, mixer, actions }
+  return { group, root: figure, mixer, actions }
 }
 function play(rig: Rig, motion: HeroMotion) {
   const next = rig.actions[motion] ?? rig.actions.idle
@@ -277,8 +279,9 @@ export function createHeroArt() {
       let motion: HeroMotion = 'idle'
       let time = 0
       let fall = 0
+      let disposed = false
       void loadHero(kind).then(source => {
-        if (!source) return
+        if (!source || disposed) return
         rig = createRig(source, kind, side)
         root.add(rig.group)
         fallback.root.visible = false
@@ -297,6 +300,12 @@ export function createHeroArt() {
             play(rig, motion)
             rig.mixer.update(step)
           }
+        },
+        dispose() {
+          disposed = true
+          if (!rig) return
+          rig.mixer.stopAllAction()
+          rig.mixer.uncacheRoot(rig.root)
         },
       }
     },
