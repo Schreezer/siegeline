@@ -166,6 +166,7 @@ export interface GameEvent {
   tick: number
   kind: GameEventKind
   side?: Side
+  skill?: HeroSkill
   x?: number
   z?: number
   visibleIds?: Pair<number>

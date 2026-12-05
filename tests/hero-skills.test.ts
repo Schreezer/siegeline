@@ -580,3 +580,82 @@ test('normalizeGame defaults missing heroZones and legacy pendingCast fields', (
   assert.equal(state.heroes![0].pendingCast?.originZ, state.heroes![0].z)
   assert.equal(state.heroes![0].pendingCast?.resolveAt, 25)
 })
+
+test('heroSkill events carry the skill index in state and matchView', () => {
+  const state = heroGame('ranger', 'vanguard')
+  state.tick = 10
+  silenceTurrets(state)
+  const ranger = setHeroLevel(state, 0, 4)
+  placeHero(state, 0, 0, 0)
+  placeHero(state, 1, 8, 0) // Visible to side 0 and sees side 0
+  ranger.nextAttack = 999
+  hero(state, 1).nextAttack = 999
+
+  for (const skill of [0, 1, 2, 3] as const) {
+    ranger.cooldowns = [0, 0, 0, 0]
+    assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill, x: 4, z: 0 }).ok, true)
+    const resolveAt = ranger.pendingCast!.resolveAt
+    stepTo(state, resolveAt)
+    const rawEvent = state.events.findLast(event => event.kind === 'heroSkill')
+    assert.ok(rawEvent)
+    assert.equal(rawEvent.skill, skill)
+    assert.equal(rawEvent.side, 0)
+
+    const ownView = matchView(state, 0)
+    assert.equal(ownView.events.findLast(event => event.kind === 'heroSkill')?.skill, skill)
+    const enemyView = matchView(state, 1)
+    assert.equal(enemyView.events.findLast(event => event.kind === 'heroSkill')?.skill, skill)
+  }
+})
+
+test('matchView exposes HeroView.taunting for own and visible enemy only without leaking timers', () => {
+  const state = heroGame('vanguard', 'ranger')
+  state.tick = 10
+  silenceTurrets(state)
+  const vanguard = setHeroLevel(state, 0, 4)
+  placeHero(state, 0, -25, 0) // Outside enemy outer turret vision
+  const ranger = placeHero(state, 1, -15, 0) // Within hero vision (10 <= 19)
+  vanguard.nextAttack = 999
+  ranger.nextAttack = 999
+
+  assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 3, x: -25, z: 0 }).ok, true)
+  stepTo(state, 15) // Bastion Challenge resolves: tauntUntil = 50, tauntRadius = 7
+
+  const ownView = matchView(state, 0)
+  assert.equal(ownView.heroes?.[0]?.taunting, true)
+
+  const enemyView = matchView(state, 1)
+  assert.equal(enemyView.heroes?.[0]?.taunting, true)
+  assert.equal(enemyView.heroes?.[0]?.tauntUntil, undefined)
+  assert.equal(enemyView.heroes?.[0]?.tauntRadius, undefined)
+
+  // Move enemy far away so Vanguard is in fog: enemy view hides Vanguard completely.
+  placeHero(state, 1, 55, 0)
+  const foggedView = matchView(state, 1)
+  assert.equal(foggedView.heroes?.[0], null)
+
+  // After taunt expires, taunting is no longer set on either view.
+  placeHero(state, 1, -15, 0)
+  stepTo(state, 50)
+  assert.equal(matchView(state, 0).heroes?.[0]?.taunting, undefined)
+  assert.equal(matchView(state, 1).heroes?.[0]?.taunting, undefined)
+})
+
+test('heroDown event includes bounty gold when an enemy hero is slain', () => {
+  const state = heroGame('arcanist', 'ranger')
+  state.tick = 10
+  silenceTurrets(state)
+  const arcanist = placeHero(state, 0, 0, 0)
+  const ranger = setHeroLevel(state, 1, 4) // Bounty = 30 + 8 * 4 = 62
+  placeHero(state, 1, 5, 0)
+  ranger.hp = 20
+  arcanist.nextAttack = 999
+  ranger.nextAttack = 999
+
+  assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 0, x: 5, z: 0 }).ok, true)
+  stepTo(state, 16)
+  const down = state.events.findLast(event => event.kind === 'heroDown')
+  assert.ok(down)
+  assert.equal(down.side, 1)
+  assert.match(down.text, /\(\+62g\)/)
+})

@@ -1,6 +1,6 @@
 import { otherSide } from './catalog.js'
 import type { Difficulty } from './difficulty.js'
-import { HERO, isHeroShielded, isHeroSlowed, isHeroStunned, lineDirection } from './heroes.js'
+import { HERO, isHeroShielded, isHeroSlowed, isHeroStunned, isHeroTaunting, lineDirection } from './heroes.js'
 import type { Command, GameState, GeneralReply, Hero, HeroKind, HeroPendingCast, HeroPoint, HeroSkill, Keep, Pair, Personality, Player, Side, Strike, Turret } from './types.js'
 import { inVision, visionFor, type Vision } from './vision.js'
 
@@ -22,6 +22,7 @@ export interface HeroView extends Omit<Hero, 'pendingCast' | 'focus'> {
   stunned?: boolean
   slowed?: boolean
   shielded?: boolean
+  taunting?: boolean
 }
 export interface MatchView extends Omit<GameState, 'players' | 'nextId' | 'nextVisibleEventId' | 'heroes' | 'keeps' | 'turrets'> {
   side: Side
@@ -140,6 +141,7 @@ export function matchView(state: GameState, side: Side): MatchView {
     const stunned = isHeroStunned(unit, state.tick)
     const slowed = isHeroSlowed(unit, state.tick)
     const shielded = isHeroShielded(unit, state.tick)
+    const taunting = isHeroTaunting(unit, state.tick)
     if (id === side) {
       const { pendingCast: _pendingCast, focus: _focus, ...ownHero } = unit
       const fp = focusPoint(unit)
@@ -153,6 +155,7 @@ export function matchView(state: GameState, side: Side): MatchView {
         ...(stunned ? { stunned: true } : {}),
         ...(slowed ? { slowed: true } : {}),
         ...(shielded ? { shielded: true } : {}),
+        ...(taunting ? { taunting: true } : {}),
       }
     }
     if (!sees(unit.x, unit.z)) return null
@@ -168,6 +171,7 @@ export function matchView(state: GameState, side: Side): MatchView {
       ...(stunned ? { stunned: true } : {}),
       ...(slowed ? { slowed: true } : {}),
       ...(shielded ? { shielded: true } : {}),
+      ...(taunting ? { taunting: true } : {}),
     }
   }
   const publicPlayer = (id: Side): PublicPlayer => {

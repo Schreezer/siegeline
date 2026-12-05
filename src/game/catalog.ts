@@ -1,4 +1,4 @@
-import type { Ability, Composition, Doctrine, GameEventKind, GameState, HeroPoint, Phase, Player, Side, Tier, TurretKind, TurretSlot, UnitKind, Upgrade } from './types.js'
+import type { Ability, Composition, Doctrine, GameEventKind, GameState, HeroPoint, HeroSkill, Phase, Player, Side, Tier, TurretKind, TurretSlot, UnitKind, Upgrade } from './types.js'
 import { inVision, visionFor } from './vision.js'
 
 export const TICK_RATE = 10
@@ -94,7 +94,7 @@ export const keepVulnerability = (tick: number) => tick >= SUDDEN_AT
   : Math.min(1, .08 + (tick / (23 * 60 * TICK_RATE)) ** 2 * .92)
 export const getPhase = (tick: number): Phase => tick >= SUDDEN_AT ? 'sudden' : tick >= OVERTIME_AT ? 'overtime'
   : tick >= 12 * 60 * TICK_RATE ? 'late' : tick >= 4 * 60 * TICK_RATE ? 'mid' : 'opening'
-export function emit(state: GameState, kind: GameEventKind, text: string, side?: Side, x?: number, z?: number) {
+export function emit(state: GameState, kind: GameEventKind, text: string, side?: Side, x?: number, z?: number, skill?: HeroSkill) {
   let witnesses = side === undefined ? 0 : 1 << side
   if (kind === 'victory' || kind === 'phase') witnesses = 3
   else if (x !== undefined && kind !== 'orders' && kind !== 'starved' && kind !== 'wave' && kind !== 'release' && kind !== 'heroRecall' && kind !== 'heroLevel') {
@@ -107,7 +107,7 @@ export function emit(state: GameState, kind: GameEventKind, text: string, side?:
   }
   const visibleIds: [number, number] = [0, 0]
   for (const viewer of SIDES) if (witnesses & (1 << viewer)) visibleIds[viewer] = state.nextVisibleEventId[viewer]++
-  state.events.push({ id: state.nextId++, tick: state.tick, kind, text, side, x, z, visibleIds })
+  state.events.push({ id: state.nextId++, tick: state.tick, kind, text, side, ...(skill !== undefined ? { skill } : {}), x, z, visibleIds })
   if (state.events.length > 84) {
     state.events = state.events.filter(event => SIDES.some(viewer => {
       const id = event.visibleIds?.[viewer] ?? 0

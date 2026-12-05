@@ -479,7 +479,7 @@ function creditUnitKill(state: GameState, unit: Unit, damageBySide: Map<Side, nu
 }
 
 function creditHeroKill(state: GameState, hero: Hero, damageBySide: Map<Side, number> | undefined) {
-  if (!damageBySide) return
+  if (!damageBySide) return 0
   let credit: Side | null = null
   let best = 0
   for (const side of SIDES) {
@@ -489,12 +489,14 @@ function creditHeroKill(state: GameState, hero: Hero, damageBySide: Map<Side, nu
       credit = side
     }
   }
-  if (credit === null || credit === hero.side) return
+  if (credit === null || credit === hero.side) return 0
   const player = state.players[credit]
+  const bounty = heroBountyGold(hero.level)
   player.stats.kills += 1
-  player.gold = quantize(player.gold + heroBountyGold(hero.level))
+  player.gold = quantize(player.gold + bounty)
   const killerHero = state.heroes?.[credit]
   if (killerHero) grantHeroXp(state, killerHero, heroKillXp(hero.level))
+  return bounty
 }
 
 function resolveDamage(
@@ -579,7 +581,7 @@ function resolveDamage(
   for (const hero of state.heroes ?? []) {
     if (!heroWasAlive.get(hero) || hero.hp > EPSILON) continue
     hero.hp = 0
-    creditHeroKill(state, hero, damageByHero.get(hero))
+    const bounty = creditHeroKill(state, hero, damageByHero.get(hero))
     hero.respawnAt = state.tick + heroRespawnTicks(hero.level)
     hero.destination = { x: hero.x, z: hero.z }
     delete hero.pendingCast
@@ -589,7 +591,7 @@ function resolveDamage(
     delete hero.hasteUntil
     clearHeroStatuses(hero)
     delete hero.strike
-    emit(state, 'heroDown', `${heroTitle(hero)} falls`, hero.side, hero.x, hero.z)
+    emit(state, 'heroDown', bounty > 0 ? `${heroTitle(hero)} slain (+${bounty}g)` : `${heroTitle(hero)} falls`, hero.side, hero.x, hero.z)
   }
 
   for (const hero of state.heroes ?? []) {

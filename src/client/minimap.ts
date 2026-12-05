@@ -1,5 +1,7 @@
+import { TICK_RATE, otherSide } from '../game/catalog.js'
 import type { MatchView } from '../game/protocol.js'
-import type { HeroPoint } from '../game/types.js'
+import type { HeroPoint, Side } from '../game/types.js'
+import { heroSpawnPoint, updateEnemyGhost, type EnemyGhostDisplay, type EnemyGhostMemory } from './hero-readability.js'
 
 const WIDTH = 320
 const HEIGHT = 82
@@ -17,6 +19,11 @@ export function createMinimap(host: HTMLButtonElement, focus: (point: HeroPoint)
   host.append(canvas)
   const ctx = canvas.getContext('2d')
   let view: MatchView | null = null
+  let ghostMemory: EnemyGhostMemory | null = null
+  let ghostDisplay: EnemyGhostDisplay | null = null
+  let lastSide: Side | null = null
+  let lastTick = -1
+
   function draw(center?: HeroPoint) {
     if (!ctx || !view || host.hidden) return
     ctx.globalAlpha = 1
@@ -51,6 +58,30 @@ export function createMinimap(host: HTMLButtonElement, focus: (point: HeroPoint)
       ctx.fillStyle = TEAM[unit.side]
       ctx.fillRect(xPixel(unit.x) - 1.5, zPixel(unit.z) - 1.5, 3, 3)
     }
+    if (ghostDisplay) {
+      const enemySide = otherSide(view.side)
+      const gx = xPixel(ghostDisplay.x)
+      const gz = zPixel(ghostDisplay.z)
+      ctx.save()
+      ctx.globalAlpha = .82 * ghostDisplay.alpha
+      ctx.fillStyle = TEAM[enemySide]
+      ctx.beginPath()
+      ctx.arc(gx, gz, 5.5, 0, 2 * Math.PI)
+      ctx.globalAlpha = .22 * ghostDisplay.alpha
+      ctx.fill()
+      ctx.globalAlpha = .9 * ghostDisplay.alpha
+      ctx.strokeStyle = TEAM[enemySide]
+      ctx.lineWidth = 1.5
+      ctx.setLineDash([2.5, 2])
+      ctx.stroke()
+      ctx.setLineDash([])
+      ctx.fillStyle = '#ffe3cc'
+      ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText('?', gx, gz + .5)
+      ctx.restore()
+    }
     for (const hero of view.heroes ?? []) {
       if (!hero || hero.hp <= 0) continue
       ctx.fillStyle = TEAM[hero.side]
@@ -59,6 +90,29 @@ export function createMinimap(host: HTMLButtonElement, focus: (point: HeroPoint)
       ctx.fill()
       ctx.strokeStyle = '#f7e4ba'
       ctx.stroke()
+    }
+    const ownHero = view.heroes?.[view.side]
+    if (ownHero && ownHero.hp <= 0 && ownHero.respawnAt > view.tick) {
+      const spawn = heroSpawnPoint(view.side)
+      const sx = xPixel(spawn.x)
+      const sz = zPixel(spawn.z)
+      const seconds = Math.max(0, Math.ceil((ownHero.respawnAt - view.tick) / TICK_RATE))
+      ctx.save()
+      ctx.fillStyle = 'rgba(20, 22, 19, 0.92)'
+      ctx.beginPath()
+      ctx.arc(sx, sz, 11, 0, 2 * Math.PI)
+      ctx.fill()
+      ctx.strokeStyle = TEAM[view.side]
+      ctx.lineWidth = 1.5
+      ctx.setLineDash([3, 2])
+      ctx.stroke()
+      ctx.setLineDash([])
+      ctx.fillStyle = '#f8e7cd'
+      ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(`${seconds}s`, sx, sz + .5)
+      ctx.restore()
     }
     if (center) {
       ctx.strokeStyle = '#f6d995'
@@ -78,5 +132,16 @@ export function createMinimap(host: HTMLButtonElement, focus: (point: HeroPoint)
       z: ((event.clientY - rect.top) / rect.height - .5) * Z_SPAN,
     })
   })
-  return { update(next: MatchView, center?: HeroPoint) { view = next; draw(center) } }
+  return {
+    update(next: MatchView, center?: HeroPoint) {
+      const reset = lastSide !== next.side || next.tick < lastTick
+      lastSide = next.side
+      lastTick = next.tick
+      const updated = updateEnemyGhost(ghostMemory, next, performance.now(), reset)
+      ghostMemory = updated.memory
+      ghostDisplay = updated.ghost
+      view = next
+      draw(center)
+    },
+  }
 }

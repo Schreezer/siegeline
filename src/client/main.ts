@@ -17,6 +17,7 @@ import { createConnection, createHostedConnection } from './connection.js'
 import { createConsole } from './console.js'
 import { heroAimPreview } from './hero-effects.js'
 import { createHeroHud } from './hero-hud.js'
+import { formatFeedEvent } from './hero-readability.js'
 import { createMinimap } from './minimap.js'
 import { createPlanner } from './plans.js'
 import { recordedSpeechRecognition, recordingFormat, uploadRecording } from './recorded-speech.js'
@@ -483,8 +484,9 @@ function updateFeed(view: MatchView) {
     const time = document.createElement('time')
     time.textContent = mmss(Math.floor(event.tick / TICK_RATE))
     const label = document.createElement('span')
-    label.textContent = event.side === undefined ? event.text : `${event.side === view.side ? 'You' : 'Rival'} · ${event.text}`
-    if (event.kind === 'turretDown') item.className = 'critical'
+    const formatted = formatFeedEvent(event, view)
+    label.textContent = formatted.text
+    if (formatted.tone !== 'normal') item.className = formatted.tone
     item.append(time, label)
     return item
   })

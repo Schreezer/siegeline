@@ -2,12 +2,14 @@ import { TICK_RATE } from '../game/catalog.js'
 import { HERO, HERO_MAX_LEVEL, HERO_RECALL_TICKS, HERO_ULT_UNLOCK_LEVEL, heroSkillUnlocked, heroXpProgress } from '../game/heroes.js'
 import type { HeroView } from '../game/protocol.js'
 import type { HeroSkill } from '../game/types.js'
+import { activeHeroStatuses, cooldownFraction } from './hero-readability.js'
 
 const KEYS = ['Q', 'W', 'E', 'R'] as const
 const SKILLS = [0, 1, 2, 3] as const
 
 export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => void, recall: () => void) {
   root.innerHTML = `<div class="hero-vitals"><div class="hero-identity"><b class="hero-level"></b><strong></strong></div><span></span><button type="button" class="hero-recall" title="Channel for 4s to return to your gate (B)" aria-label="Recall to gate (B)"><kbd>B</kbd> Recall</button><div class="hero-health"><i></i></div><div class="hero-xp"><i></i></div><div class="hero-recall-bar" hidden><i></i><span></span></div></div>
+    <div class="hero-statuses" aria-label="Hero statuses" hidden></div>
     <div class="hero-skills">${KEYS.map(key => `<button type="button"><kbd>${key}</kbd><span></span><small></small></button>`).join('')}</div>`
   const levelBadge = root.querySelector<HTMLElement>('.hero-level')!
   const name = root.querySelector<HTMLElement>('.hero-vitals strong')!
@@ -19,18 +21,27 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
   const recallBar = root.querySelector<HTMLElement>('.hero-recall-bar')!
   const recallFill = recallBar.querySelector<HTMLElement>('i')!
   const recallText = recallBar.querySelector<HTMLElement>('span')!
+  const statusRow = root.querySelector<HTMLElement>('.hero-statuses')!
   const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('.hero-skills button'))
   const labels = buttons.map(button => button.querySelector('span')!)
   const timers = buttons.map(button => button.querySelector('small')!)
   let lastKind: HeroView['kind'] | null = null
   let lastUltLocked: boolean | null = null
+  let lastStatusKey = ''
   for (const skill of SKILLS) buttons[skill].addEventListener('click', () => select(skill))
   recallButton.addEventListener('click', recall)
 
   return {
     update(hero: HeroView | null, tick: number, armed: HeroSkill | null, ended: boolean) {
       root.hidden = !hero
-      if (!hero) return
+      if (!hero) {
+        if (lastStatusKey) {
+          lastStatusKey = ''
+          statusRow.hidden = true
+          statusRow.replaceChildren()
+        }
+        return
+      }
       const ultLocked = !heroSkillUnlocked(hero, 3)
       if (hero.kind !== lastKind) {
         lastKind = hero.kind
@@ -68,11 +79,27 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
         recallFill.style.width = `${progress * 100}%`
         recallText.textContent = `Recalling ${(remaining / TICK_RATE).toFixed(1)}s`
       }
+      const statuses = activeHeroStatuses(hero, tick)
+      const statusKey = statuses.map(status => status.key).join(',')
+      if (statusKey !== lastStatusKey) {
+        lastStatusKey = statusKey
+        statusRow.hidden = statuses.length === 0
+        statusRow.replaceChildren(...statuses.map(status => {
+          const chip = document.createElement('span')
+          chip.className = `hero-status status-${status.key}`
+          chip.textContent = status.label
+          return chip
+        }))
+      }
       for (const skill of SKILLS) {
+        const spec = HERO[hero.kind].skills[skill]
         const locked = !heroSkillUnlocked(hero, skill)
         const remaining = Math.max(0, Math.ceil((hero.cooldowns[skill] - tick) / TICK_RATE))
+        const fraction = locked ? 0 : cooldownFraction(hero.cooldowns[skill], tick, spec.cooldown)
         timers[skill].textContent = locked ? `Lv ${HERO_ULT_UNLOCK_LEVEL}` : remaining ? `${remaining}s` : ''
         buttons[skill].classList.toggle('locked', locked)
+        buttons[skill].classList.toggle('cooling', fraction > 0)
+        buttons[skill].style.setProperty('--cd', fraction.toFixed(4))
         buttons[skill].disabled = dead || ended || locked || remaining > 0
         buttons[skill].setAttribute('aria-pressed', String(armed === skill))
       }

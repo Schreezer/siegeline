@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { KEEP_X, TURRET_NAMES, UNIT, direction as sideDirection } from '../game/catalog.js'
+import { KEEP_X, TICK_RATE, TURRET_NAMES, UNIT, direction as sideDirection } from '../game/catalog.js'
 import { HERO, HERO_DEPTH, lineDirection } from '../game/heroes.js'
 import type { HeroView, MatchView } from '../game/protocol.js'
 import type { GameEvent, HeroPoint, Side, Strike, TurretSlot, Unit } from '../game/types.js'
@@ -9,9 +9,11 @@ import { createFigure, loadFigures } from './figures.js'
 import { faction, keepModel, material, piece, turretModel, unitModel } from './geometry.js'
 import { createBattleFog } from './battle-fog.js'
 import { battleCamera, bindBattleInput, type ArenaInput } from './camera.js'
+import { createDamageNumbers } from './damage-numbers.js'
 import { createHeroArt } from './hero-art.js'
-import { createHeroEffects, heroAimPreview, type HeroAimPreview } from './hero-effects.js'
+import { HERO_COLORS, createHeroEffects, heroAimPreview, type HeroAimPreview, type HeroMarkerState } from './hero-effects.js'
 import { createHeroMotion } from './hero-motion.js'
+import { detectDashTrail, diffDamageNumbers, windupProgress, type DashSegment } from './hero-readability.js'
 
 type Target = { x: number; slot?: TurretSlot }
 type Marker = { element: HTMLElement; x: number; y: number; z: number }
@@ -230,6 +232,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
   const fieldFog = createBattleFog(scene)
   const heroArt = createHeroArt()
   const heroEffects = createHeroEffects(scene)
+  const damageNumbers = createDamageNumbers(root)
 
   const labels = document.createElement('div')
   labels.className = 'arena-labels'
@@ -439,22 +442,32 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     }
   }
   function update(view: MatchView) {
+    const now = performance.now()
     const inMatch = Boolean(root.closest('.in-match'))
     const reset = !latest || inMatch !== wasInMatch || view.side !== latest.side || view.tick < latest.tick
     if (reset) {
       lastEvent = 0
+      heroEffects.reset()
+      damageNumbers.clear()
       for (const turret of turrets) turret.lastStrike = -1
       const hero = view.heroes?.[view.side]
       fieldCamera.enter(inMatch, hero ?? { x: inMatch ? -sideDirection(view.side) * 39 : 0, z: 0 }, Boolean(hero))
       markerDirty = true
+    } else if (latest) {
+      for (const side of [0, 1] as const) {
+        const dash = detectDashTrail(latest.heroes?.[side], view.heroes?.[side])
+        if (dash) heroEffects.dash(dash, now)
+      }
+      const deltas = diffDamageNumbers(latest, view)
+      if (deltas.length) damageNumbers.push(deltas, now)
     }
     wasInMatch = inMatch
     syncBombards(view)
     fieldFog.update(view.visibility, inMatch && view.winner === null)
     syncHeroes(view, reset)
-    heroEffects.overlays(view)
+    heroEffects.overlays(view, now)
     dirty = true
-    if (inMatch && (view.units.length || view.heroes)) animatedUntil = performance.now() + 280
+    if (inMatch && (view.units.length || view.heroes)) animatedUntil = now + 280
     latest = view
     for (const center of centers) {
       const side = center.anchor.position.x < 0 ? 0 : 1
@@ -544,7 +557,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     for (const event of view.events) if (event.id > lastEvent) {
       if (view.tick - event.tick < 15) {
         pulse(event)
-        heroEffects.event(event, performance.now())
+        heroEffects.event(event, now, view)
       }
       lastEvent = event.id
     }
@@ -577,19 +590,37 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     const castingFx = heroEffects.animate(time)
     const ownIntent = !heroAim && local && local.hero.hp > 0 ? local.hero.castIntent : undefined
     const focusPoint = local?.hero.hp ? local.hero.focusPoint : undefined
-    const recalling: [HeroPoint | null, HeroPoint | null] = [
-      heroes.get(0)?.hero.recalling ? heroes.get(0)!.motion.pose : null,
-      heroes.get(1)?.hero.recalling ? heroes.get(1)!.motion.pose : null,
-    ]
-    const hasMarkers = Boolean(focusPoint || recalling[0] || recalling[1] || ownIntent)
-    if (!dirty && !castingFx && !hasMarkers && !pulses.length && !projectiles.length && !bombardMarkers.size && time > animatedUntil) return
+    const markerState = (side: Side): HeroMarkerState | null => {
+      const mesh = heroes.get(side)
+      if (!mesh || mesh.hero.hp <= 0) return null
+      return {
+        pose: mesh.motion.pose,
+        recalling: Boolean(mesh.hero.recalling),
+        shielded: Boolean(mesh.hero.shielded),
+        stunned: Boolean(mesh.hero.stunned),
+        slowed: Boolean(mesh.hero.slowed),
+        taunting: Boolean(mesh.hero.taunting),
+      }
+    }
+    const heroMarkers: [HeroMarkerState | null, HeroMarkerState | null] = [markerState(0), markerState(1)]
+    const hasHeroStatuses = heroMarkers.some(m => m && (m.recalling || m.shielded || m.stunned || m.slowed || m.taunting))
+    const hasDamageNumbers = damageNumbers.update(time, (x, y, z) => {
+      projected.set(x, y, z).project(camera)
+      return {
+        x: (projected.x / 2 + .5) * width,
+        y: (.5 - projected.y / 2) * height,
+        visible: projected.z >= -1 && projected.z <= 1 && Math.abs(projected.x) <= 1.06 && Math.abs(projected.y) <= 1.08,
+      }
+    })
+    const hasMarkers = Boolean(focusPoint || hasHeroStatuses || ownIntent)
+    if (!dirty && !castingFx && !hasMarkers && !hasDamageNumbers && !pulses.length && !projectiles.length && !bombardMarkers.size && time > animatedUntil) return
     dirty = false
     const preview = heroAim ?? (ownIntent && local ? heroAimPreview(local.hero.kind, HERO[local.hero.kind].skills[ownIntent.skill]) : null)
     const aimTarget = heroAim
       ? (hovered && { x: clamp(hovered.x, -KEEP_X, KEEP_X), z: clamp(hovered.z, -HERO_DEPTH, HERO_DEPTH) })
       : ownIntent
     heroEffects.aim(preview, local?.motion.pose, aimTarget, Boolean(ownIntent), latest?.side ?? 0)
-    heroEffects.markers(focusPoint, recalling, time)
+    heroEffects.markers(focusPoint, heroMarkers, time)
     const easing = 1 - Math.exp(-delta / 55)
     for (const { figure, group, model, health, targetX, targetZ, unit, hit } of units.values()) {
       const travel = targetX - group.position.x
@@ -663,6 +694,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       resize.disconnect()
       fieldFog.dispose()
       heroEffects.dispose()
+      damageNumbers.dispose()
       pointInput.dispose()
       for (const mesh of units.values()) mesh.figure?.release()
       heroHealthTrackGeometry.dispose()
@@ -679,12 +711,17 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     },
   }
 }
+function hexRgba(hex: number, alpha: number) {
+  return `rgba(${(hex >> 16) & 255}, ${(hex >> 8) & 255}, ${hex & 255}, ${alpha})`
+}
 function createFallback(root: HTMLElement, select: (target: Target) => void, controls: ArenaInput) {
   const canvas = document.createElement('canvas')
   canvas.className = 'arena-canvas'
   canvas.setAttribute('aria-label', 'Live battlefield')
   root.prepend(canvas)
+  const damageNumbers = createDamageNumbers(root)
   let view: MatchView | null = null
+  let viewTime = 0
   let inMatch = false
   let aiming = false
   let heroAim: HeroAimPreview | null = null
@@ -697,6 +734,7 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
   const fieldCamera = battleCamera()
   const projected = new T.Vector3()
   const actors = new Map<Side, ReturnType<typeof createHeroMotion>>()
+  const trails: Array<{ segment: DashSegment; start: number }> = []
   const input = bindBattleInput(canvas, fieldCamera, () => inMatch, (point, button, touch) => {
     if (!view) return
     const primary = button === 0 || touch
@@ -717,10 +755,19 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
     const local = view && actors.get(view.side)
     for (const [side, actor] of actors) actor.update(delta, time, side === view?.side, view?.winner === null)
     const moved = fieldCamera.update(delta, local ? local.pose : undefined)
-    if (!ctx || !view || (!dirty && !moved && !actors.size)) return
-    dirty = false
     const width = canvas.width
     const height = canvas.height
+    const hasDamage = damageNumbers.update(time, (x, y, z) => {
+      projected.set(x, y, z).project(fieldCamera.camera)
+      return {
+        x: width * (.5 + projected.x / 2),
+        y: height * (.5 - projected.y / 2),
+        visible: projected.z >= -1 && projected.z <= 1 && Math.abs(projected.x) <= 1.06 && Math.abs(projected.y) <= 1.08,
+      }
+    })
+    const hasFx = Boolean(view && (view.heroZones.length || trails.length || view.heroes?.some(h => h && (h.windup || h.shielded || h.stunned || h.slowed || h.taunting || h.recalling))))
+    if (!ctx || !view || (!dirty && !moved && !actors.size && !hasFx && !hasDamage)) return
+    dirty = false
     const screen = (x: number, z: number, y = 0) => {
       projected.set(x, y, z).project(fieldCamera.camera)
       return { x: width * (.5 + projected.x / 2), y: height * (.5 - projected.y / 2) }
@@ -759,6 +806,91 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
     ctx.fillStyle = '#948064'
     lane()
     ctx.restore()
+    function lineRect(origin: HeroPoint, to: HeroPoint, side: Side, length: number, lineWidth: number) {
+      const { ux, uz } = lineDirection(origin, to, side)
+      const px = -uz * (lineWidth / 2)
+      const pz = ux * (lineWidth / 2)
+      const corners = [
+        screen(origin.x + px, origin.z + pz),
+        screen(origin.x + ux * length + px, origin.z + uz * length + pz),
+        screen(origin.x + ux * length - px, origin.z + uz * length - pz),
+        screen(origin.x - px, origin.z - pz),
+      ]
+      ctx!.beginPath()
+      ctx!.moveTo(corners[0].x, corners[0].y)
+      for (let i = 1; i < 4; i++) ctx!.lineTo(corners[i].x, corners[i].y)
+      ctx!.closePath()
+    }
+    const pulse = .5 + .5 * Math.sin(time / 180)
+    for (const zone of view.heroZones) {
+      const hex = zone.side === view.side ? HERO_COLORS[zone.kind] : 0xff6b57
+      ctx.beginPath()
+      circle(zone.x, zone.z, zone.radius)
+      ctx.fillStyle = hexRgba(hex, zone.sentry ? .12 : .18)
+      ctx.fill()
+      ctx.strokeStyle = hexRgba(hex, .48 + pulse * .38)
+      ctx.lineWidth = 1.4 + pulse * .9
+      ctx.stroke()
+      ctx.lineWidth = 1
+      if (zone.sentry) {
+        const center = screen(zone.x, zone.z, .6)
+        ctx.fillStyle = '#2d3230'
+        ctx.fillRect(center.x - 5, center.y - 5, 10, 10)
+        ctx.fillStyle = hexRgba(hex, .95)
+        ctx.fillRect(center.x - 3, center.y - 3, 6, 6)
+      }
+    }
+    const subTick = viewTime > 0 ? Math.max(0, Math.min(1, (time - viewTime) / (1000 / TICK_RATE))) : 0
+    for (const side of [0, 1] as const) {
+      const hero = view.heroes?.[side]
+      const windup = hero?.windup
+      if (!hero || !windup) continue
+      const hex = side === view.side ? HERO_COLORS[hero.kind] : 0xff6b57
+      const progress = windupProgress(view.tick, windup.resolveAt, HERO[hero.kind].skills[windup.skill].windup ?? .5, subTick)
+      if (windup.shape === 'line' && windup.originX !== undefined && windup.originZ !== undefined) {
+        const origin = { x: windup.originX, z: windup.originZ }
+        const length = windup.length ?? 10
+        const w = windup.width ?? 1.4
+        lineRect(origin, windup, side, length, w)
+        ctx.fillStyle = hexRgba(hex, .15)
+        ctx.fill()
+        ctx.strokeStyle = hexRgba(hex, .85)
+        ctx.stroke()
+        lineRect(origin, windup, side, length * Math.max(.05, progress), w * .9)
+        ctx.fillStyle = hexRgba(hex, .28 + progress * .32)
+        ctx.fill()
+      } else {
+        const radius = windup.radius ?? 1
+        ctx.beginPath()
+        circle(windup.x, windup.z, radius)
+        ctx.fillStyle = hexRgba(hex, .14)
+        ctx.fill()
+        ctx.strokeStyle = hexRgba(hex, .85)
+        ctx.stroke()
+        ctx.beginPath()
+        circle(windup.x, windup.z, radius * Math.max(.08, progress))
+        ctx.fillStyle = hexRgba(hex, .26 + progress * .3)
+        ctx.fill()
+      }
+    }
+    for (let index = trails.length - 1; index >= 0; index--) {
+      const elapsed = (time - trails[index].start) / 420
+      if (elapsed >= 1) {
+        trails.splice(index, 1)
+        continue
+      }
+      const { segment } = trails[index]
+      const a = screen(segment.from.x, segment.from.z, .5)
+      const b = screen(segment.to.x, segment.to.z, .5)
+      ctx.save()
+      ctx.strokeStyle = hexRgba(HERO_COLORS[segment.kind], (1 - elapsed) * .72)
+      ctx.lineWidth = 4
+      ctx.beginPath()
+      ctx.moveTo(a.x, a.y)
+      ctx.lineTo(b.x, b.y)
+      ctx.stroke()
+      ctx.restore()
+    }
     for (const side of [0, 1] as const) {
       ctx.fillStyle = palette[side]
       for (const item of [view.keeps[side], ...view.turrets[side]]) {
@@ -775,12 +907,56 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
       const hero = view.heroes?.[side]
       const actor = actors.get(side)
       if (hero && hero.hp > 0 && actor) {
+        if (hero.taunting) {
+          ctx.beginPath()
+          circle(actor.pose.x, actor.pose.z, 1.9 + Math.sin(time / 110) * .15)
+          ctx.strokeStyle = '#ff3b3b'
+          ctx.lineWidth = 2.2
+          ctx.stroke()
+          ctx.lineWidth = 1
+        }
+        if (hero.slowed) {
+          ctx.beginPath()
+          circle(actor.pose.x, actor.pose.z, 1.25)
+          ctx.strokeStyle = '#74caff'
+          ctx.lineWidth = 1.8
+          ctx.stroke()
+          ctx.lineWidth = 1
+        }
+        if (hero.recalling) {
+          ctx.beginPath()
+          circle(actor.pose.x, actor.pose.z, 1.45 + Math.sin(time / 120) * .15)
+          ctx.strokeStyle = '#88e6ff'
+          ctx.stroke()
+        }
         const p = screen(actor.pose.x, actor.pose.z, 1.4)
+        ctx.fillStyle = palette[side]
         ctx.beginPath()
         ctx.arc(p.x, p.y, 8, 0, 2 * Math.PI)
         ctx.fill()
         ctx.strokeStyle = '#fbdfaa'
         ctx.stroke()
+        if (hero.shielded) {
+          ctx.beginPath()
+          ctx.arc(p.x, p.y, 12, 0, 2 * Math.PI)
+          ctx.strokeStyle = '#7be8d0'
+          ctx.lineWidth = 2
+          ctx.stroke()
+          ctx.lineWidth = 1
+        }
+        if (hero.stunned) {
+          ctx.strokeStyle = '#ffd966'
+          ctx.beginPath()
+          ctx.ellipse(p.x, p.y - 11, 8, 3.5, 0, 0, Math.PI * 2)
+          ctx.stroke()
+          ctx.fillStyle = '#fff0a3'
+          for (let i = 0; i < 3; i++) {
+            const angle = time / 220 + (i / 3) * Math.PI * 2
+            ctx.beginPath()
+            ctx.arc(p.x + Math.cos(angle) * 8, p.y - 11 + Math.sin(angle) * 3.5, 2, 0, Math.PI * 2)
+            ctx.fill()
+          }
+        }
         ctx.fillStyle = '#1b1814'
         ctx.fillRect(p.x - 14, p.y - 18, 28, 4)
         ctx.fillStyle = palette[side]
@@ -798,43 +974,6 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
       const position = screen(unit.x, unit.z, 1.1)
       const size = UNIT[unit.kind].slots + 3
       ctx.fillRect(position.x - size / 2, position.y, size, size)
-    }
-    function lineRect(origin: HeroPoint, to: HeroPoint, side: Side, length: number, width: number) {
-      const { ux, uz } = lineDirection(origin, to, side)
-      const px = -uz * (width / 2)
-      const pz = ux * (width / 2)
-      const corners = [
-        screen(origin.x + px, origin.z + pz),
-        screen(origin.x + ux * length + px, origin.z + uz * length + pz),
-        screen(origin.x + ux * length - px, origin.z + uz * length - pz),
-        screen(origin.x - px, origin.z - pz),
-      ]
-      ctx!.beginPath()
-      ctx!.moveTo(corners[0].x, corners[0].y)
-      for (let i = 1; i < 4; i++) ctx!.lineTo(corners[i].x, corners[i].y)
-      ctx!.closePath()
-    }
-    for (const zone of view.heroZones) {
-      ctx.beginPath()
-      circle(zone.x, zone.z, zone.radius)
-      ctx.fillStyle = zone.side === view.side ? 'rgba(132, 212, 181, 0.18)' : 'rgba(255, 107, 87, 0.18)'
-      ctx.fill()
-      ctx.strokeStyle = zone.side === view.side ? 'rgba(132, 212, 181, 0.7)' : 'rgba(255, 107, 87, 0.7)'
-      ctx.stroke()
-    }
-    for (const side of [0, 1] as const) {
-      const windup = view.heroes?.[side]?.windup
-      if (!windup) continue
-      if (windup.shape === 'line' && windup.originX !== undefined && windup.originZ !== undefined) {
-        lineRect({ x: windup.originX, z: windup.originZ }, windup, side, windup.length ?? 10, windup.width ?? 1.4)
-      } else {
-        ctx.beginPath()
-        circle(windup.x, windup.z, windup.radius ?? 1)
-      }
-      ctx.fillStyle = side === view.side ? 'rgba(240, 209, 150, 0.25)' : 'rgba(255, 107, 87, 0.28)'
-      ctx.fill()
-      ctx.strokeStyle = side === view.side ? '#f0d196' : '#ff6b57'
-      ctx.stroke()
     }
     const ownHero = view.heroes?.[view.side]
     if (ownHero?.focusPoint) {
@@ -877,11 +1016,22 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
   frame = requestAnimationFrame(draw)
   return {
     update(next: MatchView) {
+      const now = performance.now()
       const match = Boolean(root.closest('.in-match'))
-      if (!view || inMatch !== match || next.side !== view.side || next.tick < view.tick) {
+      const reset = !view || inMatch !== match || next.side !== view.side || next.tick < view.tick
+      if (reset) {
         const hero = next.heroes?.[next.side]
         fieldCamera.enter(match, hero ?? { x: match ? -sideDirection(next.side) * 39 : 0, z: 0 }, Boolean(hero))
         actors.clear()
+        trails.length = 0
+        damageNumbers.clear()
+      } else if (view) {
+        for (const side of [0, 1] as const) {
+          const segment = detectDashTrail(view.heroes?.[side], next.heroes?.[side])
+          if (segment) trails.push({ segment, start: now })
+        }
+        const deltas = diffDamageNumbers(view, next)
+        if (deltas.length) damageNumbers.push(deltas, now)
       }
       inMatch = match
       for (const side of [0, 1] as const) {
@@ -892,6 +1042,7 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
         else actor.sync(hero, next.tick)
       }
       view = next
+      viewTime = now
       dirty = true
     },
     aim(active: boolean) { aiming = active; root.classList.toggle('aiming', active) },
@@ -906,6 +1057,6 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
     setFollow: fieldCamera.setFollow,
     isFollowing: fieldCamera.isFollowing,
     queueHeroMove(point: HeroPoint, sequence: number) { if (view) actors.get(view.side)?.queue(point, sequence) },
-    dispose() { cancelAnimationFrame(frame); input.dispose(); resize.disconnect(); canvas.remove() },
+    dispose() { cancelAnimationFrame(frame); input.dispose(); resize.disconnect(); damageNumbers.dispose(); canvas.remove() },
   }
 }

@@ -874,7 +874,7 @@ export function stepHeroes(state: GameState): void {
       hero.destination = { x: pending.x, z: pending.z }
     }
     hero.strike = { x: pending.x, z: pending.z, tick: state.tick }
-    emit(state, 'heroSkill', `${HERO[hero.kind].name} casts ${spec.name}`, side, pending.x, pending.z)
+    emit(state, 'heroSkill', `${HERO[hero.kind].name} casts ${spec.name}`, side, pending.x, pending.z, pending.skill)
     castSkill(state, hero, pending, skillDamage, skillStatuses)
   }
   applyHeroDamage(state, skillDamage)
