@@ -4,7 +4,7 @@ import {
 } from '../game/catalog.js'
 import { createBot } from '../game/bot.js'
 import { DEFAULT_DIFFICULTY, DIFFICULTIES, DIFFICULTY_LABELS, isDifficulty } from '../game/difficulty.js'
-import { HERO, HERO_DEPTH } from '../game/heroes.js'
+import { HERO, HERO_DEPTH, HERO_ULT_UNLOCK_LEVEL, heroSkillUnlocked } from '../game/heroes.js'
 import { keepDamageDealt } from '../game/outcome.js'
 import { matchView } from '../game/protocol.js'
 import type { MatchView, ServerMessage } from '../game/protocol.js'
@@ -309,7 +309,12 @@ function refreshAim() {
 }
 function selectHeroSkill(skill: HeroSkill) {
   const hero = activeView?.heroes?.[activeView.side]
-  if (!activeView || !hero || hero.hp <= 0 || activeView.winner !== null || hero.cooldowns[skill] > activeView.tick) return
+  if (!activeView || !hero || hero.hp <= 0 || activeView.winner !== null) return
+  if (!heroSkillUnlocked(hero, skill)) {
+    toast(`Unlocks at level ${HERO_ULT_UNLOCK_LEVEL}.`)
+    return
+  }
+  if (hero.cooldowns[skill] > activeView.tick) return
   aim = null
   heroAim = heroAim === skill ? null : skill
   refreshAim()
@@ -437,7 +442,12 @@ function castHero(point: HeroPoint) {
 }
 function quickCastHero(skill: HeroSkill) {
   const hero = activeView?.heroes?.[activeView.side]
-  if (!activeView || !hero || hero.hp <= 0 || activeView.winner !== null || hero.cooldowns[skill] > activeView.tick) return
+  if (!activeView || !hero || hero.hp <= 0 || activeView.winner !== null) return
+  if (!heroSkillUnlocked(hero, skill)) {
+    toast(`Unlocks at level ${HERO_ULT_UNLOCK_LEVEL}.`)
+    return
+  }
+  if (hero.cooldowns[skill] > activeView.tick) return
   const point = arena.hoveredPoint()
   if (!point) {
     selectHeroSkill(skill)
@@ -452,7 +462,9 @@ function refreshSound() {
   element('sound').setAttribute('aria-pressed', String(enabled))
 }
 function updateFeed(view: MatchView) {
-  const events = view.events.filter(event => event.kind !== 'impact' && event.kind !== 'orders' && (event.kind !== 'wave' || event.side === view.side)).slice(-5).reverse()
+  const events = view.events.filter(event => event.kind !== 'impact' && event.kind !== 'orders'
+    && (event.kind !== 'wave' || event.side === view.side)
+    && (event.kind !== 'heroLevel' || event.side === view.side)).slice(-5).reverse()
   const key = events.map(event => event.id).join(',')
   if (lastFeed === key) return
   lastFeed = key
@@ -543,7 +555,7 @@ function render(view: MatchView) {
     else if (event.kind === 'turretDown') sound.play('collapse')
     else if (event.kind === 'impact') sound.play('impact')
     else if (event.kind === 'heroSkill' && event.side === view.side) sound.play('impact')
-    else if (event.kind === 'upgrade' && event.side === view.side) sound.play('upgrade')
+    else if ((event.kind === 'upgrade' || event.kind === 'heroLevel') && event.side === view.side) sound.play('upgrade')
   }
   updateFeed(view)
   if (view.winner !== null && !resultShown && gameStatus.mode !== 'lobby') {
@@ -735,7 +747,8 @@ function receive(message: ServerMessage) {
     case 'error':
       if (message.source === 'command' && lastCastAim && heroAim === null && performance.now() - lastCastAim.at <= 1500) {
         const hero = activeView?.heroes?.[activeView.side]
-        if (activeView && hero && hero.hp > 0 && activeView.winner === null && hero.cooldowns[lastCastAim.skill] <= activeView.tick) {
+        if (activeView && hero && hero.hp > 0 && activeView.winner === null
+          && heroSkillUnlocked(hero, lastCastAim.skill) && hero.cooldowns[lastCastAim.skill] <= activeView.tick) {
           heroAim = lastCastAim.skill
           refreshAim()
         }

@@ -9,6 +9,7 @@ import {
   keepVulnerability,
   otherSide,
   structuresMultiplier,
+  unitCost,
 } from './catalog.js'
 import { applyHeroDamage, type HeroDamageIntent } from './combat.js'
 import type { Command, CommandResult, GameState, Hero, HeroKind, HeroPoint, HeroSkill, Keep, Side, Turret, Unit } from './types.js'
@@ -17,6 +18,12 @@ import { inVision, visionFor, type Vision } from './vision.js'
 export { HERO_KINDS } from './types.js'
 
 export const HERO_DEPTH = 11
+export const HERO_MAX_LEVEL = 10
+export const HERO_ULT_UNLOCK_LEVEL = 4
+export const HERO_XP_RADIUS = 15
+export const HERO_XP_THRESHOLDS = [0, 140, 350, 630, 980, 1400, 1890, 2450, 3080, 3780] as const
+export const HERO_UNIT_XP_FACTOR = .25
+export const HERO_PASSIVE_XP_PER_SEC = 1
 export const HERO_RECALL_TICKS = Math.round(4 * TICK_RATE)
 export const HERO_HASTE_MULTIPLIER = 1.4
 const HERO_HASTE_TICKS = Math.round(8 * TICK_RATE)
@@ -188,13 +195,75 @@ function heroSpawn(side: Side): HeroPoint {
   return { x: -direction(side) * (GATE_X + 4), z: 0 }
 }
 
+export function heroScale(hero: Pick<Hero, 'level'>) {
+  const bonus = Math.max(0, hero.level - 1)
+  return {
+    hp: 1 + bonus * .09,
+    attack: 1 + bonus * .07,
+    skill: 1 + bonus * .06,
+  }
+}
+
+export function heroMaxHp(kind: HeroKind, level: number) {
+  return Math.round(HERO[kind].hp * heroScale({ level }).hp)
+}
+
+export function heroSkillUnlocked(hero: Pick<Hero, 'level'>, skill: HeroSkill) {
+  return skill !== 3 || hero.level >= HERO_ULT_UNLOCK_LEVEL
+}
+
+export function heroRespawnTicks(level: number) {
+  return Math.round((8 + 2.4 * Math.max(0, level - 1)) * TICK_RATE)
+}
+
+export function heroBountyGold(victimLevel: number) {
+  return 30 + 8 * victimLevel
+}
+
+export function heroKillXp(victimLevel: number) {
+  return 80 + 25 * victimLevel
+}
+
+export function heroXpProgress(hero: Pick<Hero, 'level' | 'xp'>) {
+  if (hero.level >= HERO_MAX_LEVEL) return { current: 0, needed: 0, ratio: 1, max: true }
+  const floor = HERO_XP_THRESHOLDS[hero.level - 1]
+  const ceiling = HERO_XP_THRESHOLDS[hero.level]
+  const current = Math.max(0, hero.xp - floor)
+  const needed = Math.max(1, ceiling - floor)
+  return { current, needed, ratio: Math.max(0, Math.min(1, current / needed)), max: false }
+}
+
+export function grantHeroXp(state: GameState, hero: Hero, amount: number) {
+  if (amount <= 0 || hero.level >= HERO_MAX_LEVEL) return
+  const cap = HERO_XP_THRESHOLDS[HERO_MAX_LEVEL - 1]
+  hero.xp = Math.min(cap, quantize(hero.xp + amount))
+  while (hero.level < HERO_MAX_LEVEL && hero.xp >= HERO_XP_THRESHOLDS[hero.level]) {
+    hero.level += 1
+    const nextMaxHp = heroMaxHp(hero.kind, hero.level)
+    const delta = nextMaxHp - hero.maxHp
+    hero.maxHp = nextMaxHp
+    if (hero.hp > 0 && delta > 0) hero.hp = quantize(Math.min(hero.maxHp, hero.hp + delta))
+    emit(state, 'heroLevel', `Level ${hero.level}`, hero.side, hero.x, hero.z)
+  }
+}
+
+export function awardUnitDeathXp(state: GameState, unit: Unit) {
+  const hero = state.heroes?.[otherSide(unit.side)]
+  if (!hero || hero.hp <= EPSILON) return
+  if (pointDistance(unit, hero) > HERO_XP_RADIUS + EPSILON) return
+  const amount = quantize(unitCost(unit.kind, state.players[unit.side].doctrine, state.phase) * HERO_UNIT_XP_FACTOR)
+  grantHeroXp(state, hero, amount)
+}
+
 export function createHero(side: Side, kind: HeroKind): Hero {
   const spawn = heroSpawn(side)
-  const hp = HERO[kind].hp
+  const hp = heroMaxHp(kind, 1)
   return {
     ...spawn,
     side,
     kind,
+    level: 1,
+    xp: 0,
     hp,
     maxHp: hp,
     destination: { ...spawn },
@@ -240,12 +309,13 @@ function structureAmount(state: GameState, base: number, keep: boolean) {
 
 function castSkill(state: GameState, hero: Hero, skill: HeroSkill, x: number, z: number, damage: HeroDamageIntent[]) {
   const spec = HERO[hero.kind].skills[skill]
+  const scale = heroScale(hero).skill
   const radius = spec.radius ?? 0
   const point = { x, z }
 
   if (spec.unitDamage !== undefined || spec.slow !== undefined) {
     for (const unit of enemyUnitsInRadius(state, hero.side, point, radius)) {
-      const amount = quantize(spec.unitDamage ?? 0)
+      const amount = quantize((spec.unitDamage ?? 0) * scale)
       if (amount <= 0 && spec.slow === undefined) continue
       damage.push({
         target: { type: 'unit', unit },
@@ -259,7 +329,7 @@ function castSkill(state: GameState, hero: Hero, skill: HeroSkill, x: number, z:
   const enemyHero = enemyHeroInRadius(state, hero.side, point, radius)
   if (enemyHero) {
     if (spec.heroDamage !== undefined) {
-      const amount = quantize(spec.heroDamage)
+      const amount = quantize(spec.heroDamage * scale)
       if (amount > 0) damage.push({ target: { type: 'hero', hero: enemyHero }, amount, sourceSide: hero.side })
     }
     if (spec.attackDelay !== undefined) {
@@ -270,23 +340,25 @@ function castSkill(state: GameState, hero: Hero, skill: HeroSkill, x: number, z:
   if (spec.structureDamage !== undefined) {
     for (const target of enemyStructures(state, hero.side)) {
       if (pointDistance({ x: target.x, z: 0 }, point) > radius + EPSILON) continue
-      const amount = structureAmount(state, spec.structureDamage, target.type === 'keep')
+      const amount = structureAmount(state, spec.structureDamage * scale, target.type === 'keep')
       if (amount > 0) damage.push({ target, amount, sourceSide: hero.side })
     }
   }
 
   if (spec.heal !== undefined) {
+    const healAmount = quantize(spec.heal * scale)
     const allies = state.units
       .filter(unit => unit.side === hero.side && unit.hp > 0 && pointDistance(unit, point) <= radius + EPSILON)
       .sort((a, b) => a.id - b.id)
-    for (const unit of allies) unit.hp = quantize(Math.min(unit.maxHp, unit.hp + spec.heal))
-    if (pointDistance(hero, point) <= radius + EPSILON) hero.hp = quantize(Math.min(hero.maxHp, hero.hp + spec.heal))
+    for (const unit of allies) unit.hp = quantize(Math.min(unit.maxHp, unit.hp + healAmount))
+    if (pointDistance(hero, point) <= radius + EPSILON) hero.hp = quantize(Math.min(hero.maxHp, hero.hp + healAmount))
   }
 
   if (spec.turretRepair !== undefined) {
+    const repairAmount = quantize(spec.turretRepair * scale)
     for (const turret of state.turrets[hero.side]) {
       if (turret.hp <= 0 || turret.destroyedAt !== null || pointDistance({ x: turret.x, z: 0 }, point) > radius + EPSILON) continue
-      turret.hp = quantize(Math.min(turret.maxHp, turret.hp + spec.turretRepair))
+      turret.hp = quantize(Math.min(turret.maxHp, turret.hp + repairAmount))
     }
   }
 }
@@ -372,6 +444,7 @@ export function applyHeroCommand(
   const z = command.z
 
   const spec = HERO[hero.kind].skills[command.skill]
+  if (!heroSkillUnlocked(hero, command.skill)) return reject(`Unlocks at level ${HERO_ULT_UNLOCK_LEVEL}.`)
   if (hero.pendingCast) return reject('Your hero is already casting.')
   if (hero.cooldowns[command.skill] > state.tick) return reject(`${spec.name} is on cooldown.`)
   delete hero.focus
@@ -431,8 +504,9 @@ function chooseBasicTarget(state: GameState, hero: Hero): BasicTarget | null {
 
 function basicDamage(state: GameState, hero: Hero, target: BasicTarget) {
   const attack = HERO[hero.kind].attack
-  if (target.type === 'unit' || target.type === 'hero') return attack.damage
-  return structureAmount(state, attack.damage * attack.structure, target.type === 'keep')
+  const scaled = attack.damage * heroScale(hero).attack
+  if (target.type === 'unit' || target.type === 'hero') return scaled
+  return structureAmount(state, scaled * attack.structure, target.type === 'keep')
 }
 
 function respawnHero(state: GameState, hero: Hero) {
@@ -557,7 +631,9 @@ export function stepHeroes(state: GameState): void {
   if (state.winner !== null) return
 
   for (const hero of state.heroes) {
-    if (hero.hp <= 0 || hero.hp >= hero.maxHp) continue
+    if (hero.hp <= 0) continue
+    grantHeroXp(state, hero, HERO_PASSIVE_XP_PER_SEC / TICK_RATE)
+    if (hero.hp >= hero.maxHp) continue
     const atBase = Math.abs(hero.x - state.keeps[hero.side].x) <= BASE_REGEN_DISTANCE + EPSILON
     const rate = atBase
       ? hero.maxHp * BASE_REGEN_PER_SEC / TICK_RATE

@@ -97,7 +97,7 @@ export const getPhase = (tick: number): Phase => tick >= SUDDEN_AT ? 'sudden' : 
 export function emit(state: GameState, kind: GameEventKind, text: string, side?: Side, x?: number, z?: number) {
   let witnesses = side === undefined ? 0 : 1 << side
   if (kind === 'victory' || kind === 'phase') witnesses = 3
-  else if (x !== undefined && kind !== 'orders' && kind !== 'starved' && kind !== 'wave' && kind !== 'release' && kind !== 'heroRecall') {
+  else if (x !== undefined && kind !== 'orders' && kind !== 'starved' && kind !== 'wave' && kind !== 'release' && kind !== 'heroRecall' && kind !== 'heroLevel') {
     for (const viewer of SIDES) {
       if (witnesses & (1 << viewer)) continue
       const vision = visionFor(state, viewer)

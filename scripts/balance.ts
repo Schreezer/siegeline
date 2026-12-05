@@ -2,13 +2,14 @@ import { writeFileSync } from 'node:fs'
 import { createBot } from '../src/game/bot.js'
 import { DIFFICULTIES, type Difficulty } from '../src/game/difficulty.js'
 import { MAX_TICKS, PHASE_NAMES, SIDES, TICK_RATE, otherSide } from '../src/game/catalog.js'
-import { HERO } from '../src/game/heroes.js'
+import { HERO, heroBountyGold, heroScale } from '../src/game/heroes.js'
 import { keepDamageDealt } from '../src/game/outcome.js'
 import { createGame, stepGame } from '../src/game/sim.js'
 import { HERO_KINDS, type HeroKind, type HeroPoint, type HeroSkill, type MatchEnd, type Pair, type Phase, type Side } from '../src/game/types.js'
 
-const HERO_BOUNTY_GOLD = 36
 const EPSILON = .0001
+const LEVEL_CHECK_5M = 5 * 60 * TICK_RATE
+const LEVEL_CHECK_12M = 12 * 60 * TICK_RATE
 
 type MatchWinner = 'left' | 'right' | 'draw'
 type HeroControl = 'none' | 'idle' | null
@@ -20,6 +21,9 @@ interface HeroMatchMetrics {
   deadPercent: [number, number]
   heroKills: [number, number]
   bountyGold: [number, number]
+  levelAt5m: [number | null, number | null]
+  levelAt12m: [number | null, number | null]
+  levelAtEnd: [number, number]
 }
 
 interface HeroSideSummary {
@@ -29,6 +33,9 @@ interface HeroSideSummary {
   deadPercent: number
   heroKillsPerGame: number
   bountyGoldPerGame: number
+  medianLevel5m: number | null
+  medianLevel12m: number | null
+  medianLevelEnd: number
 }
 
 interface HeroSummary {
@@ -152,6 +159,8 @@ function runMatch(
   const deadTicks: [number, number] = [0, 0]
   const heroKills: [number, number] = [0, 0]
   const bountyGold: [number, number] = [0, 0]
+  let levelAt5m: [number | null, number | null] = [null, null]
+  let levelAt12m: [number | null, number | null] = [null, null]
   let steps = 0
   while (state.winner === null && steps < MAX_TICKS + 20) {
     const before = state.tick
@@ -163,6 +172,7 @@ function runMatch(
     }
     const prevAlive: [boolean, boolean] = state.heroes ? [state.heroes[0].hp > 0, state.heroes[1].hp > 0] : [false, false]
     const prevHp: [number, number] = state.heroes ? [state.heroes[0].hp, state.heroes[1].hp] : [0, 0]
+    const prevLevel: [number, number] = state.heroes ? [state.heroes[0].level, state.heroes[1].level] : [1, 1]
     const prevPos: [HeroPoint, HeroPoint] = state.heroes
       ? [{ x: state.heroes[0].x, z: state.heroes[0].z }, { x: state.heroes[1].x, z: state.heroes[1].z }]
       : [{ x: 0, z: 0 }, { x: 0, z: 0 }]
@@ -181,6 +191,8 @@ function runMatch(
     phaseTicksAfterStep(phaseTicks, state.phase, elapsed)
     if (state.heroes) {
       const tick = state.tick
+      if (levelAt5m[0] === null && tick >= LEVEL_CHECK_5M) levelAt5m = [state.heroes[0].level, state.heroes[1].level]
+      if (levelAt12m[0] === null && tick >= LEVEL_CHECK_12M) levelAt12m = [state.heroes[0].level, state.heroes[1].level]
       const didBasicAttack: [boolean, boolean] = [false, false]
       for (const side of SIDES) {
         const hero = state.heroes[side]
@@ -203,13 +215,13 @@ function runMatch(
         if (!prevAlive[side] || hero.hp > 0) continue
         const other = otherSide(side)
         deaths[side]++
-        bountyGold[other] += HERO_BOUNTY_GOLD
+        bountyGold[other] += heroBountyGold(prevLevel[side])
         let effectiveHp = prevHp[side]
         const selfCast = pending[side]
         if (selfCast) {
           const selfSpec = HERO[hero.kind].skills[selfCast.skill]
           if (selfSpec.heal !== undefined && Math.hypot(prevPos[side].x - selfCast.x, prevPos[side].z - selfCast.z) <= (selfSpec.radius ?? 0) + EPSILON) {
-            effectiveHp = Math.min(hero.maxHp, effectiveHp + selfSpec.heal)
+            effectiveHp = Math.min(hero.maxHp, effectiveHp + selfSpec.heal * heroScale({ level: prevLevel[side] }).skill)
           }
         }
         const killer = state.heroes[other]
@@ -217,17 +229,19 @@ function runMatch(
         let killedByHero = false
         if (killerCast) {
           const spec = HERO[killer.kind].skills[killerCast.skill]
-          if (spec.heroDamage !== undefined && spec.heroDamage > 0
+          const scaledDamage = spec.heroDamage !== undefined ? spec.heroDamage * heroScale({ level: prevLevel[other] }).skill : 0
+          if (scaledDamage > 0
             && Math.hypot(prevPos[side].x - killerCast.x, prevPos[side].z - killerCast.z) <= (spec.radius ?? 0) + EPSILON
-            && effectiveHp <= spec.heroDamage + EPSILON) {
+            && effectiveHp <= scaledDamage + EPSILON) {
             killedByHero = true
           }
         } else if (didBasicAttack[other]) {
           const atk = HERO[killer.kind].attack
+          const scaledAttack = atk.damage * heroScale({ level: prevLevel[other] }).attack
           const hitVictim = killer.hp > 0
             ? killer.strike?.tick === tick && Math.abs(killer.strike.x - hero.x) <= EPSILON && Math.abs(killer.strike.z - hero.z) <= EPSILON
             : Math.hypot(killer.x - hero.x, killer.z - hero.z) <= atk.range + EPSILON
-          if (hitVictim && effectiveHp <= atk.damage + EPSILON) killedByHero = true
+          if (hitVictim && effectiveHp <= scaledAttack + EPSILON) killedByHero = true
         }
         if (killedByHero) heroKills[other]++
       }
@@ -244,7 +258,7 @@ function runMatch(
   const turretKills: [number, number] = [state.players[0].stats.turretKills, state.players[1].stats.turretKills]
   const hpSymmetry = 1 - Math.abs(keepFraction[0] - keepFraction[1])
   const killSymmetry = 1 - Math.min(1, Math.abs(turretKills[0] - turretKills[1]) / 3)
-  const heroMetrics: HeroMatchMetrics | undefined = heroes ? {
+  const heroMetrics: HeroMatchMetrics | undefined = heroes && state.heroes ? {
     casts,
     basicAttacks,
     deaths,
@@ -254,6 +268,9 @@ function runMatch(
     ],
     heroKills,
     bountyGold,
+    levelAt5m,
+    levelAt12m,
+    levelAtEnd: [state.heroes[0].level, state.heroes[1].level],
   } : undefined
   return {
     pairing: pairName(left, right),
@@ -358,9 +375,21 @@ function matchEndings(matches: MatchResult[]) {
   return `${beforeOvertime} before 20:00 · ${overtime} in overtime · ${suddenDeath} in sudden death · ${tiebreak.length} by tiebreak (${tiebreak.filter(match => match.winner === 'draw').length} exact ties)`
 }
 
+function medianOf(values: number[]): number | null {
+  if (!values.length) return null
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+}
+
 function averageHeroGroup(entries: Array<{ match: MatchResult; side: Side }>): HeroSideSummary {
   const games = entries.length
-  if (!games) return { castsPerMin: 0, basicAttacksPerMin: 0, deathsPerGame: 0, deadPercent: 0, heroKillsPerGame: 0, bountyGoldPerGame: 0 }
+  if (!games) {
+    return {
+      castsPerMin: 0, basicAttacksPerMin: 0, deathsPerGame: 0, deadPercent: 0, heroKillsPerGame: 0, bountyGoldPerGame: 0,
+      medianLevel5m: null, medianLevel12m: null, medianLevelEnd: 0,
+    }
+  }
   let totalMinutes = 0
   let casts = 0
   let basicAttacks = 0
@@ -368,6 +397,9 @@ function averageHeroGroup(entries: Array<{ match: MatchResult; side: Side }>): H
   let deadPercent = 0
   let heroKills = 0
   let bountyGold = 0
+  const levels5m: number[] = []
+  const levels12m: number[] = []
+  const levelsEnd: number[] = []
   for (const { match, side } of entries) {
     const metrics = match.heroMetrics
     if (!metrics) continue
@@ -378,6 +410,9 @@ function averageHeroGroup(entries: Array<{ match: MatchResult; side: Side }>): H
     deadPercent += metrics.deadPercent[side]
     heroKills += metrics.heroKills[side]
     bountyGold += metrics.bountyGold[side]
+    if (metrics.levelAt5m[side] !== null) levels5m.push(metrics.levelAt5m[side]!)
+    if (metrics.levelAt12m[side] !== null) levels12m.push(metrics.levelAt12m[side]!)
+    levelsEnd.push(metrics.levelAtEnd[side])
   }
   const round2 = (value: number) => Math.round(value * 100) / 100
   return {
@@ -387,6 +422,9 @@ function averageHeroGroup(entries: Array<{ match: MatchResult; side: Side }>): H
     deadPercent: round2(deadPercent / games),
     heroKillsPerGame: round2(heroKills / games),
     bountyGoldPerGame: round2(bountyGold / games),
+    medianLevel5m: medianOf(levels5m),
+    medianLevel12m: medianOf(levels12m),
+    medianLevelEnd: medianOf(levelsEnd) ?? 0,
   }
 }
 
@@ -447,10 +485,11 @@ function printText(summaries: SeriesSummary[], matches: MatchResult[], options: 
   console.log(`Identical-strategy controls: ${controls.length} matches · ${matchEndings(controls)}`)
   console.log(`Overall side symmetry: left/side-0 won ${percent(side0, decisive.length)} of decisive matches; mean mirror similarity ${meanMirror === null ? 'n/a' : meanMirror.toFixed(3)}`)
   if (heroSummary) {
+    const fmtLevel = (value: number | null) => value === null ? 'n/a' : Number.isInteger(value) ? `L${value}` : `L${value.toFixed(1)}`
     console.log(`\nHero summary (${matches.length} matches${options.heroControl ? ` · right hero control: ${options.heroControl}` : ''}):`)
-    console.log(`  ${'group'.padEnd(10)} ${'casts/m'.padStart(8)} ${'atks/m'.padStart(8)} ${'deaths/g'.padStart(9)} ${'% dead'.padStart(7)} ${'heroK/g'.padStart(8)} ${'bounty/g'.padStart(9)}`)
+    console.log(`  ${'group'.padEnd(10)} ${'casts/m'.padStart(8)} ${'atks/m'.padStart(8)} ${'deaths/g'.padStart(9)} ${'% dead'.padStart(7)} ${'heroK/g'.padStart(8)} ${'bounty/g'.padStart(9)} ${'L@5m'.padStart(6)} ${'L@12m'.padStart(6)} ${'L@end'.padStart(6)}`)
     const row = (label: string, stats: HeroSideSummary) =>
-      `  ${label.padEnd(10)} ${stats.castsPerMin.toFixed(2).padStart(8)} ${stats.basicAttacksPerMin.toFixed(2).padStart(8)} ${stats.deathsPerGame.toFixed(2).padStart(9)} ${(stats.deadPercent.toFixed(1) + '%').padStart(7)} ${stats.heroKillsPerGame.toFixed(2).padStart(8)} ${stats.bountyGoldPerGame.toFixed(1).padStart(9)}`
+      `  ${label.padEnd(10)} ${stats.castsPerMin.toFixed(2).padStart(8)} ${stats.basicAttacksPerMin.toFixed(2).padStart(8)} ${stats.deathsPerGame.toFixed(2).padStart(9)} ${(stats.deadPercent.toFixed(1) + '%').padStart(7)} ${stats.heroKillsPerGame.toFixed(2).padStart(8)} ${stats.bountyGoldPerGame.toFixed(1).padStart(9)} ${fmtLevel(stats.medianLevel5m).padStart(6)} ${fmtLevel(stats.medianLevel12m).padStart(6)} ${fmtLevel(stats.medianLevelEnd).padStart(6)}`
     console.log(row('all', heroSummary.overall))
     console.log(row('left', heroSummary.left))
     console.log(row('right', heroSummary.right))

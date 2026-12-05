@@ -1,5 +1,5 @@
 import { TICK_RATE } from '../game/catalog.js'
-import { HERO, HERO_RECALL_TICKS } from '../game/heroes.js'
+import { HERO, HERO_MAX_LEVEL, HERO_RECALL_TICKS, HERO_ULT_UNLOCK_LEVEL, heroSkillUnlocked, heroXpProgress } from '../game/heroes.js'
 import type { HeroView } from '../game/protocol.js'
 import type { HeroSkill } from '../game/types.js'
 
@@ -7,11 +7,14 @@ const KEYS = ['Q', 'W', 'E', 'R'] as const
 const SKILLS = [0, 1, 2, 3] as const
 
 export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => void, recall: () => void) {
-  root.innerHTML = `<div class="hero-vitals"><strong></strong><span></span><button type="button" class="hero-recall" title="Channel for 4s to return to your gate (B)" aria-label="Recall to gate (B)"><kbd>B</kbd> Recall</button><div class="hero-health"><i></i></div><div class="hero-recall-bar" hidden><i></i><span></span></div></div>
+  root.innerHTML = `<div class="hero-vitals"><div class="hero-identity"><b class="hero-level"></b><strong></strong></div><span></span><button type="button" class="hero-recall" title="Channel for 4s to return to your gate (B)" aria-label="Recall to gate (B)"><kbd>B</kbd> Recall</button><div class="hero-health"><i></i></div><div class="hero-xp"><i></i></div><div class="hero-recall-bar" hidden><i></i><span></span></div></div>
     <div class="hero-skills">${KEYS.map(key => `<button type="button"><kbd>${key}</kbd><span></span><small></small></button>`).join('')}</div>`
+  const levelBadge = root.querySelector<HTMLElement>('.hero-level')!
   const name = root.querySelector<HTMLElement>('.hero-vitals strong')!
   const hp = root.querySelector<HTMLElement>('.hero-vitals > span')!
   const health = root.querySelector<HTMLElement>('.hero-health i')!
+  const xpBar = root.querySelector<HTMLElement>('.hero-xp')!
+  const xpFill = root.querySelector<HTMLElement>('.hero-xp i')!
   const recallButton = root.querySelector<HTMLButtonElement>('.hero-recall')!
   const recallBar = root.querySelector<HTMLElement>('.hero-recall-bar')!
   const recallFill = recallBar.querySelector<HTMLElement>('i')!
@@ -20,6 +23,7 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
   const labels = buttons.map(button => button.querySelector('span')!)
   const timers = buttons.map(button => button.querySelector('small')!)
   let lastKind: HeroView['kind'] | null = null
+  let lastUltLocked: boolean | null = null
   for (const skill of SKILLS) buttons[skill].addEventListener('click', () => select(skill))
   recallButton.addEventListener('click', recall)
 
@@ -27,8 +31,10 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
     update(hero: HeroView | null, tick: number, armed: HeroSkill | null, ended: boolean) {
       root.hidden = !hero
       if (!hero) return
+      const ultLocked = !heroSkillUnlocked(hero, 3)
       if (hero.kind !== lastKind) {
         lastKind = hero.kind
+        lastUltLocked = null
         name.textContent = HERO[hero.kind].name
         for (const skill of SKILLS) {
           const details = HERO[hero.kind].skills[skill]
@@ -37,6 +43,18 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
           buttons[skill].setAttribute('aria-label', `${details.name} (${KEYS[skill]}). ${details.description}`)
         }
       }
+      if (ultLocked !== lastUltLocked) {
+        lastUltLocked = ultLocked
+        const ult = HERO[hero.kind].skills[3]
+        const prefix = ultLocked ? `Unlocks at level ${HERO_ULT_UNLOCK_LEVEL}. ` : ''
+        buttons[3].title = `${prefix}${ult.description}`
+        buttons[3].setAttribute('aria-label', `${ult.name} (${KEYS[3]}). ${prefix}${ult.description}`)
+      }
+      levelBadge.textContent = `Lv ${hero.level}`
+      levelBadge.setAttribute('aria-label', `Level ${hero.level}`)
+      const xp = heroXpProgress(hero)
+      xpFill.style.width = `${xp.ratio * 100}%`
+      xpBar.title = xp.max ? `Level ${HERO_MAX_LEVEL} (Max)` : `XP ${Math.floor(xp.current)} / ${xp.needed}`
       const dead = hero.hp <= 0
       hp.textContent = dead ? `Respawn ${Math.max(0, Math.ceil((hero.respawnAt - tick) / TICK_RATE))}s` : `${Math.ceil(hero.hp)} / ${hero.maxHp}`
       health.style.width = `${Math.max(0, hero.hp / hero.maxHp * 100)}%`
@@ -51,9 +69,11 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
         recallText.textContent = `Recalling ${(remaining / TICK_RATE).toFixed(1)}s`
       }
       for (const skill of SKILLS) {
+        const locked = !heroSkillUnlocked(hero, skill)
         const remaining = Math.max(0, Math.ceil((hero.cooldowns[skill] - tick) / TICK_RATE))
-        timers[skill].textContent = remaining ? `${remaining}s` : ''
-        buttons[skill].disabled = dead || ended || remaining > 0
+        timers[skill].textContent = locked ? `Lv ${HERO_ULT_UNLOCK_LEVEL}` : remaining ? `${remaining}s` : ''
+        buttons[skill].classList.toggle('locked', locked)
+        buttons[skill].disabled = dead || ended || locked || remaining > 0
         buttons[skill].setAttribute('aria-pressed', String(armed === skill))
       }
     },

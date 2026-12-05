@@ -1,5 +1,5 @@
 import { KEEP_X, direction } from './catalog.js'
-import { HERO, type HeroSkillSpec } from './heroes.js'
+import { HERO, heroScale, heroSkillUnlocked, type HeroSkillSpec } from './heroes.js'
 import { applyCommand } from './sim.js'
 import type { GameState, Hero, HeroPoint, HeroSkill, Keep, Side, Turret, Unit } from './types.js'
 
@@ -50,11 +50,14 @@ export function driveHero(state: GameState, side: Side, field: Sightings, adapta
         .map(item => ({ ...item, z: 0 })) : []
       let recovery = 32
       let best: HeroPoint | undefined
+      const scale = heroScale(hero).skill
+      const healAmount = (spec.heal ?? 0) * scale
+      const repairAmount = (spec.turretRepair ?? 0) * scale
       for (const candidate of [...injured, ...repairs].filter(inRange)) {
         const heal = injured.reduce((sum, unit) => sum + (distance(candidate, unit) <= radius
-          ? Math.min(spec.heal ?? 0, unit.maxHp - unit.hp) : 0), 0)
+          ? Math.min(healAmount, unit.maxHp - unit.hp) : 0), 0)
         const repair = repairs.reduce((sum, item) => sum + (distance(candidate, item) <= radius
-          ? Math.min(spec.turretRepair ?? 0, item.maxHp - item.hp) : 0), 0)
+          ? Math.min(repairAmount, item.maxHp - item.hp) : 0), 0)
         if (heal + repair > recovery) {
           recovery = heal + repair
           best = candidate
@@ -81,6 +84,7 @@ export function driveHero(state: GameState, side: Side, field: Sightings, adapta
   }
   for (const skill of SKILLS) {
     const spec = HERO[hero.kind].skills[skill]
+    if (!heroSkillUnlocked(hero, skill)) continue
     if (retreat && !(spec.heal !== undefined || spec.turretRepair !== undefined)) continue
     if (hero.cooldowns[skill] > state.tick) continue
     const point = skillTarget(skill)

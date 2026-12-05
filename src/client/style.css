@@ -462,7 +462,17 @@ p, h1, h2 { margin: 0; }
 }
 .hero-hud { left: 12px; width: min(340px, calc(100% - 190px)); padding: 7px; }
 .hero-vitals { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 8px; align-items: center; }
-.hero-vitals strong { font: 700 12px var(--display); color: var(--ink); }
+.hero-identity { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.hero-level {
+  padding: 1px 5px;
+  border: 1px solid #e6b97788;
+  border-radius: 3px;
+  background: #2e2519;
+  color: var(--gold);
+  font: 700 10px/1.2 var(--mono);
+  white-space: nowrap;
+}
+.hero-vitals strong { font: 700 12px var(--display); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hero-vitals > span { font: 10px var(--mono); color: #ead7b0; }
 .hero-recall {
   padding: 2px 6px;
@@ -478,6 +488,8 @@ p, h1, h2 { margin: 0; }
 .hero-recall[aria-pressed="true"] { border-color: #88e6ff; background: #2c4a55; }
 .hero-health { grid-column: 1 / -1; height: 3px; background: #f5c79829; }
 .hero-health i { display: block; height: 100%; background: #a2ddc0; transition: width .16s linear; }
+.hero-xp { grid-column: 1 / -1; height: 2px; background: #f5c7981c; border-radius: 1px; overflow: hidden; }
+.hero-xp i { display: block; height: 100%; width: 0; background: var(--gold); transition: width .18s linear; }
 .hero-recall-bar {
   grid-column: 1 / -1;
   position: relative;
@@ -510,6 +522,9 @@ p, h1, h2 { margin: 0; }
   cursor: pointer;
 }
 .hero-skills button:last-child { background: #40332d; border-color: #dfae6f8f; }
+.hero-skills button.locked { background: #23201d; border-color: #8c7f6e55; border-style: dashed; }
+.hero-skills button.locked kbd, .hero-skills button.locked span { color: var(--faint); }
+.hero-skills button.locked small { color: var(--gold); font-family: var(--mono); }
 .hero-skills button:disabled { opacity: .56; cursor: default; }
 .hero-skills button[aria-pressed="true"] { outline: 1px solid #ffe4ad; background: #645032; }
 .hero-skills kbd { display: block; margin: 0 auto 3px; font: 700 11px/1 var(--mono); color: #ffd695; }

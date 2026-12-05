@@ -100,7 +100,7 @@ export function matchView(state: GameState, side: Side): MatchView {
     if (unit.hp <= 0 && !state.events.some(event => event.kind === 'heroDown' && event.side === id
       && state.tick - event.tick <= 15 && Boolean(event.visibleIds?.[side]))) return null
     return {
-      x: unit.x, z: unit.z, side: id, kind: unit.kind, hp: unit.hp, maxHp: unit.maxHp,
+      x: unit.x, z: unit.z, side: id, kind: unit.kind, level: unit.level, xp: 0, hp: unit.hp, maxHp: unit.maxHp,
       destination: { x: unit.x, z: unit.z }, moveSequence: 0, cooldowns: [0, 0, 0, 0] as Hero['cooldowns'],
       nextAttack: 0, respawnAt: 0, lastHurtAt: 0, strike: safeStrike(unit.strike),
       ...(recalling ? { recalling: true } : {}),

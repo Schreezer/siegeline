@@ -17,6 +17,7 @@ import {
   turretRange,
   unitCost,
 } from './catalog.js'
+import { awardUnitDeathXp, grantHeroXp, heroBountyGold, heroKillXp, heroRespawnTicks } from './heroes.js'
 import { finishGame } from './outcome.js'
 import type { GameState, Hero, Keep, Side, Turret, Unit } from './types.js'
 
@@ -42,8 +43,6 @@ const BOMBARD_STRUCTURE_DAMAGE = 170
 const ENDGAME_BOMBARD_STRUCTURE_DAMAGE = 450
 const TURRET_TIER_DAMAGE = .22
 const TURRET_HERO_DAMAGE_MULTIPLIER = 2.65
-const HERO_BOUNTY_GOLD = 36
-const HERO_RESPAWN_TICKS = 20 * TICK_RATE
 const BLOCK_SEPARATION = .45
 const CAVALRY_FLANK_AHEAD = 9
 const EPSILON = .0001
@@ -489,7 +488,9 @@ function creditHeroKill(state: GameState, hero: Hero, damageBySide: Map<Side, nu
   if (credit === null || credit === hero.side) return
   const player = state.players[credit]
   player.stats.kills += 1
-  player.gold = quantize(player.gold + HERO_BOUNTY_GOLD)
+  player.gold = quantize(player.gold + heroBountyGold(hero.level))
+  const killerHero = state.heroes?.[credit]
+  if (killerHero) grantHeroXp(state, killerHero, heroKillXp(hero.level))
 }
 
 function resolveDamage(
@@ -554,6 +555,7 @@ function resolveDamage(
   for (const unit of dead) {
     unit.hp = 0
     creditUnitKill(state, unit, damageByUnit.get(unit), bounty)
+    awardUnitDeathXp(state, unit)
   }
   const removed = new Set(dead)
   state.units = state.units.filter(unit => !removed.has(unit))
@@ -562,7 +564,7 @@ function resolveDamage(
     if (!heroWasAlive.get(hero) || hero.hp > EPSILON) continue
     hero.hp = 0
     creditHeroKill(state, hero, damageByHero.get(hero))
-    hero.respawnAt = state.tick + HERO_RESPAWN_TICKS
+    hero.respawnAt = state.tick + heroRespawnTicks(hero.level)
     hero.destination = { x: hero.x, z: hero.z }
     delete hero.pendingCast
     delete hero.castIntent

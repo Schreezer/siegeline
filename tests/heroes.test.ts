@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { TICK_RATE, UNIT } from '../src/game/catalog.js'
 import { stepCombat } from '../src/game/combat.js'
-import { HERO, HERO_DEPTH, HERO_KINDS, createHero, stepHeroes } from '../src/game/heroes.js'
+import { HERO, HERO_DEPTH, HERO_KINDS, createHero, heroBountyGold, heroRespawnTicks, stepHeroes } from '../src/game/heroes.js'
 import { applyCommand, createGame } from '../src/game/sim.js'
 import type { GameState, Hero, HeroKind, HeroSkill, Side, Unit, UnitKind } from '../src/game/types.js'
 
@@ -75,7 +75,8 @@ test('every hero skill is a usable ground-targeted cast', () => {
     for (const skill of [0, 1, 2, 3] as const) {
       const state = heroGame(kind)
       state.tick = 4
-      placeHero(state, 0, 0)
+      const caster = placeHero(state, 0, 0)
+      if (skill === 3) caster.level = 4
       placeHero(state, 1, 55)
       const result = applyCommand(state, 0, { type: 'hero-skill', skill: skill as HeroSkill, x: 0, z: 0 })
       assert.equal(result.ok, true, `${kind} skill ${skill}: ${result.ok ? '' : result.reason}`)
@@ -266,8 +267,8 @@ test('mirrored lethal hero attacks resolve simultaneously', () => {
 
   assert.equal(hero(state, 0).hp, 0)
   assert.equal(hero(state, 1).hp, 0)
-  assert.equal(hero(state, 0).respawnAt, 1 + 20 * TICK_RATE)
-  assert.equal(hero(state, 1).respawnAt, 1 + 20 * TICK_RATE)
+  assert.equal(hero(state, 0).respawnAt, 1 + heroRespawnTicks(1))
+  assert.equal(hero(state, 1).respawnAt, 1 + heroRespawnTicks(1))
   assert.equal(state.players[0].stats.kills, 1)
   assert.equal(state.players[1].stats.kills, 1)
 })
@@ -285,9 +286,9 @@ test('units attack heroes, defeat them, and record bounty, kill, and respawn sta
 
   assert.equal(footman.x, before)
   assert.equal(vanguard.hp, 0)
-  assert.equal(vanguard.respawnAt, 1 + 20 * TICK_RATE)
+  assert.equal(vanguard.respawnAt, 1 + heroRespawnTicks(1))
   assert.equal(state.players[1].stats.kills, 1)
-  assert.equal(state.players[1].gold, 336)
+  assert.equal(state.players[1].gold, 300 + heroBountyGold(1))
   assert.deepEqual(footman.strike, { x: 0, z: 0, tick: 1 })
   assert.ok(state.events.some(event => event.kind === 'heroDown' && event.side === 0 && event.x === 0 && event.z === 0))
 })
@@ -337,7 +338,7 @@ test('bombard includes heroes in its authoritative ground area', () => {
 test('engineer structure damage uses combat resolution and can end the game through the keep', () => {
   const state = heroGame('engineer')
   state.tick = 1
-  placeHero(state, 0, 56)
+  placeHero(state, 0, 56).level = 4
   state.keeps[1].hp = .5
   const gate = state.turrets[1][2]
 

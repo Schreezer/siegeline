@@ -5,7 +5,7 @@ import {
   turretSafe, turretUpgradeCost, unitCost, upgradeCost, waveSlots, waveTicks,
 } from './catalog.js'
 import { stepCombat } from './combat.js'
-import { applyHeroCommand, createHero, stepHeroes } from './heroes.js'
+import { HERO_MAX_LEVEL, HERO_XP_THRESHOLDS, applyHeroCommand, createHero, heroMaxHp, stepHeroes } from './heroes.js'
 import { finishByDamage } from './outcome.js'
 import type { Ability, CommandResult, Composition, GameState, HeroKind, Pair, Player, Purchase, Side, Tier, Turret, TurretSlot, UnitKind } from './types.js'
 import { isCommand } from './validate.js'
@@ -41,6 +41,21 @@ export function normalizeGame(state: GameState): GameState {
   if (state.heroes) {
     for (const hero of state.heroes) {
       if (typeof hero.lastHurtAt !== 'number' || !Number.isFinite(hero.lastHurtAt)) hero.lastHurtAt = 0
+      if (typeof hero.level !== 'number' || !Number.isInteger(hero.level) || hero.level < 1 || hero.level > HERO_MAX_LEVEL) {
+        hero.level = 1
+      }
+      if (typeof hero.xp !== 'number' || !Number.isFinite(hero.xp) || hero.xp < 0) {
+        hero.xp = HERO_XP_THRESHOLDS[hero.level - 1]
+      }
+      const expectedMaxHp = heroMaxHp(hero.kind, hero.level)
+      if (typeof hero.maxHp !== 'number' || !Number.isFinite(hero.maxHp) || hero.maxHp !== expectedMaxHp) {
+        const prevMaxHp = typeof hero.maxHp === 'number' && Number.isFinite(hero.maxHp) && hero.maxHp > 0 ? hero.maxHp : expectedMaxHp
+        const delta = expectedMaxHp - prevMaxHp
+        hero.maxHp = expectedMaxHp
+        if (hero.hp > 0) hero.hp = Math.max(1, Math.min(expectedMaxHp, Math.round((hero.hp + Math.max(0, delta)) * 100) / 100))
+      } else if (hero.hp > hero.maxHp) {
+        hero.hp = hero.maxHp
+      }
     }
   }
   return state

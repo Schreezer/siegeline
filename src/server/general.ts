@@ -123,7 +123,7 @@ export function generalSnapshot(state: ScoutField, side: Side) {
     const hero = field.heroes?.[id]
     if (!hero) return null
     return {
-      kind: hero.kind, hp: Math.ceil(hero.hp), x: Math.round(hero.x), z: Math.round(hero.z),
+      kind: hero.kind, level: hero.level, hp: Math.ceil(hero.hp), x: Math.round(hero.x), z: Math.round(hero.z),
       ...(id === side && { respawnSeconds: Math.max(0, Math.ceil((hero.respawnAt - state.tick) / TICK_RATE)) }),
     }
   }

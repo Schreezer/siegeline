@@ -18,6 +18,8 @@ export type HeroFocus = { type: 'hero' } | { type: 'unit'; id: number }
 export interface Hero extends HeroPoint {
   side: Side
   kind: HeroKind
+  level: number
+  xp: number
   hp: number
   maxHp: number
   destination: HeroPoint
@@ -124,7 +126,7 @@ export interface OrderUndo {
   composition: Composition
   posture: Player['posture']
 }
-export type GameEventKind = 'wave' | 'release' | 'turretDown' | 'rebuild' | 'upgrade' | 'ability' | 'impact' | 'phase' | 'victory' | 'starved' | 'orders' | 'heroSkill' | 'heroDown' | 'heroRespawn' | 'heroRecall'
+export type GameEventKind = 'wave' | 'release' | 'turretDown' | 'rebuild' | 'upgrade' | 'ability' | 'impact' | 'phase' | 'victory' | 'starved' | 'orders' | 'heroSkill' | 'heroDown' | 'heroRespawn' | 'heroRecall' | 'heroLevel'
 export interface GameEvent {
   id: number
   tick: number

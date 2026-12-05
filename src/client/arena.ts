@@ -21,7 +21,10 @@ type HeroMesh = {
   group: T.Group
   motion: ReturnType<typeof createHeroMotion>
   hero: HeroView
+  healthGroup: T.Group
   health: T.Mesh
+  levelBadge: T.Mesh
+  level: number
   hit: number
   defeated: number
 }
@@ -264,6 +267,36 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
   const heroes = new Map<Side, HeroMesh>()
   const healthGeometry = new T.PlaneGeometry(1.16, .135)
   const heroHealthGeometry = new T.PlaneGeometry(2, .2)
+  const heroHealthTrackGeometry = new T.PlaneGeometry(2.06, .26)
+  const heroHealthTrackMaterial = new T.MeshBasicMaterial({ color: 0x161514, transparent: true, opacity: .82, side: T.DoubleSide })
+  const heroLevelGeometry = new T.PlaneGeometry(.58, .58)
+  const levelMaterials = new Map<string, T.MeshBasicMaterial>()
+  function levelBadgeMaterial(level: number, side: Side) {
+    const key = `${side}:${level}`
+    let mat = levelMaterials.get(key)
+    if (mat) return mat
+    const canvas = document.createElement('canvas')
+    canvas.width = 64
+    canvas.height = 64
+    const ctx = canvas.getContext('2d')
+    if (ctx) {
+      ctx.fillStyle = '#1b1814'
+      ctx.fillRect(4, 4, 56, 56)
+      ctx.strokeStyle = side === 0 ? '#84d4b5' : '#fc9878'
+      ctx.lineWidth = 5
+      ctx.strokeRect(6, 6, 52, 52)
+      ctx.fillStyle = '#f3e3ca'
+      ctx.font = '700 34px ui-monospace, SFMono-Regular, Menlo, monospace'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(String(level), 32, 34)
+    }
+    const texture = new T.CanvasTexture(canvas)
+    texture.colorSpace = T.SRGBColorSpace
+    mat = new T.MeshBasicMaterial({ map: texture, transparent: true, side: T.DoubleSide, depthWrite: false })
+    levelMaterials.set(key, mat)
+    return mat
+  }
   const healthMaterial = [new T.MeshBasicMaterial({ color: faction[0], side: T.DoubleSide }), new T.MeshBasicMaterial({ color: faction[1], side: T.DoubleSide })]
   const pulses: Pulse[] = []
   const projectiles: Projectile[] = []
@@ -375,12 +408,18 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
         art.root.rotation.y = sideDirection(side) * Math.PI / 2
         const group = new T.Group()
         group.add(art.root)
+        const healthGroup = new T.Group()
+        healthGroup.position.y = 4.12
+        const track = new T.Mesh(heroHealthTrackGeometry, heroHealthTrackMaterial)
+        track.position.z = -.005
         const health = new T.Mesh(heroHealthGeometry, healthMaterial[side])
-        health.position.y = 4.12
-        group.add(health)
+        const levelBadge = new T.Mesh(heroLevelGeometry, levelBadgeMaterial(hero.level, side))
+        levelBadge.position.set(-1.38, 0, .005)
+        healthGroup.add(track, health, levelBadge)
+        group.add(healthGroup)
         group.position.set(hero.x, .15, hero.z)
         scene.add(group)
-        mesh = { art, group, motion: createHeroMotion(hero), hero, health, hit: 0, defeated: hero.hp > 0 ? 0 : performance.now() }
+        mesh = { art, group, motion: createHeroMotion(hero), hero, healthGroup, health, levelBadge, level: hero.level, hit: 0, defeated: hero.hp > 0 ? 0 : performance.now() }
         heroes.set(side, mesh)
       }
       if (hero.hp <= 0 && mesh.hero.hp > 0) mesh.defeated = performance.now()
@@ -389,8 +428,12 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
         const attack = !view.events.some(event => event.kind === 'heroSkill' && event.side === side && event.tick === hero.strike?.tick)
         if (attack && hero.kind !== 'vanguard') shoot(hero.x, 2.25, hero.z, hero.strike, faction[side], hero.kind === 'ranger' ? .48 : 1.35)
       }
+      if (hero.level !== mesh.level) {
+        mesh.level = hero.level
+        mesh.levelBadge.material = levelBadgeMaterial(hero.level, side)
+      }
       mesh.health.scale.x = Math.max(.02, hero.hp / hero.maxHp)
-      mesh.health.visible = hero.hp > 0
+      mesh.healthGroup.visible = hero.hp > 0
       mesh.hero = hero
       mesh.motion.sync(hero, view.tick)
     }
@@ -517,7 +560,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     lastTime = time
     const local = latest ? heroes.get(latest.side) : undefined
     for (const mesh of heroes.values()) {
-      const { art, group, hero, motion, health } = mesh
+      const { art, group, hero, motion, healthGroup } = mesh
       const travel = motion.update(delta / 1000, time, mesh === local, latest?.winner === null)
       group.position.set(motion.pose.x, .15, motion.pose.z)
       group.visible = hero.hp > 0 || time - mesh.defeated < 1500
@@ -527,7 +570,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
         art.root.rotation.y = Math.atan2(hero.strike.x - group.position.x, hero.strike.z - group.position.z)
       } else if (moving) art.root.rotation.y = Math.atan2(travel.x, travel.z)
       art.update(delta / 1000, hero.hp <= 0 ? 'dead' : attacking ? 'attack' : moving ? 'move' : 'idle')
-      health.quaternion.copy(camera.quaternion)
+      healthGroup.quaternion.copy(camera.quaternion)
     }
     if (fieldCamera.update(delta / 1000, local?.motion.pose)) dirty = markerDirty = true
     const castingFx = heroEffects.animate(time)
@@ -621,6 +664,14 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       heroEffects.dispose()
       pointInput.dispose()
       for (const mesh of units.values()) mesh.figure?.release()
+      heroHealthTrackGeometry.dispose()
+      heroHealthTrackMaterial.dispose()
+      heroLevelGeometry.dispose()
+      for (const mat of levelMaterials.values()) {
+        mat.map?.dispose()
+        mat.dispose()
+      }
+      levelMaterials.clear()
       renderer.dispose()
       labels.remove()
       renderer.domElement.remove()
@@ -729,6 +780,16 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
         ctx.fill()
         ctx.strokeStyle = '#fbdfaa'
         ctx.stroke()
+        ctx.fillStyle = '#1b1814'
+        ctx.fillRect(p.x - 14, p.y - 18, 28, 4)
+        ctx.fillStyle = palette[side]
+        ctx.fillRect(p.x - 14, p.y - 18, 28 * Math.max(0, hero.hp / hero.maxHp), 4)
+        ctx.fillStyle = '#f3e3ca'
+        ctx.font = '700 10px ui-monospace, monospace'
+        ctx.textAlign = 'right'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(String(hero.level), p.x - 17, p.y - 16)
+        ctx.fillStyle = palette[side]
       }
     }
     for (const unit of view.units) {
