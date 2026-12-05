@@ -725,14 +725,14 @@ function receive(message: ServerMessage) {
         if (message.status === 'opponent-away') toast(message.message ?? 'Your rival disconnected. Their seat is being held.')
       } else if (message.status === 'waiting' || message.status === 'queued') {
         setWaiting(true, message.message ?? (message.status === 'queued' ? 'Looking for a rival…' : 'Waiting for your friend…'))
-      } else if (message.status === 'left' && gameStatus.mode !== 'local' && gameStatus.mode !== 'lobby') {
+      } else if ((message.status === 'left' || message.status === 'lost') && gameStatus.mode !== 'local' && gameStatus.mode !== 'lobby') {
         if (activeView?.winner !== null && activeView?.winner !== undefined) {
           live = false
         } else {
           returnToLobby()
           if (message.message) toast(message.message)
         }
-      } else if (message.status === 'left' && waiting) {
+      } else if ((message.status === 'left' || message.status === 'lost') && waiting) {
         ownRoom = false
         setWaiting(false, message.message)
       }
