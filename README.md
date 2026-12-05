@@ -27,10 +27,11 @@ Open the app using the host computer's LAN address on port **8787**. Select **In
 ## Command
 
 - **Army** changes the draft for the next wave. The first wave leaves at eight seconds, with a new wave every 15 seconds after that. Each unit occupies slots and costs gold at deployment.
-- **Hold at midfield** stages your formations. **Release** sends them together. Each formation held at midfield reduces passive income by 6%.
-- **Keep** upgrades open troops and slots. Base income is 9 gold per second, rising to 11, 13, and 16 with mine upgrades. At Keep II, choose one doctrine.
-- **Defenses** lets you refit, upgrade, and rebuild turrets. Rebuilds require a safe area, restore 65% health, and end when overtime starts. Abilities include Rally, Bombard, Repair, and Recall.
+- **Hold at midfield** stages your formations. **Release** sends them together. Each formation held at midfield reduces passive income by 10%.
+- **Keep** upgrades open troops and slots. Base income is 9 gold per second, rising to 11, 13, and 16 with mine upgrades. At Keep II, choose one doctrine: Swarm, Siege (cheaper sappers with bonus structure damage, and faster rams), or Fortress.
+- **Defenses** lets you refit, upgrade, and rebuild turrets. Rebuilds require a safe area, restore 65% health, and end when overtime starts. Destroying a turret pays the attacker about half of what it cost to build and upgrade. Abilities include Rally, Bombard, Repair, and Recall.
 - **Scout** reports current sightings. Allied soldiers, standing turrets, the Keep, and your living hero reveal nearby enemies. The minimap shows known landmarks and current sightings. In free camera, drag the battlefield or pan at the edge. In army-only mode, the arrow keys also pan. Alt-drag and middle-drag always pan. Scroll to zoom or click the minimap to jump across the lane.
+- **Late pressure.** Troops deal steadily more damage to structures from 6:00, reaching full effect at 12:00. Keeps are immune to bonus damage until 8:00, reach normal vulnerability at 10:00, and full vulnerability at 15:00. The early game stays safe: a Keep cannot realistically fall before 10:00.
 - **20:00 · Overtime.** Waves launch every 10 seconds and all troops move 12% faster for five minutes. Prices per unit drop to about two-thirds and passive gold per minute stays fixed. Bombard is stronger against structures and recharges faster, while Repair restores less.
 - **25:00 · Sudden death.** Keeps take 2.5× damage from lost armor, rising by another 0.25× every 10 seconds on top of the structure damage escalation. Waves stay at 10 seconds.
 - **30:00 · Damage tiebreak.** If both Keeps stand, whoever dealt more damage to the enemy Keep wins. The result shows both totals and awards a tie only if the scores are equal.

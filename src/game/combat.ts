@@ -14,16 +14,19 @@ import {
   keepVulnerability,
   otherSide,
   structuresMultiplier,
+  turretInvestedCost,
+  TURRET_KILL_REWARD,
   turretRange,
   unitCost,
+  unitStructureDamage,
 } from './catalog.js'
 import { awardUnitDeathXp, clearHeroStatuses, grantHeroXp, heroBountyGold, heroKillXp, heroRespawnTicks, isHeroTaunting } from './heroes.js'
 import { finishGame } from './outcome.js'
 import type { GameState, Hero, Keep, Side, Turret, Unit } from './types.js'
 
-const UNIT_STRUCTURE_DAMAGE = { opening: .38, mid: .36, late: .80, overtime: .88, sudden: .88 }
 const RAM_STRUCTURE_DAMAGE = 1.25
 const SAPPER_STRUCTURE_DAMAGE = 1.25
+const SAPPER_SIEGE_STRUCTURE_BONUS = 1.2
 const SAPPER_SHIELD_DAMAGE = 124
 const SHIELD_CAVALRY_BONUS = 1.85
 const WEAPONS_STEP = .12
@@ -279,9 +282,11 @@ function unitDamageAgainstHero(state: GameState, attacker: Unit) {
 }
 
 function unitDamageAgainstStructure(state: GameState, attacker: Unit) {
-  let multiplier = UNIT_STRUCTURE_DAMAGE[state.phase]
+  let multiplier = unitStructureDamage(state.tick)
   if (attacker.kind === 'ram') multiplier = RAM_STRUCTURE_DAMAGE
-  else if (attacker.kind === 'sapper') multiplier = SAPPER_STRUCTURE_DAMAGE
+  else if (attacker.kind === 'sapper') {
+    multiplier = SAPPER_STRUCTURE_DAMAGE * (state.players[attacker.side].doctrine === 'siege' ? SAPPER_SIEGE_STRUCTURE_BONUS : 1)
+  }
   return quantize(UNIT[attacker.kind].damage * weaponsMultiplier(state, attacker.side) * multiplier * structuresMultiplier(state.tick))
 }
 
@@ -667,7 +672,7 @@ function resolveDamage(
         turret.swap = null
         const attacker = state.players[otherSide(side)]
         attacker.stats.turretKills += 1
-        attacker.gold = quantize(attacker.gold + Math.ceil((60 + 20 * turret.tier) * bounty[otherSide(side)]))
+        attacker.gold = quantize(attacker.gold + Math.ceil(turretInvestedCost(turret.kind, turret.tier) * TURRET_KILL_REWARD * bounty[otherSide(side)]))
         emit(state, 'turretDown', `${TURRET_NAMES[turret.slot]} ${TURRET[turret.kind].name} turret falls`, side, turret.x)
       }
     }

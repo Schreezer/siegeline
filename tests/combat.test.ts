@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { OVERTIME_SPEED_BOOST, UNIT } from '../src/game/catalog.js'
+import { OVERTIME_SPEED_BOOST, TICK_RATE, UNIT } from '../src/game/catalog.js'
 import { stepCombat } from '../src/game/combat.js'
 import { applyCommand, createGame } from '../src/game/sim.js'
 import type { GameState, Side, Unit, UnitKind } from '../src/game/types.js'
@@ -229,7 +229,7 @@ test('bombard resolves at its marked position, awards the kill, and expires', ()
 
 test('destroying the keep ends the battle with a victory event', () => {
   const state = createGame()
-  state.tick = 1
+  state.tick = 16 * 60 * TICK_RATE
   silenceTurrets(state)
   state.keeps[1].hp = .5
   addUnit(state, 0, 'footman', 63.5)

@@ -54,11 +54,11 @@ test('midfield stacks reduce passive income and release the whole stack', () => 
   const state = createGame()
   state.units.push(holding(state, 1), holding(state, 2))
   advance(state, TICK_RATE)
-  assert.ok(Math.abs(state.players[0].gold - 307.92) < 1e-6)
+  assert.ok(Math.abs(state.players[0].gold - 307.2) < 1e-6)
   assert.ok(applyCommand(state, 0, { type: 'release' }).ok)
   assert.ok(state.units.every(unit => unit.stance === 'march'))
   advance(state, 2 * TICK_RATE)
-  assert.ok(Math.abs(state.players[0].gold - 316.92) < 1e-6)
+  assert.ok(Math.abs(state.players[0].gold - 316.2) < 1e-6)
 })
 test('recall only converts held formations and leaves its cooldown untouched when none remain', () => {
   const state = createGame()

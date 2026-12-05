@@ -341,7 +341,7 @@ test('bombard includes heroes in its authoritative ground area', () => {
 
 test('engineer structure damage uses combat resolution and can end the game through the keep', () => {
   const state = heroGame('engineer')
-  state.tick = 1
+  state.tick = 16 * 60 * TICK_RATE
   placeHero(state, 0, 56).level = 4
   state.keeps[1].hp = .5
   const gate = state.turrets[1][2]

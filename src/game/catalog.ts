@@ -7,7 +7,7 @@ export const WAVE_TICKS = WAVE_SECONDS * TICK_RATE
 export const ENDGAME_WAVE_SECONDS = 10
 export const ENDGAME_WAVE_TICKS = ENDGAME_WAVE_SECONDS * TICK_RATE
 export const OVERTIME_SPEED_BOOST = .12
-export const HOLD_UPKEEP = .06
+export const HOLD_UPKEEP = .10
 export const REBUILD_HEALTH = .65
 export const KEEP_X = 65
 export const GATE_X = 51
@@ -48,7 +48,7 @@ export const TURRET: Record<TurretKind, { name: string; role: string; cost: numb
 }
 export const DOCTRINE: Record<Doctrine, { name: string; role: string; cost: number }> = {
   swarm: { name: 'Swarm', role: 'Footmen and archers cost 20% less', cost: 135 },
-  siege: { name: 'Siege', role: 'Rams deploy every 60 seconds', cost: 135 },
+  siege: { name: 'Siege', role: 'Sappers cost 25% less and deal 20% more structure damage; rams deploy every 60 seconds', cost: 135 },
   fortress: { name: 'Fortress', role: 'Turrets gain 30% HP and rebuild sooner', cost: 135 },
 }
 export const ABILITY: Record<Ability, { name: string; role: string; cooldown: number }> = {
@@ -69,7 +69,9 @@ export const isEndgame = (phase: Phase) => phase === 'overtime' || phase === 'su
 export const waveTicks = (phase: Phase) => isEndgame(phase) ? ENDGAME_WAVE_TICKS : WAVE_TICKS
 export const waveSlots = (keep: Tier) => 3 + keep * 3
 export function unitCost(kind: UnitKind, doctrine: Doctrine | null, phase: Phase = 'opening') {
-  const base = doctrine === 'swarm' && (kind === 'archer' || kind === 'footman') ? Math.round(UNIT[kind].cost * .8) : UNIT[kind].cost
+  const base = doctrine === 'siege' && kind === 'sapper'
+    ? Math.round(UNIT[kind].cost * .75)
+    : doctrine === 'swarm' && (kind === 'archer' || kind === 'footman') ? Math.round(UNIT[kind].cost * .8) : UNIT[kind].cost
   return Math.round(base * waveTicks(phase) / WAVE_TICKS)
 }
 export const compositionSlots = (composition: Composition) => UNIT_KINDS.reduce((total, kind) => total + (composition[kind] ?? 0) * UNIT[kind].slots, 0)
@@ -80,6 +82,12 @@ export const turretRange = (kind: TurretKind, tier: Tier) => TURRET[kind].range 
 export const rebuildTicks = (doctrine: Doctrine | null) => (doctrine === 'fortress' ? 30 : 45) * TICK_RATE
 export const rebuildCost = (kind: TurretKind, tier: Tier) => Math.ceil(TURRET[kind].cost * (1 + (tier - 1) * .35) * .6)
 export const turretUpgradeCost = (kind: TurretKind, tier: Tier) => Math.ceil(TURRET[kind].cost * (.85 + (tier - 1) * .35))
+export const TURRET_KILL_REWARD = .5
+export const turretInvestedCost = (kind: TurretKind, tier: Tier) => {
+  let total = TURRET[kind].cost
+  for (let level: number = 1; level < tier; level++) total += turretUpgradeCost(kind, level as Tier)
+  return total
+}
 export const swapCost = (kind: TurretKind) => Math.ceil(TURRET[kind].cost * .6)
 export const baseIncome = (mine: number) => 9 + [0, 2, 4, 7][mine]
 export const incomeAfterUpkeep = (mine: number, held: number) => baseIncome(mine) * Math.max(0, 1 - HOLD_UPKEEP * held)
@@ -89,9 +97,28 @@ export const ramWaveInterval = (doctrine: Doctrine | null, phase: Phase = 'openi
 export const isRamReady = (player: Pick<Player, 'lastRamAt' | 'doctrine'>, tick: number) =>
   player.lastRamAt === null || tick - player.lastRamAt >= ramCooldownTicks(player.doctrine)
 export const structuresMultiplier = (tick: number) => tick >= OVERTIME_AT ? 1 + .35 * (1 + Math.floor((tick - OVERTIME_AT) / (60 * TICK_RATE))) : 1
+export const STRUCTURE_DAMAGE_START = .36
+export const STRUCTURE_DAMAGE_END = 1.12
+export const STRUCTURE_RAMP_START = 6 * 60 * TICK_RATE
+export const STRUCTURE_RAMP_END = 12 * 60 * TICK_RATE
+export const unitStructureDamage = (tick: number) => tick <= STRUCTURE_RAMP_START
+  ? STRUCTURE_DAMAGE_START
+  : tick >= STRUCTURE_RAMP_END
+    ? STRUCTURE_DAMAGE_END
+    : STRUCTURE_DAMAGE_START + (STRUCTURE_DAMAGE_END - STRUCTURE_DAMAGE_START)
+      * (tick - STRUCTURE_RAMP_START) / (STRUCTURE_RAMP_END - STRUCTURE_RAMP_START)
+export const KEEP_VULNERABILITY_START = .25
+export const KEEP_VULNERABILITY_RAMP_START = 8 * 60 * TICK_RATE
+export const KEEP_VULNERABILITY_PLATEAU = 10 * 60 * TICK_RATE
+export const KEEP_VULNERABILITY_RAMP_END = 15 * 60 * TICK_RATE
 export const keepVulnerability = (tick: number) => tick >= SUDDEN_AT
   ? 2.5 + .25 * Math.floor((tick - SUDDEN_AT) / ENDGAME_WAVE_TICKS)
-  : Math.min(1, .08 + (tick / (23 * 60 * TICK_RATE)) ** 2 * .92)
+  : tick <= KEEP_VULNERABILITY_RAMP_START
+    ? 0
+    : tick <= KEEP_VULNERABILITY_PLATEAU
+      ? KEEP_VULNERABILITY_START * (tick - KEEP_VULNERABILITY_RAMP_START) / (KEEP_VULNERABILITY_PLATEAU - KEEP_VULNERABILITY_RAMP_START)
+      : Math.min(1, KEEP_VULNERABILITY_START + (1 - KEEP_VULNERABILITY_START)
+        * (tick - KEEP_VULNERABILITY_PLATEAU) / (KEEP_VULNERABILITY_RAMP_END - KEEP_VULNERABILITY_PLATEAU))
 export const getPhase = (tick: number): Phase => tick >= SUDDEN_AT ? 'sudden' : tick >= OVERTIME_AT ? 'overtime'
   : tick >= 12 * 60 * TICK_RATE ? 'late' : tick >= 4 * 60 * TICK_RATE ? 'mid' : 'opening'
 export function emit(state: GameState, kind: GameEventKind, text: string, side?: Side, x?: number, z?: number, skill?: HeroSkill) {
