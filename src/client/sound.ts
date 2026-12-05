@@ -1,42 +1,96 @@
 import { assetUrl, loadAssetManifest } from './asset-manifest.js'
-import type { SoundCue } from './asset-manifest.js'
+import type { MusicMood, SoundCue } from './asset-manifest.js'
+import { VoiceBudget } from './combat-audio.js'
+
+export interface CueOptions {
+  x?: number
+  z?: number
+  gain?: number
+  rate?: number
+}
 export interface SoundController {
   toggle(): boolean
-  play(cue: SoundCue): void
   enabled(): boolean
+  toggleMusic(): boolean
+  musicEnabled(): boolean
+  play(cue: SoundCue): void
+  playCue(cue: SoundCue, options?: CueOptions): void
+  setListener(x: number): void
+  startMusic(): void
+  setMusicMood(mood: MusicMood): void
+  stopMusic(): void
 }
-const CUE_VOLUME: Record<SoundCue, number> = {
-  click: .5,
-  wave: .68,
-  impact: .69,
-  collapse: .82,
-  upgrade: .66,
-  victory: .9,
-  defeat: .86,
+
+interface CueSpec {
+  volume: number
+  throttle: number
+  maxVoices: number
+  jitter?: number
+  duckMs?: number
 }
-const THROTTLE_MS: Record<SoundCue, number> = {
-  click: 70,
-  wave: 450,
-  impact: 180,
-  collapse: 400,
-  upgrade: 220,
-  victory: 1200,
-  defeat: 1200,
+
+const CUE_SPEC: Record<SoundCue, CueSpec> = {
+  click: { volume: .45, throttle: 60, maxVoices: 2 },
+  wave: { volume: .6, throttle: 450, maxVoices: 1 },
+  impact: { volume: .7, throttle: 150, maxVoices: 3 },
+  upgrade: { volume: .62, throttle: 250, maxVoices: 2 },
+  victory: { volume: .9, throttle: 1000, maxVoices: 1 },
+  defeat: { volume: .85, throttle: 1000, maxVoices: 1 },
+  collapse: { volume: .85, throttle: 300, maxVoices: 2, duckMs: 500 },
+  'melee-hit': { volume: .55, throttle: 55, maxVoices: 4, jitter: .09 },
+  'arrow-hit': { volume: .55, throttle: 70, maxVoices: 3, jitter: .11 },
+  'arrow-fire': { volume: .42, throttle: 90, maxVoices: 2, jitter: .07 },
+  'magic-hit': { volume: .55, throttle: 90, maxVoices: 3, jitter: .11 },
+  death: { volume: .7, throttle: 110, maxVoices: 3, jitter: .1 },
+  hoof: { volume: .34, throttle: 180, maxVoices: 3, jitter: .13 },
+  'ram-impact': { volume: .8, throttle: 140, maxVoices: 2, jitter: .07, duckMs: 400 },
+  'turret-arrow': { volume: .5, throttle: 130, maxVoices: 3, jitter: .08 },
+  'mortar-fire': { volume: .6, throttle: 200, maxVoices: 2, jitter: .05 },
+  'mortar-blast': { volume: .85, throttle: 130, maxVoices: 3, jitter: .06, duckMs: 550 },
+  'frost-hit': { volume: .5, throttle: 90, maxVoices: 3, jitter: .1 },
+  'turret-destroyed': { volume: 1, throttle: 260, maxVoices: 2, duckMs: 900 },
+  'keep-hit': { volume: .9, throttle: 120, maxVoices: 3, jitter: .05, duckMs: 500 },
+  'wave-horn': { volume: .8, throttle: 700, maxVoices: 1 },
+  'hero-vanguard': { volume: .7, throttle: 150, maxVoices: 2, jitter: .05 },
+  'hero-ranger': { volume: .7, throttle: 150, maxVoices: 2, jitter: .05 },
+  'hero-arcanist': { volume: .75, throttle: 150, maxVoices: 2, jitter: .05 },
+  'hero-engineer': { volume: .7, throttle: 150, maxVoices: 2, jitter: .05 },
+  'level-up': { volume: .8, throttle: 400, maxVoices: 1 },
+  'low-keep': { volume: .8, throttle: 1500, maxVoices: 1 },
 }
-const MAX_CONCURRENT: Record<SoundCue, number> = {
-  click: 2,
-  wave: 1,
-  impact: 2,
-  collapse: 1,
-  upgrade: 2,
-  victory: 1,
-  defeat: 1,
-}
-const MAX_VOICES = 7
+
+const WARM_CUES: SoundCue[] = [
+  'melee-hit', 'arrow-hit', 'arrow-fire', 'magic-hit', 'death', 'hoof', 'ram-impact',
+  'turret-arrow', 'mortar-fire', 'mortar-blast', 'frost-hit', 'turret-destroyed', 'keep-hit',
+  'wave-horn', 'hero-vanguard', 'hero-ranger', 'hero-arcanist', 'hero-engineer', 'level-up', 'low-keep',
+]
+const MAX_VOICES = 22
+const MAX_DISTANCE = 120
+const MUSIC_LEVEL = .5
 const STORAGE_KEY = 'siegeline:sound'
+const MUSIC_KEY = 'siegeline:music'
+
+type SynthFamily = 'click' | 'wave' | 'impact' | 'collapse' | 'upgrade' | 'victory' | 'defeat'
 
 function clamp(min: number, value: number, max: number) {
   return Math.min(max, Math.max(min, value))
+}
+
+function readSetting(key: string, fallback: boolean) {
+  try {
+    const stored = globalThis.localStorage?.getItem(key)
+    return stored === undefined || stored === null ? fallback : stored !== 'off'
+  } catch {
+    return fallback
+  }
+}
+
+function writeSetting(key: string, value: boolean) {
+  try {
+    globalThis.localStorage?.setItem(key, value ? 'on' : 'off')
+  } catch {
+    // The current session can still play audio.
+  }
 }
 
 function normalizationGain(buffer: AudioBuffer) {
@@ -63,6 +117,16 @@ function isOgg(bytes: ArrayBuffer) {
   if (bytes.byteLength < 4) return false
   const view = new DataView(bytes)
   return view.getUint8(0) === 0x4f && view.getUint8(1) === 0x67 && view.getUint8(2) === 0x67 && view.getUint8(3) === 0x53
+}
+
+function synthFamily(cue: SoundCue): SynthFamily {
+  if (cue === 'click') return 'click'
+  if (cue === 'wave' || cue === 'wave-horn') return 'wave'
+  if (cue === 'upgrade' || cue === 'level-up' || cue.startsWith('hero-')) return 'upgrade'
+  if (cue === 'victory') return 'victory'
+  if (cue === 'defeat' || cue === 'low-keep') return 'defeat'
+  if (cue === 'collapse' || cue === 'ram-impact' || cue === 'mortar-blast' || cue === 'turret-destroyed' || cue === 'keep-hit') return 'collapse'
+  return 'impact'
 }
 
 interface SynthVoice {
@@ -110,20 +174,21 @@ function noise(context: AudioContext, destination: AudioNode, start: number, dur
 
 function synthCue(context: AudioContext, destination: AudioNode, cue: SoundCue, done: () => void) {
   const now = context.currentTime
+  const family = synthFamily(cue)
   const voices: SynthVoice[] = []
-  if (cue === 'click') {
+  if (family === 'click') {
     voices.push(tone(context, destination, 1250, now, .055, .16, 'triangle', 760))
-  } else if (cue === 'wave') {
+  } else if (family === 'wave') {
     voices.push(noise(context, destination, now, .32, .12, 1400))
     voices.push(tone(context, destination, 220, now, .26, .11, 'sine', 330))
-  } else if (cue === 'impact' || cue === 'collapse') {
+  } else if (family === 'impact' || family === 'collapse') {
     voices.push(noise(context, destination, now, .16, .24, 520))
     voices.push(tone(context, destination, 105, now, .12, .2, 'sine', 58))
-  } else if (cue === 'upgrade') {
+  } else if (family === 'upgrade') {
     voices.push(tone(context, destination, 440, now, .075, .13, 'triangle'))
     voices.push(tone(context, destination, 554, now + .065, .075, .13, 'triangle'))
     voices.push(tone(context, destination, 659, now + .13, .11, .15, 'triangle'))
-  } else if (cue === 'victory') {
+  } else if (family === 'victory') {
     voices.push(tone(context, destination, 523, now, .11, .15, 'triangle'))
     voices.push(tone(context, destination, 659, now + .1, .11, .15, 'triangle'))
     voices.push(tone(context, destination, 784, now + .2, .13, .15, 'triangle'))
@@ -137,20 +202,33 @@ function synthCue(context: AudioContext, destination: AudioNode, cue: SoundCue, 
   latest.source.onended = done
 }
 
+interface Clip {
+  buffer: AudioBuffer
+  level: number
+}
+
 export function createSound(): SoundController {
-  let on = true
-  try {
-    on = globalThis.localStorage?.getItem(STORAGE_KEY) !== 'off'
-  } catch {
-    on = true
-  }
+  let sfxOn = readSetting(STORAGE_KEY, true)
+  let musicOn = readSetting(MUSIC_KEY, true)
 
   let context: AudioContext | null = null
   let master: GainNode | null = null
-  let activeVoices = 0
-  const activeByCue = new Map<SoundCue, number>()
-  const lastPlay = new Map<SoundCue, number>()
-  const buffers = new Map<SoundCue, Promise<{ buffer: AudioBuffer; level: number } | null>>()
+  let sfxBus: GainNode | null = null
+  let musicBus: GainNode | null = null
+  let listenerX = 0
+  let warmed = false
+
+  let musicWanted = false
+  let musicMood: MusicMood = 'battle'
+  let musicSource: AudioBufferSourceNode | null = null
+  let musicSourceGain: GainNode | null = null
+  let musicToken = 0
+  let musicDuck = 1
+  let duckTimer = 0
+
+  const gate = new VoiceBudget()
+  const buffers = new Map<SoundCue, Promise<Clip[]>>()
+  const musicBuffers = new Map<MusicMood, Promise<AudioBuffer | null>>()
 
   const getContext = () => {
     if (context) return context
@@ -158,15 +236,130 @@ export function createSound(): SoundController {
     if (!constructor) return null
     context = new constructor()
     master = context.createGain()
-    master.gain.value = .82
+    master.gain.value = .85
     master.connect(context.destination)
+    sfxBus = context.createGain()
+    sfxBus.gain.value = sfxOn ? 1 : 0
+    sfxBus.connect(master)
+    musicBus = context.createGain()
+    musicBus.gain.value = musicOn ? MUSIC_LEVEL * musicDuck : 0
+    musicBus.connect(master)
     return context
   }
 
-  const unlock = () => {
-    if (!on) return
+  const loadClips = (audioContext: AudioContext, cue: SoundCue) => {
+    let cached = buffers.get(cue)
+    if (cached) return cached
+    cached = (async () => {
+      try {
+        const { sounds } = await loadAssetManifest()
+        const entry = sounds?.[cue]
+        const paths = typeof entry === 'string' ? [entry] : entry ?? []
+        const clips = await Promise.all(paths.map(async path => {
+          const url = assetUrl(path)
+          if (!url) return null
+          const response = await fetch(url)
+          if (!response.ok) return null
+          const bytes = await response.arrayBuffer()
+          if (!isOgg(bytes)) return null
+          const buffer = await audioContext.decodeAudioData(bytes)
+          return { buffer, level: normalizationGain(buffer) }
+        }))
+        return clips.filter((clip): clip is Clip => clip !== null)
+      } catch {
+        return []
+      }
+    })()
+    buffers.set(cue, cached)
+    return cached
+  }
+
+  const loadMusic = (audioContext: AudioContext, mood: MusicMood) => {
+    let cached = musicBuffers.get(mood)
+    if (cached) return cached
+    cached = (async () => {
+      try {
+        const { music } = await loadAssetManifest()
+        const url = assetUrl(music?.[mood])
+        if (!url) return null
+        const response = await fetch(url)
+        if (!response.ok) return null
+        const bytes = await response.arrayBuffer()
+        if (!isOgg(bytes)) return null
+        return await audioContext.decodeAudioData(bytes)
+      } catch {
+        return null
+      }
+    })()
+    musicBuffers.set(mood, cached)
+    return cached
+  }
+
+  const applyMusicBus = () => {
+    if (!context || !musicBus) return
+    musicBus.gain.setTargetAtTime(musicOn ? MUSIC_LEVEL * musicDuck : 0, context.currentTime, .08)
+  }
+
+  const duck = (duration: number) => {
+    if (!context || !musicBus) return
+    musicDuck = .35
+    applyMusicBus()
+    window.clearTimeout(duckTimer)
+    duckTimer = window.setTimeout(() => {
+      musicDuck = 1
+      applyMusicBus()
+    }, duration)
+  }
+
+  const fadeOutSource = (source: AudioBufferSourceNode, gain: GainNode, fade: number) => {
+    if (!context) return
+    const now = context.currentTime
+    gain.gain.cancelScheduledValues(now)
+    gain.gain.setValueAtTime(gain.gain.value, now)
+    gain.gain.linearRampToValueAtTime(0, now + fade)
+    try {
+      source.stop(now + fade + .05)
+    } catch {
+      // Already stopped.
+    }
+    source.onended = () => {
+      source.disconnect()
+      gain.disconnect()
+    }
+  }
+
+  const switchTrack = async (mood: MusicMood, fade: number) => {
     const audioContext = getContext()
-    if (audioContext?.state === 'suspended') void audioContext.resume().catch(() => undefined)
+    if (!audioContext || !musicBus) return
+    const token = ++musicToken
+    const buffer = await loadMusic(audioContext, mood)
+    if (!buffer || token !== musicToken || !musicWanted || !musicOn || audioContext.state === 'closed' || !musicBus) return
+    if (musicSource && musicSourceGain) fadeOutSource(musicSource, musicSourceGain, fade)
+    const source = audioContext.createBufferSource()
+    const gain = audioContext.createGain()
+    source.buffer = buffer
+    source.loop = true
+    gain.gain.setValueAtTime(.0001, audioContext.currentTime)
+    gain.gain.linearRampToValueAtTime(1, audioContext.currentTime + fade)
+    source.connect(gain)
+    gain.connect(musicBus)
+    source.start()
+    musicSource = source
+    musicSourceGain = gain
+  }
+
+  const warm = (audioContext: AudioContext) => {
+    if (warmed) return
+    warmed = true
+    for (const cue of WARM_CUES) void loadClips(audioContext, cue)
+  }
+
+  const unlock = () => {
+    if (!sfxOn && !musicOn) return
+    const audioContext = getContext()
+    if (!audioContext) return
+    if (audioContext.state === 'suspended') void audioContext.resume().catch(() => undefined)
+    warm(audioContext)
   }
   if (typeof document !== 'undefined') {
     document.addEventListener('pointerdown', unlock, { passive: true })
@@ -174,92 +367,125 @@ export function createSound(): SoundController {
     document.addEventListener('touchstart', unlock, { passive: true })
   }
 
-  const finishVoice = (cue: SoundCue) => {
-    activeVoices = Math.max(0, activeVoices - 1)
-    activeByCue.set(cue, Math.max(0, (activeByCue.get(cue) ?? 0) - 1))
-  }
-
-  const reserveVoice = (cue: SoundCue) => {
-    if (activeVoices >= MAX_VOICES || (activeByCue.get(cue) ?? 0) >= MAX_CONCURRENT[cue]) return false
-    activeVoices++
-    activeByCue.set(cue, (activeByCue.get(cue) ?? 0) + 1)
-    return true
-  }
-
-  const loadBuffer = (audioContext: AudioContext, cue: SoundCue) => {
-    let cached = buffers.get(cue)
-    if (cached) return cached
-    cached = (async () => {
-      try {
-        const { sounds } = await loadAssetManifest()
-        const url = assetUrl(sounds?.[cue])
-        if (!url) return null
-        const response = await fetch(url)
-        if (!response.ok) return null
-        const bytes = await response.arrayBuffer()
-        if (!isOgg(bytes)) return null
-        const buffer = await audioContext.decodeAudioData(bytes)
-        return { buffer, level: normalizationGain(buffer) }
-      } catch {
-        return null
-      }
-    })()
-    buffers.set(cue, cached)
-    return cached
-  }
-
-  const playLoaded = async (audioContext: AudioContext, cue: SoundCue) => {
-    if (!reserveVoice(cue)) return
-    let started = false
-    try {
-      const clip = await loadBuffer(audioContext, cue)
-      if (!on || audioContext.state === 'closed' || !master) return
-      if (!clip) {
-        synthCue(audioContext, master, cue, () => finishVoice(cue))
-        started = true
-        return
-      }
-      const source = audioContext.createBufferSource()
-      const gain = audioContext.createGain()
-      source.buffer = clip.buffer
-      gain.gain.value = CUE_VOLUME[cue] * clip.level
-      source.connect(gain)
-      gain.connect(master)
-      source.onended = () => finishVoice(cue)
-      source.start()
-      started = true
-    } catch {
-      return
-    } finally {
-      if (!started) finishVoice(cue)
+  const placement = (x?: number) => {
+    if (x === undefined) return { gain: 1, pan: 0 }
+    const dx = x - listenerX
+    return {
+      gain: clamp(.12, 1 - Math.abs(dx) / MAX_DISTANCE, 1),
+      pan: clamp(-.85, dx / 38, .85),
     }
   }
 
-  return {
-    toggle() {
-      on = !on
-      try {
-        globalThis.localStorage?.setItem(STORAGE_KEY, on ? 'on' : 'off')
-      } catch {
-        // The current session can still play audio.
+  const playLoaded = async (audioContext: AudioContext, cue: SoundCue, volume: number, pan: number, rate: number) => {
+    let released = false
+    const finish = () => {
+      if (released) return
+      released = true
+      gate.release(cue)
+    }
+    try {
+      const clips = await loadClips(audioContext, cue)
+      if (!sfxOn || audioContext.state === 'closed' || !sfxBus) {
+        finish()
+        return
       }
-      const audioContext = on ? getContext() : context
-      if (master) master.gain.value = on ? .82 : 0
-      if (on && audioContext?.state === 'suspended') void audioContext.resume().catch(() => undefined)
-      return on
-    },
-    play(cue) {
-      if (!on) return
-      const audioContext = context
-      if (!audioContext) return
-      const now = Date.now()
-      if (now - (lastPlay.get(cue) ?? -Infinity) < THROTTLE_MS[cue]) return
-      lastPlay.set(cue, now)
-      if (audioContext.state === 'suspended') void audioContext.resume().catch(() => undefined)
-      void playLoaded(audioContext, cue)
+      if (!clips.length) {
+        synthCue(audioContext, sfxBus, cue, finish)
+        return
+      }
+      const clip = clips[Math.floor(Math.random() * clips.length)]!
+      const source = audioContext.createBufferSource()
+      const gain = audioContext.createGain()
+      source.buffer = clip.buffer
+      source.playbackRate.value = rate
+      gain.gain.value = clamp(0, volume * clip.level, 2.2)
+      let tail: AudioNode = gain
+      if (typeof audioContext.createStereoPanner === 'function') {
+        const panner = audioContext.createStereoPanner()
+        panner.pan.value = pan
+        gain.connect(panner)
+        tail = panner
+      }
+      source.connect(gain)
+      tail.connect(sfxBus)
+      source.onended = () => {
+        finish()
+        source.disconnect()
+        gain.disconnect()
+        if (tail !== gain) tail.disconnect()
+      }
+      source.start()
+    } catch {
+      finish()
+    }
+  }
+
+  const controller: SoundController = {
+    toggle() {
+      sfxOn = !sfxOn
+      writeSetting(STORAGE_KEY, sfxOn)
+      if (context && sfxBus) sfxBus.gain.setTargetAtTime(sfxOn ? 1 : 0, context.currentTime, .04)
+      if (sfxOn) unlock()
+      return sfxOn
     },
     enabled() {
-      return on
+      return sfxOn
+    },
+    toggleMusic() {
+      musicOn = !musicOn
+      writeSetting(MUSIC_KEY, musicOn)
+      if (musicOn) {
+        unlock()
+        applyMusicBus()
+        if (musicWanted && !musicSource) void switchTrack(musicMood, 1.8)
+      } else {
+        applyMusicBus()
+      }
+      return musicOn
+    },
+    musicEnabled() {
+      return musicOn
+    },
+    play(cue) {
+      controller.playCue(cue)
+    },
+    playCue(cue, options) {
+      if (!sfxOn) return
+      const audioContext = getContext()
+      if (!audioContext) return
+      const spec = CUE_SPEC[cue]
+      if (!gate.tryAcquire(cue, spec.throttle, spec.maxVoices, MAX_VOICES)) return
+      if (audioContext.state === 'suspended') void audioContext.resume().catch(() => undefined)
+      if (spec.duckMs) duck(spec.duckMs)
+      const place = placement(options?.x)
+      const volume = spec.volume * place.gain * (options?.gain ?? 1)
+      const rate = clamp(.7, (options?.rate ?? 1) * (1 + (Math.random() * 2 - 1) * (spec.jitter ?? 0)), 1.5)
+      void playLoaded(audioContext, cue, volume, place.pan, rate)
+    },
+    setListener(x) {
+      listenerX = x
+    },
+    startMusic() {
+      musicWanted = true
+      if (!musicOn) return
+      const audioContext = getContext()
+      if (!audioContext) return
+      if (audioContext.state === 'suspended') void audioContext.resume().catch(() => undefined)
+      warm(audioContext)
+      if (!musicSource) void switchTrack(musicMood, 2.4)
+    },
+    setMusicMood(mood) {
+      if (mood === musicMood) return
+      musicMood = mood
+      if (musicWanted && musicOn && musicSource) void switchTrack(mood, 1.6)
+    },
+    stopMusic() {
+      musicWanted = false
+      if (!musicSource || !musicSourceGain) return
+      fadeOutSource(musicSource, musicSourceGain, 1.4)
+      musicSource = null
+      musicSourceGain = null
     },
   }
+  return controller
 }

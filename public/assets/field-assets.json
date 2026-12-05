@@ -16,6 +16,69 @@
     "upgrade": "assets/audio/economy/coins.ogg",
     "victory": "assets/audio/events/victory.ogg",
     "defeat": "assets/audio/events/defeat.ogg",
-    "collapse": "assets/audio/combat/building-hit.ogg"
+    "collapse": "assets/audio/combat/building-hit.ogg",
+    "melee-hit": [
+      "assets/audio/combat/melee-hit-1.ogg",
+      "assets/audio/combat/melee-hit-2.ogg",
+      "assets/audio/combat/melee-hit-3.ogg"
+    ],
+    "arrow-hit": [
+      "assets/audio/combat/arrow-hit-1.ogg",
+      "assets/audio/combat/arrow-hit-2.ogg",
+      "assets/audio/combat/arrow-hit-3.ogg"
+    ],
+    "arrow-fire": [
+      "assets/audio/combat/turret-arrow-1.ogg",
+      "assets/audio/combat/turret-arrow-2.ogg"
+    ],
+    "magic-hit": [
+      "assets/audio/combat/magic-hit-1.ogg",
+      "assets/audio/combat/magic-hit-2.ogg"
+    ],
+    "death": [
+      "assets/audio/combat/death-1.ogg",
+      "assets/audio/combat/death-2.ogg"
+    ],
+    "hoof": [
+      "assets/audio/combat/hoof-1.ogg",
+      "assets/audio/combat/hoof-2.ogg",
+      "assets/audio/combat/hoof-3.ogg"
+    ],
+    "ram-impact": [
+      "assets/audio/combat/ram-impact-1.ogg",
+      "assets/audio/combat/ram-impact-2.ogg"
+    ],
+    "turret-arrow": [
+      "assets/audio/combat/turret-arrow-1.ogg",
+      "assets/audio/combat/turret-arrow-2.ogg"
+    ],
+    "mortar-fire": "assets/audio/combat/mortar-fire-1.ogg",
+    "mortar-blast": [
+      "assets/audio/combat/mortar-blast-1.ogg",
+      "assets/audio/combat/mortar-blast-2.ogg"
+    ],
+    "frost-hit": [
+      "assets/audio/combat/frost-hit-1.ogg",
+      "assets/audio/combat/frost-hit-2.ogg"
+    ],
+    "turret-destroyed": [
+      "assets/audio/combat/turret-destroyed-1.ogg",
+      "assets/audio/combat/turret-destroyed-2.ogg"
+    ],
+    "keep-hit": [
+      "assets/audio/combat/keep-hit-1.ogg",
+      "assets/audio/combat/keep-hit-2.ogg"
+    ],
+    "wave-horn": "assets/audio/events/wave-horn.ogg",
+    "hero-vanguard": "assets/audio/hero/vanguard-cast.ogg",
+    "hero-ranger": "assets/audio/hero/ranger-cast.ogg",
+    "hero-arcanist": "assets/audio/hero/arcanist-cast.ogg",
+    "hero-engineer": "assets/audio/hero/engineer-cast.ogg",
+    "level-up": "assets/audio/events/level-up.ogg",
+    "low-keep": "assets/audio/events/low-keep.ogg"
+  },
+  "music": {
+    "battle": "assets/audio/music/battle.ogg",
+    "tense": "assets/audio/music/tense.ogg"
   }
 }

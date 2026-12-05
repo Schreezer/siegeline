@@ -13,6 +13,7 @@ import { applyCommand, createGame, heldWaveCount, stepGame } from '../game/sim.j
 import { HERO_KINDS, type Ability, type Command, type GameState, type HeroPoint, type HeroSkill, type Personality } from '../game/types.js'
 import { isHeroKind } from '../game/validate.js'
 import { createArena } from './arena.js'
+import { createCombatAudio } from './combat-audio.js'
 import { createConnection, createHostedConnection } from './connection.js'
 import { createConsole } from './console.js'
 import { heroAimPreview } from './hero-effects.js'
@@ -36,6 +37,7 @@ root.innerHTML = `
     <nav class="tools" aria-label="Game utilities">
       <button type="button" class="utility" id="help" aria-label="Field guide"><span class="long-label">Field guide</span><span class="short-label">Guide</span></button>
       <button type="button" class="utility" id="sound" aria-pressed="false">Sound off</button>
+      <button type="button" class="utility" id="music" aria-pressed="false">Music off</button>
       <button type="button" class="utility" id="plans" aria-label="Standing orders" hidden><span class="long-label">Standing orders</span><span class="short-label">Orders</span></button>
       <button type="button" class="utility back" id="back" aria-label="Leave match" hidden><span class="long-label">Leave match</span><span class="short-label">Leave</span></button>
     </nav>
@@ -206,11 +208,11 @@ let nextKeyMoveAt = 0
 let keySteeringHero = false
 let resultShown = false
 let toastTimer = 0
-let seenEvent = 0
 let lastFeed = ''
 let lastUpdateSeconds = -1
 
 const sound = createSound()
+const combatAudio = createCombatAudio(sound)
 const arena = createArena(element('field'), ({ x, slot }) => {
   if (aim === 'bombard') send({ type: 'ability', ability: aim, x })
   else if (aim === 'repair') {
@@ -471,6 +473,9 @@ function refreshSound() {
   const enabled = sound.enabled()
   text('sound', enabled ? 'Sound on' : 'Sound off')
   element('sound').setAttribute('aria-pressed', String(enabled))
+  const music = sound.musicEnabled()
+  text('music', music ? 'Music on' : 'Music off')
+  element('music').setAttribute('aria-pressed', String(music))
 }
 function updateFeed(view: MatchView) {
   const events = view.events.filter(event => event.kind !== 'impact' && event.kind !== 'orders'
@@ -559,16 +564,7 @@ function render(view: MatchView) {
     const enemy = view.units.length - friendly
     text('army-count', `${friendly} allies · ${enemy} rivals seen`)
   }
-  for (const event of view.events) {
-    if (event.id <= seenEvent) continue
-    seenEvent = event.id
-    if (view.tick - event.tick > 26) continue
-    if (event.kind === 'wave' && event.side === view.side) sound.play('wave')
-    else if (event.kind === 'turretDown') sound.play('collapse')
-    else if (event.kind === 'impact') sound.play('impact')
-    else if (event.kind === 'heroSkill' && event.side === view.side) sound.play('impact')
-    else if ((event.kind === 'upgrade' || event.kind === 'heroLevel') && event.side === view.side) sound.play('upgrade')
-  }
+  combatAudio.update(view, arena.viewport().x)
   updateFeed(view)
   if (view.winner !== null && !resultShown && gameStatus.mode !== 'lobby') {
     resultShown = true
@@ -668,7 +664,6 @@ function scout() {
 }
 function resetDisplay() {
   clearArrowMovement(false)
-  seenEvent = 0
   lastFeed = '__reset__'
   lastUpdateSeconds = -1
   moveSequence = 0
@@ -695,6 +690,7 @@ function returnToLobby() {
   clearRoomQuery()
   setWaiting(false)
   activeView = null
+  combatAudio.reset()
   selectMode('lobby')
   resetDisplay()
   const empty = matchView(createGame(), 0)
@@ -836,6 +832,7 @@ function showInvite(url: string) {
 onClick('plans', () => { if (activeView) planner.open(activeView) })
 onClick('help', () => element<HTMLDialogElement>('guide').showModal())
 onClick('sound', () => { sound.toggle(); refreshSound(); sound.play('click') })
+onClick('music', () => { sound.toggleMusic(); refreshSound() })
 onClick('zoom', () => {
   zoomed = !zoomed
   text('zoom', zoomed ? 'Zoom out' : 'Zoom in')

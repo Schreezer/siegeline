@@ -1,11 +1,20 @@
 export const decorationNames = ['tree', 'pine', 'rock', 'wall', 'tent', 'barrel', 'banner', 'chest'] as const
 export type DecorationName = typeof decorationNames[number]
-export const soundCues = ['click', 'wave', 'impact', 'upgrade', 'victory', 'defeat', 'collapse'] as const
+export const soundCues = [
+  'click', 'wave', 'impact', 'upgrade', 'victory', 'defeat', 'collapse',
+  'melee-hit', 'arrow-hit', 'arrow-fire', 'magic-hit', 'death', 'hoof', 'ram-impact',
+  'turret-arrow', 'mortar-fire', 'mortar-blast', 'frost-hit', 'turret-destroyed', 'keep-hit',
+  'wave-horn', 'hero-vanguard', 'hero-ranger', 'hero-arcanist', 'hero-engineer',
+  'level-up', 'low-keep',
+] as const
 export type SoundCue = typeof soundCues[number]
+export const musicMoods = ['battle', 'tense'] as const
+export type MusicMood = typeof musicMoods[number]
 
 interface AssetManifest {
   models?: Partial<Record<DecorationName, string>>
-  sounds?: Partial<Record<SoundCue, string>>
+  sounds?: Partial<Record<SoundCue, string | string[]>>
+  music?: Partial<Record<MusicMood, string>>
 }
 const base = import.meta.env.BASE_URL
 export function assetUrl(path: string | undefined) {
