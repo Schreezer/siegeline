@@ -1,6 +1,47 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { openAiDecisions, transcribeOrder } from '../src/server/openai.js'
+import { openAiDecisions, openAiStructured, transcribeOrder } from '../src/server/openai.js'
+
+test('OpenAI structured output sends the Responses API body and prefers output_text', async () => {
+  const schema = { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'], additionalProperties: false }
+  const transport: typeof fetch = async (url, init) => {
+    assert.equal(url, 'https://api.openai.com/v1/responses')
+    assert.equal(init?.method, 'POST')
+    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer test-openai')
+    assert.deepEqual(JSON.parse(init?.body as string), {
+      model: 'test-model',
+      instructions: 'System rules.',
+      input: [{ role: 'user', content: [{ type: 'input_text', text: '{"request":"Hold."}' }] }],
+      text: { format: { type: 'json_schema', name: 'dispatch', schema, strict: true } },
+      reasoning: { effort: 'low' },
+      max_output_tokens: 900,
+    })
+    return Response.json({ status: 'completed', output_text: '{"ok":true}' })
+  }
+  assert.deepEqual(await openAiStructured('test-openai', 'test-model', 'System rules.', '{"request":"Hold."}', schema, transport), { ok: true })
+})
+
+test('OpenAI structured output joins output_text content items when output_text is absent', async () => {
+  const transport: typeof fetch = async () => Response.json({
+    status: 'completed',
+    output: [
+      { type: 'reasoning', content: [] },
+      { type: 'message', content: [{ type: 'output_text', text: '{"intent":' }, { type: 'output_text', text: '"clarify"}' }] },
+    ],
+  })
+  assert.deepEqual(await openAiStructured('test-openai', 'test-model', 'rules', 'input', {}, transport), { intent: 'clarify' })
+})
+
+test('OpenAI structured output rejects refusals and incomplete responses', async () => {
+  const refusal: typeof fetch = async () => Response.json({
+    status: 'completed',
+    output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'I cannot help with that.' }] }],
+  })
+  await assert.rejects(openAiStructured('test-openai', 'test-model', 'rules', 'input', {}, refusal), /declined/)
+
+  const incomplete: typeof fetch = async () => Response.json({ status: 'incomplete', output: [] })
+  await assert.rejects(openAiStructured('test-openai', 'test-model', 'rules', 'input', {}, incomplete), /could not complete/)
+})
 
 test('OpenAI Decisions sends the named choices and normalizes provider probabilities', async () => {
   const state = { order: 'Hold at midfield.', wave: 4 }

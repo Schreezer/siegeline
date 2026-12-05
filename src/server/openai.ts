@@ -36,6 +36,51 @@ async function requestOpenAi(path: string, apiKey: string, body: BodyInit, label
   }
 }
 
+export async function openAiStructured(
+  apiKey: string,
+  model: string,
+  system: string,
+  user: string,
+  schema: Record<string, unknown>,
+  transport = fetch,
+  signal?: AbortSignal,
+) {
+  const request = {
+    model,
+    instructions: system,
+    input: [{ role: 'user', content: [{ type: 'input_text', text: user }] }],
+    text: { format: { type: 'json_schema', name: 'dispatch', schema, strict: true } },
+    reasoning: { effort: 'low' },
+    max_output_tokens: 900,
+  }
+  const payload = await requestOpenAi('responses', apiKey, JSON.stringify(request), 'The general service', transport, signal)
+  if (!object(payload)) throw new Error('The general service returned an unreadable response.')
+
+  const output = Array.isArray(payload.output) ? payload.output : []
+  for (const item of output) {
+    if (!object(item) || !Array.isArray(item.content)) continue
+    if (item.content.some(content => object(content) && content.type === 'refusal')) {
+      throw new Error('The general declined that request.')
+    }
+  }
+  if (payload.status !== 'completed') throw new Error('The general could not complete that order.')
+
+  let text = typeof payload.output_text === 'string' && payload.output_text.trim() ? payload.output_text : undefined
+  if (text === undefined) {
+    text = output
+      .flatMap(item => object(item) && Array.isArray(item.content) ? item.content : [])
+      .filter(content => object(content) && content.type === 'output_text' && typeof content.text === 'string')
+      .map(content => (content as { text: string }).text)
+      .join('')
+  }
+  if (!text) throw new Error('The general service returned an unreadable response.')
+  try {
+    return JSON.parse(text) as unknown
+  } catch {
+    throw new Error('The general service returned an unreadable response.')
+  }
+}
+
 export async function openAiDecisions(apiKey: string, model: string, state: Record<string, unknown>, questions: DecisionQuestions, transport = fetch) {
   const request = {
     model,

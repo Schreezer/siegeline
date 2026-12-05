@@ -299,7 +299,7 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
     try {
       const access = await accessFor(data.access, configuredCode(this.env.SIEGE_INVITE_CODE))
       if (!access || !current()) return
-      const externalScout = this.env.GENERAL_PROVIDER?.trim().toLowerCase() === 'anthropic' && generalEnabled(this.env)
+      const externalScout = generalEnabled(this.env)
       if (message.type === 'general' || externalScout) {
         if (!generalEnabled(this.env)) throw new Error('The general is disabled.')
         const room = await this.budget('general', ROOM_GENERAL)

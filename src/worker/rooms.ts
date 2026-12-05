@@ -7,7 +7,10 @@ export type JoinMatch = Extract<ClientMessage, { type: 'join' }>
 export type MatchRequest = OpenMatch | JoinMatch
 export type WorkerEnv = Cloudflare.Env & {
   GENERAL_PROVIDER?: string
+  OPENAI_GENERAL_MODEL?: string
+  OPENAI_GENERAL_MODE?: string
   OPENAI_DECISIONS_MODEL?: string
+  OPENAI_RIVAL_MODEL?: string
   OPENAI_TRANSCRIPTION_MODEL?: string
   ANTHROPIC_API_KEY?: string
   ANTHROPIC_GENERAL_MODEL?: string

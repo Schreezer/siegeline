@@ -48,7 +48,7 @@ interface OrderInput {
   field: OrderField
 }
 
-type DecisionOrder =
+export type DecisionOrder =
   | { intent: 'order'; orders: StandingOrders; clear?: OrderClear[] }
   | { intent: 'scout'; scoutFocus: ScoutFocus }
   | { intent: 'clarify'; message: string }
@@ -431,6 +431,34 @@ function intentReply(input: OrderInput): DecisionOrder | undefined {
   if (!intent) return
   validatePlan(intent.orders, input.field)
   return { intent: 'order', orders: intent.orders, ...(intent.clear ? { clear: intent.clear } : {}) }
+}
+
+// Zero-latency routing shared with the structured OpenAI path: an explicit
+// candidate or a vague intent never needs a model call. Unlike the Decisions
+// questionnaire below, this path trusts the deterministic parser directly.
+export function deterministicOrder(text: string, field: OrderField, personality: Personality): DecisionOrder | undefined {
+  const input: OrderInput = { text, personality, field }
+  if (!text.trim()) return { intent: 'clarify', message: EMPTY_MESSAGE }
+  try {
+    const candidate = candidateOrder(text, field)
+    if (candidate) {
+      validatePlan(candidate, field)
+      return { intent: 'order', orders: candidate }
+    }
+    return intentReply(input)
+  } catch (error) {
+    if (error instanceof ClarificationNeeded) {
+      try {
+        const known = intentReply(input)
+        if (known) return known
+      } catch (fallback) {
+        if (fallback instanceof ClarificationNeeded) return { intent: 'clarify', message: fallback.message }
+        throw fallback
+      }
+      return { intent: 'clarify', message: error.message }
+    }
+    throw error
+  }
 }
 
 export async function dispatchDecisionOrder(

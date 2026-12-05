@@ -49,14 +49,14 @@ Continue using the Army, Keep, and Defenses tabs and the typed or voice general 
 
 Use `.env.example` as the template for `.env` and restart the server after changing it. Both keys stay on the server.
 
-- OpenAI Decisions is the default. Set `OPENAI_API_KEY`. `OPENAI_DECISIONS_MODEL` defaults to `gpt-6-luna`. [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions)
+- OpenAI is the default. Set `OPENAI_API_KEY`. The general uses the Responses API with strict JSON-schema output; `OPENAI_GENERAL_MODEL` defaults to `gpt-6-luna`. Set `OPENAI_GENERAL_MODE=decisions` to use the older OpenAI Decisions questionnaire instead, which reads `OPENAI_DECISIONS_MODEL`.
 - Set `GENERAL_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` to use Anthropic instead. `ANTHROPIC_GENERAL_MODEL` and `ANTHROPIC_SCOUT_MODEL` both default to `claude-haiku-5-5`.
 
-The server builds candidate plans for explicit orders and asks OpenAI Decisions whether the full request matches the plan. For more flexible wording, the model selects troop counts, actions, or a scouting target from structured choices. The game validates the result and generates its own confirmation from the plan. A missing key for the selected provider leaves manual play available.
+The server answers explicit candidate orders and vague intents without a model call, then sends the remaining requests to the selected provider with the live field and validates the returned standing order. The game generates its own confirmation from the validated plan. A missing key for the selected provider leaves manual play available.
 
 Try “Field four archers and one shieldbearer, hold at midfield, and release once two waves are there.” The console displays the validated readback. Standing orders begin on the next wave. Undo restores the preceding standing order and draft settings. Purchases already completed, deployed units, and released formations retain their battlefield effect.
 
-Optionally set `ANTHROPIC_RIVAL_MODEL` and `ANTHROPIC_API_KEY` for a rival that adjusts its standing plan and comments on the fight periodically. This setting is independent of the player provider. The selected scripted difficulty handles tactics and provides a fallback on API failure.
+Optionally set `ANTHROPIC_RIVAL_MODEL` with `ANTHROPIC_API_KEY`, or `OPENAI_RIVAL_MODEL` with `OPENAI_API_KEY`, for a rival that adjusts its standing plan and comments on the fight periodically. Anthropic takes precedence when both are configured, and the setting is independent of the player provider. The selected scripted difficulty handles tactics and provides a fallback on API failure.
 
 ### Voice orders
 

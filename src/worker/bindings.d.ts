@@ -4,6 +4,9 @@ interface __BaseEnv_Env {
 	ASSETS: Fetcher;
 	SIEGE_INVITE_CODE: string;
 	OPENAI_API_KEY: string;
+	OPENAI_GENERAL_MODEL?: string;
+	OPENAI_GENERAL_MODE?: string;
+	OPENAI_RIVAL_MODEL?: string;
 	MATCHES: DurableObjectNamespace<import("./index").MatchRoom>;
 	LOBBY: DurableObjectNamespace<import("./index").ArenaLobby>;
 }
