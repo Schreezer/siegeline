@@ -30,11 +30,11 @@ The balance results measure scripted matchups. Human match balance and physical 
 
 The [desktop match](heroes-desktop.png) shows an online Engineer in hero-follow mode. The [phone layout](heroes-phone.png) shows a Ranger after casting Piercing Volley. Browser checks exercised two online seats with 170 ms of added round-trip latency, local touch targeting, minimap navigation in army-only mode, and the 2D fallback.
 
-Each mode used seeds 1–8 over all five difficulties. Both runs included 240 varied matches and 40 identical-strategy controls.
+Each mode used seeds 1–6 over all five difficulties. Both runs included 180 varied matches and 30 identical-strategy controls.
 
 | Mode | Median | Decided | Before 20:00 | Overtime | Sudden death | 15–25 minutes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Army only | 21:40 | 240 | 102 | 122 | 16 | 147 |
-| Heroes | 21:30 | 238 | 104 | 112 | 24 | 146 |
+| Army only | 20:41 | 180 | 90 | 82 | 8 | 102 |
+| Heroes | 21:38 | 180 | 84 | 82 | 14 | 94 |
 
-The two varied hero draws came from simultaneous Keep destruction. All identical-strategy controls ended with both Keeps falling in sudden death, and neither run reached the 30-minute damage tiebreak.
+Every varied match finished decisively, all 30 identical-strategy controls ended with both Keeps falling in sudden death, and neither run reached the 30-minute damage tiebreak. Across varied hero matches, class win rates were Vanguard 53.3%, Ranger 51.1%, Arcanist 48.9%, and Engineer 46.7%, and disabling the opposing hero gave a 78% equal-difficulty win rate (70 of 90).

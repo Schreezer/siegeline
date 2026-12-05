@@ -154,7 +154,7 @@ test('skills respect range and cooldowns and empty ground casts are still valid'
   const ranger = placeHero(state, 0, 0)
   const target = { x: 5, z: 4 }
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 0, ...target }).ok, true)
-  assert.equal(ranger.cooldowns[0], 7 + 80)
+  assert.equal(ranger.cooldowns[0], 7 + 100)
   assert.equal(ranger.strike, undefined)
 
   const whileCasting = applyCommand(state, 0, { type: 'hero-skill', skill: 1, ...target })
@@ -186,7 +186,7 @@ test('ranger piercing arrow uses authoritative targets and damages units in the 
   assert.equal(archer.hp, archer.maxHp)
   resolveCast(state)
 
-  closeTo(archer.hp, archer.maxHp - 16)
+  closeTo(archer.hp, archer.maxHp - 24)
   assert.equal(outside.hp, outside.maxHp)
 })
 
@@ -199,7 +199,7 @@ test('vanguard slam damages and slows while Guardian oath shields the hero and h
   const enemy = addUnit(state, 1, 'footman', 2)
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 1, x: 2, z: 0 }).ok, true)
   resolveCast(state)
-  closeTo(enemy.hp, enemy.maxHp - 13)
+  closeTo(enemy.hp, enemy.maxHp - 26)
   assert.equal(enemy.slowUntil, state.tick + Math.round(1.6 * TICK_RATE))
 
   vanguard.hp = 500

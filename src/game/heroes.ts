@@ -101,18 +101,18 @@ export const HERO: Record<HeroKind, HeroDefinition> = {
   vanguard: {
     name: 'Aldric Vowshield',
     speed: 4.1,
-    hp: 590,
-    attack: { damage: 11, range: 2.2, interval: 1.1, structure: .52 },
+    hp: 615,
+    attack: { damage: 18, range: 2.2, interval: 1.2, structure: .48 },
     skills: [
       {
         name: 'Shield Charge',
-        description: 'Dash up to 6 units and slam on landing for 12 unit damage, 40 hero damage, and a 0.6s hero stun.',
-        range: 6, cooldown: 10, dash: true, radius: 2.2, unitDamage: 12, heroDamage: 40, stun: .6,
+        description: 'Dash up to 6 units and slam on landing for 24 unit damage, 40 hero damage, and a 0.6s hero stun.',
+        range: 6, cooldown: 10, dash: true, radius: 2.2, unitDamage: 24, heroDamage: 40, stun: .6,
       },
       {
         name: 'Oathbreak Slam',
-        description: 'After 0.35s, slam the target area for 13 unit damage and 42 hero damage, slowing units for 1.6s and the enemy hero by 35% for 1.5s.',
-        range: 3, cooldown: 9, shape: 'circle', radius: 2.8, windup: .35, unitDamage: 13, heroDamage: 42, slow: 1.6, heroSlow: { seconds: 1.5, factor: .65 },
+        description: 'After 0.35s, slam the target area for 26 unit damage and 42 hero damage, slowing units for 1.6s and the enemy hero by 35% for 1.5s.',
+        range: 3, cooldown: 10, shape: 'circle', radius: 2.8, windup: .35, unitDamage: 26, heroDamage: 42, slow: 1.6, heroSlow: { seconds: 1.5, factor: .65 },
       },
       {
         name: "Guardian's Oath",
@@ -121,8 +121,8 @@ export const HERO: Record<HeroKind, HeroDefinition> = {
       },
       {
         name: 'Bastion Challenge',
-        description: 'Ultimate: root for 0.5s then strike around Aldric for 20 unit damage, 70 hero damage, and a 1s hero stun, taunting nearby units and turrets for 3.5s while taking 40% less damage for 4s.',
-        range: 0, cooldown: 60, radius: 4.2, windup: .5, selfRoot: true, unitDamage: 20, heroDamage: 70, stun: 1, taunt: { seconds: 3.5, radius: 7 }, guard: { seconds: 4, factor: .6 },
+        description: 'Ultimate: root for 0.5s then strike around Aldric for 40 unit damage, 70 hero damage, and a 1s hero stun, taunting nearby units and turrets for 3.5s while taking 40% less damage for 4s.',
+        range: 0, cooldown: 60, radius: 4.2, windup: .5, selfRoot: true, unitDamage: 40, heroDamage: 70, stun: 1, taunt: { seconds: 3.5, radius: 7 }, guard: { seconds: 4, factor: .6 },
       },
     ],
   },
@@ -130,12 +130,12 @@ export const HERO: Record<HeroKind, HeroDefinition> = {
     name: 'Mira Thornwake',
     speed: 4.4,
     hp: 500,
-    attack: { damage: 10, range: 9.2, interval: 1, structure: .55 },
+    attack: { damage: 14, range: 9.2, interval: 1.25, structure: .48 },
     skills: [
       {
         name: 'Piercing Arrow',
-        description: 'After 0.25s, fire a piercing arrow along a 13-unit line for 16 damage to up to 3 enemy units and 56 damage to the enemy hero.',
-        range: 13, cooldown: 8, shape: 'line', length: 13, width: 1.4, windup: .25, unitDamage: 16, heroDamage: 56,
+        description: 'After 0.25s, fire a piercing arrow along a 13-unit line for 24 damage to up to 3 enemy units and 56 damage to the enemy hero.',
+        range: 13, cooldown: 10, shape: 'line', length: 13, width: 1.4, windup: .25, unitDamage: 24, heroDamage: 56,
       },
       {
         name: 'Tumble',
@@ -149,26 +149,26 @@ export const HERO: Record<HeroKind, HeroDefinition> = {
       },
       {
         name: 'Rain of Arrows',
-        description: 'Ultimate: after 1s, rain arrows over a wide area for 24 unit damage and 72 hero damage, leaving a 3s zone that slows units and the enemy hero by 30%.',
-        range: 14, cooldown: 55, shape: 'circle', radius: 4.7, windup: 1, unitDamage: 24, heroDamage: 72, zone: { seconds: 3, slowUnits: true, heroSlow: { factor: .7 } },
+        description: 'Ultimate: after 1s, rain arrows over a wide area for 36 unit damage and 72 hero damage, leaving a 3s zone that slows units and the enemy hero by 30%.',
+        range: 14, cooldown: 65, shape: 'circle', radius: 4.7, windup: 1, unitDamage: 36, heroDamage: 72, zone: { seconds: 3, slowUnits: true, heroSlow: { factor: .7 } },
       },
     ],
   },
   arcanist: {
     name: 'Sera Nyx',
     speed: 4,
-    hp: 550,
-    attack: { damage: 13, range: 7.8, interval: 1.3, structure: .72 },
+    hp: 540,
+    attack: { damage: 18, range: 7.8, interval: 1.55, structure: .68 },
     skills: [
       {
         name: 'Ember Sigil',
-        description: 'After 0.6s, detonate an arcane sigil for 18 unit damage and 60 hero damage.',
-        range: 9, cooldown: 8, shape: 'circle', radius: 2.7, windup: .6, unitDamage: 18, heroDamage: 60,
+        description: 'After 0.6s, detonate an arcane sigil for 26 unit damage and 60 hero damage.',
+        range: 9, cooldown: 10, shape: 'circle', radius: 2.7, windup: .6, unitDamage: 26, heroDamage: 60,
       },
       {
         name: 'Null Lattice',
-        description: 'Create a 4s arcane lattice dealing 5 unit and 10 hero damage per second while slowing units and the enemy hero by 40%.',
-        range: 9.5, cooldown: 14, shape: 'circle', radius: 2.7, zone: { seconds: 4, pulse: { unitDamage: 5, heroDamage: 10 }, slowUnits: true, heroSlow: { factor: .6 } },
+        description: 'Create a 4s arcane lattice dealing 7 unit and 10 hero damage per second while slowing units and the enemy hero by 40%.',
+        range: 9.5, cooldown: 17, shape: 'circle', radius: 2.7, zone: { seconds: 4, pulse: { unitDamage: 7, heroDamage: 10 }, slowUnits: true, heroSlow: { factor: .6 } },
       },
       {
         name: 'Blink',
@@ -177,21 +177,21 @@ export const HERO: Record<HeroKind, HeroDefinition> = {
       },
       {
         name: 'Starfall',
-        description: 'Ultimate: after 1.2s, call down starfall for 32 unit damage, 96 hero damage, and a 1.2s hero stun.',
-        range: 12, cooldown: 55, shape: 'circle', radius: 4.4, windup: 1.2, unitDamage: 32, heroDamage: 96, stun: 1.2,
+        description: 'Ultimate: after 1.2s, call down starfall for 48 unit damage, 96 hero damage, and a 1.2s hero stun.',
+        range: 12, cooldown: 65, shape: 'circle', radius: 4.4, windup: 1.2, unitDamage: 48, heroDamage: 96, stun: 1.2,
       },
     ],
   },
   engineer: {
     name: 'Brass Tessel',
     speed: 3.95,
-    hp: 650,
-    attack: { damage: 12, range: 7, interval: 1.2, structure: .95 },
+    hp: 645,
+    attack: { damage: 19, range: 7, interval: 1.35, structure: .78 },
     skills: [
       {
         name: 'Shrapnel Charge',
-        description: 'After 0.4s, detonate shrapnel for 15 unit damage, 44 hero damage, and 105 structure damage.',
-        range: 8, cooldown: 8, shape: 'circle', radius: 2.4, windup: .4, unitDamage: 15, heroDamage: 44, structureDamage: 105,
+        description: 'After 0.4s, detonate shrapnel for 28 unit damage, 44 hero damage, and 105 structure damage.',
+        range: 8, cooldown: 9, shape: 'circle', radius: 2.4, windup: .4, unitDamage: 28, heroDamage: 44, structureDamage: 105,
       },
       {
         name: 'Field Repair',
@@ -200,13 +200,13 @@ export const HERO: Record<HeroKind, HeroDefinition> = {
       },
       {
         name: 'Sentry Post',
-        description: 'Deploy an 8s sentry post (8 vision) that fires once per second at the nearest enemy within 6 units for 9 unit or 22 hero damage.',
-        range: 7, cooldown: 18, radius: 6, zone: { seconds: 8, pulse: { unitDamage: 9, heroDamage: 22 }, sentry: true, vision: 8 },
+        description: 'Deploy an 8s sentry post (8 vision) that fires once per second at the nearest enemy within 6 units for 17 unit or 22 hero damage.',
+        range: 7, cooldown: 19, radius: 6, zone: { seconds: 8, pulse: { unitDamage: 17, heroDamage: 22 }, sentry: true, vision: 8 },
       },
       {
         name: 'Fortbreaker',
-        description: 'Ultimate: after 0.8s, blast the target area for 240 structure damage, 26 unit damage, and 88 hero damage.',
-        range: 11, cooldown: 60, shape: 'circle', radius: 3.5, windup: .8, structureDamage: 240, unitDamage: 26, heroDamage: 88,
+        description: 'Ultimate: after 0.8s, blast the target area for 240 structure damage, 50 unit damage, and 88 hero damage.',
+        range: 11, cooldown: 60, shape: 'circle', radius: 3.5, windup: .8, structureDamage: 240, unitDamage: 50, heroDamage: 88,
       },
     ],
   },
@@ -226,9 +226,9 @@ function heroSpawn(side: Side): HeroPoint {
 export function heroScale(hero: Pick<Hero, 'level'>) {
   const bonus = Math.max(0, hero.level - 1)
   return {
-    hp: 1 + bonus * .04,
-    attack: 1 + bonus * .03,
-    skill: 1 + bonus * .03,
+    hp: 1 + bonus * .03,
+    attack: 1 + bonus * .02,
+    skill: 1 + bonus * .02,
   }
 }
 

@@ -98,7 +98,7 @@ test('windup resolves at resolveAt with area fixed at cast time, allowing dodge 
   state.tick = 16
   stepHeroes(state)
   assert.equal(arcanist.pendingCast, undefined)
-  closeTo(stationary.hp, stationary.maxHp - 18)
+  closeTo(stationary.hp, stationary.maxHp - 26)
   assert.equal(ranger.hp, ranger.maxHp)
 
   // selfRoot prevents caster movement during Vanguard R (Bastion Challenge, 0.5s windup).
@@ -138,8 +138,8 @@ test('line shape hits units and hero inside the fixed rectangle only', () => {
   assert.equal(applyCommand(state, 0, { type: 'hero-move', x: 0, z: 5, sequence: 1 }).ok, true)
   stepTo(state, 10 + Math.round(.25 * TICK_RATE))
 
-  closeTo(insideMid.hp, insideMid.maxHp - 16)
-  closeTo(insideEnd.hp, insideEnd.maxHp - 16)
+  closeTo(insideMid.hp, insideMid.maxHp - 24)
+  closeTo(insideEnd.hp, insideEnd.maxHp - 24)
   closeTo(enemyHero.hp, enemyHero.maxHp - 56)
   assert.equal(tooWide.hp, tooWide.maxHp)
   assert.equal(tooFar.hp, tooFar.maxHp)
@@ -361,19 +361,19 @@ test('empower boosts only the next basic attack within the window', () => {
   assert.equal(ranger.empowerBonus, .6)
   assert.equal(ranger.empowerUntil, 41)
 
-  // First basic attack deals 10 * 1.6 = 16 and consumes empower.
+  // First basic attack deals 14 * 1.6 = 22.4 and consumes empower.
   ranger.nextAttack = 12
   const hpBefore1 = enemy.hp
   stepTo(state, 12)
-  closeTo(enemy.hp, hpBefore1 - 10 * 1.6)
+  closeTo(enemy.hp, hpBefore1 - 14 * 1.6)
   assert.equal(ranger.empowerUntil, undefined)
   assert.equal(ranger.empowerBonus, undefined)
 
-  // Second basic attack deals normal 10.
+  // Second basic attack deals normal 14.
   ranger.nextAttack = 13
   const hpBefore2 = enemy.hp
   stepTo(state, 13)
-  closeTo(enemy.hp, hpBefore2 - 10)
+  closeTo(enemy.hp, hpBefore2 - 14)
 })
 
 test('zones pulse per second, slow, root-on-enter once, sentry hits single nearest, provide vision, and expire', () => {
@@ -396,10 +396,10 @@ test('zones pulse per second, slow, root-on-enter once, sentry hits single neare
 
   // Pulse 1 at tick 21, Pulse 2 at 31, Pulse 3 at 41, Pulse 4 at 51 + expires at 51.
   stepTo(state, 21)
-  closeTo(unit.hp, unit.maxHp - 5)
+  closeTo(unit.hp, unit.maxHp - 7)
   closeTo(vanguard.hp, vanguard.maxHp - 10)
   stepTo(state, 51)
-  closeTo(unit.hp, unit.maxHp - 20)
+  closeTo(unit.hp, unit.maxHp - 28)
   closeTo(vanguard.hp, vanguard.maxHp - 40)
   assert.equal(state.heroZones.length, 0, 'zone expires after 4s')
 
@@ -453,7 +453,7 @@ test('zones pulse per second, slow, root-on-enter once, sentry hits single neare
   assert.equal(applyCommand(sentryState, 0, { type: 'hero-skill', skill: 2, x: 4, z: 0 }).ok, true)
   stepTo(sentryState, 11) // Zone at (4, 0), radius 6, vision 8, until 91, nextPulseAt 21.
   stepTo(sentryState, 21)
-  const expectedSentry = Math.round(9 * heroScale(eng).skill * 100) / 100
+  const expectedSentry = Math.round(17 * heroScale(eng).skill * 100) / 100
   closeTo(nearUnit.hp, nearUnit.maxHp - expectedSentry)
   assert.equal(farUnit.hp, farUnit.maxHp, 'sentry hits only the single nearest enemy')
   stepTo(sentryState, 91)

@@ -168,12 +168,12 @@ test('level-up raises maxHp and current hp by the same delta and scales basic, s
   engineer.hp = 300
   const baseMax = engineer.maxHp
 
-  // Level up from 1 to 5 (+16% maxHp, +12% basic, +12% skills).
+  // Level up from 1 to 5 (+12% maxHp, +8% basic, +8% skills).
   setHeroLevel(state, 0, 5)
   const scale = heroScale(engineer)
-  closeTo(scale.hp, 1.16)
-  closeTo(scale.attack, 1.12)
-  closeTo(scale.skill, 1.12)
+  closeTo(scale.hp, 1.12)
+  closeTo(scale.attack, 1.08)
+  closeTo(scale.skill, 1.08)
   const expectedMax = heroMaxHp('engineer', 5)
   const delta = expectedMax - baseMax
   assert.equal(engineer.maxHp, expectedMax)
@@ -203,7 +203,7 @@ test('level-up raises maxHp and current hp by the same delta and scales basic, s
   stepHeroes(state)
   closeTo(targetHero.hp, victimHp - Math.round(HERO.engineer.attack.damage * scale.attack * 100) / 100)
 
-  // Scaled skill unit & hero damage (Shrapnel Charge: 15 unit, 44 hero, 0.4s windup).
+  // Scaled skill unit & hero damage (Shrapnel Charge: 28 unit, 44 hero, 0.4s windup).
   const enemyUnit = addUnit(state, 1, 'shieldbearer', 4, { nextAttack: 999 })
   const victimHp2 = targetHero.hp
   engineer.nextAttack = 999
@@ -213,7 +213,7 @@ test('level-up raises maxHp and current hp by the same delta and scales basic, s
     state.tick++
     stepHeroes(state)
   }
-  closeTo(enemyUnit.hp, enemyUnit.maxHp - Math.round(15 * scale.skill * 100) / 100)
+  closeTo(enemyUnit.hp, enemyUnit.maxHp - Math.round(28 * scale.skill * 100) / 100)
   closeTo(targetHero.hp, victimHp2 - Math.round(44 * scale.skill * 100) / 100)
 })
 
