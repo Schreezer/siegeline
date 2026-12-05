@@ -305,8 +305,15 @@ async function dispatchReply(
   side: Side,
   mode: 'player' | 'scout' | 'rival',
 ): Promise<GeneralReply> {
-  const response = await call({})
-  let reply = groundedReply(response, state, side, mode)
+  let response = await call({})
+  let reply: GeneralReply
+  try {
+    reply = groundedReply(response, state, side, mode)
+  } catch (error) {
+    // Models occasionally return a malformed dispatch; ask once more before giving up.
+    response = await call({ rejectedPlan: response, validationError: (error as Error).message, repair: true })
+    reply = groundedReply(response, state, side, mode)
+  }
   if (reply.orders && mode === 'player') {
     const error = planError(reply.orders, state, side)
     if (error) {
