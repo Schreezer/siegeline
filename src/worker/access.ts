@@ -11,7 +11,7 @@ function fromHex(hex: string) {
 }
 export function configuredCode(secret: string | undefined) {
   const code = secret?.trim()
-  return code && code.length >= 12 && code.length <= 128 ? code : undefined
+  return code && code.length >= 8 && code.length <= 128 ? code : undefined
 }
 export async function checkCode(input: string, secret: string) {
   const [a, b] = await Promise.all([
