@@ -160,7 +160,7 @@ function observe(state: GameState, side: Side) {
   const vision = visionFor(state, side)
   const enemy = otherSide(side)
   const base = {
-    units: visibleEnemies(state, side, vision),
+    units: visibleEnemies(state, side, vision).map(unit => ({ ...unit })),
     turrets: state.turrets[enemy].filter(turret => inVision(vision, turret.x)).map(turret => ({ ...turret })),
     keep: inVision(vision, state.keeps[enemy].x) ? { ...state.keeps[enemy] } : undefined,
   }

@@ -154,7 +154,7 @@ test('skills respect range and cooldowns and empty ground casts are still valid'
   const ranger = placeHero(state, 0, 0)
   const target = { x: 5, z: 4 }
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 0, ...target }).ok, true)
-  assert.equal(ranger.cooldowns[0], 7 + 70)
+  assert.equal(ranger.cooldowns[0], 7 + 80)
   assert.equal(ranger.strike, undefined)
 
   const whileCasting = applyCommand(state, 0, { type: 'hero-skill', skill: 1, ...target })
@@ -186,7 +186,7 @@ test('ranger piercing arrow uses authoritative targets and damages units in the 
   assert.equal(archer.hp, archer.maxHp)
   resolveCast(state)
 
-  closeTo(archer.hp, archer.maxHp - 60)
+  closeTo(archer.hp, archer.maxHp - 16)
   assert.equal(outside.hp, outside.maxHp)
 })
 
@@ -199,15 +199,15 @@ test('vanguard slam damages and slows while Guardian oath shields the hero and h
   const enemy = addUnit(state, 1, 'footman', 2)
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 1, x: 2, z: 0 }).ok, true)
   resolveCast(state)
-  closeTo(enemy.hp, enemy.maxHp - 55)
+  closeTo(enemy.hp, enemy.maxHp - 13)
   assert.equal(enemy.slowUntil, state.tick + Math.round(1.6 * TICK_RATE))
 
-  vanguard.hp = 700
+  vanguard.hp = 500
   const ally = addUnit(state, 0, 'footman', -1, { hp: 50 })
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 2, x: 25, z: 5 }).ok, true)
   resolveCast(state)
-  assert.equal(vanguard.shield, 160)
-  assert.equal(ally.hp, 90)
+  assert.equal(vanguard.shield, 100)
+  assert.equal(ally.hp, 65)
 })
 
 test('ranger snare creates a trap zone that slows units and stuns the first enemy hero entering', () => {
@@ -234,13 +234,13 @@ test('engineer repairs allied turrets and deals bounded siege damage to enemy st
   ownTurret.hp = ownTurret.maxHp - 100
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 1, x: ownTurret.x, z: 0 }).ok, true)
   resolveCast(state)
-  closeTo(ownTurret.hp, ownTurret.maxHp - 30)
+  closeTo(ownTurret.hp, ownTurret.maxHp - 85)
 
   const enemyTurret = state.turrets[1][0]
   placeHero(state, 0, 25)
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 0, x: enemyTurret.x, z: 0 }).ok, true)
   resolveCast(state)
-  closeTo(enemyTurret.hp, enemyTurret.maxHp - 60)
+  closeTo(enemyTurret.hp, enemyTurret.maxHp - 105)
 })
 
 test('hero basic attacks use deterministic closest targets and credit unit defeats', () => {
@@ -264,8 +264,8 @@ test('mirrored lethal hero attacks resolve simultaneously', () => {
   const state = heroGame('vanguard', 'ranger')
   state.tick = 1
   silenceTurrets(state)
-  placeHero(state, 0, 0).hp = 20
-  placeHero(state, 1, 1).hp = 20
+  placeHero(state, 0, 0).hp = 10
+  placeHero(state, 1, 1).hp = 10
 
   stepHeroes(state)
 

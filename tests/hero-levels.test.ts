@@ -168,27 +168,27 @@ test('level-up raises maxHp and current hp by the same delta and scales basic, s
   engineer.hp = 300
   const baseMax = engineer.maxHp
 
-  // Level up from 1 to 5 (+36% maxHp, +28% basic, +24% skills).
+  // Level up from 1 to 5 (+16% maxHp, +12% basic, +12% skills).
   setHeroLevel(state, 0, 5)
   const scale = heroScale(engineer)
-  closeTo(scale.hp, 1.36)
-  closeTo(scale.attack, 1.28)
-  closeTo(scale.skill, 1.24)
+  closeTo(scale.hp, 1.16)
+  closeTo(scale.attack, 1.12)
+  closeTo(scale.skill, 1.12)
   const expectedMax = heroMaxHp('engineer', 5)
   const delta = expectedMax - baseMax
   assert.equal(engineer.maxHp, expectedMax)
   closeTo(engineer.hp, 300 + delta)
 
-  // Scaled heal, turret repair, and self shield (Field Repair: 40 heal, 70 turretRepair, 80 self shield).
+  // Scaled heal, turret repair, and self shield (Field Repair: 18 heal, 15 turretRepair, 115 self shield).
   const ally = addUnit(state, 0, 'shieldbearer', -18, { hp: 100 })
   const turret = state.turrets[0][0]
   turret.hp = turret.maxHp - 200
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 1, x: turret.x, z: 0 }).ok, true)
   state.tick++
   stepHeroes(state)
-  const expectedHeal = Math.round(40 * scale.skill * 100) / 100
-  const expectedRepair = Math.round(70 * scale.skill * 100) / 100
-  const expectedShield = Math.round(80 * scale.skill * 100) / 100
+  const expectedHeal = Math.round(18 * scale.skill * 100) / 100
+  const expectedRepair = Math.round(15 * scale.skill * 100) / 100
+  const expectedShield = Math.round(115 * scale.skill * 100) / 100
   closeTo(ally.hp, 100 + expectedHeal)
   closeTo(turret.hp, turret.maxHp - 200 + expectedRepair)
   closeTo(engineer.shield ?? 0, expectedShield)
@@ -203,7 +203,7 @@ test('level-up raises maxHp and current hp by the same delta and scales basic, s
   stepHeroes(state)
   closeTo(targetHero.hp, victimHp - Math.round(HERO.engineer.attack.damage * scale.attack * 100) / 100)
 
-  // Scaled skill unit & hero damage (Shrapnel Charge: 48 unit, 38 hero, 0.4s windup).
+  // Scaled skill unit & hero damage (Shrapnel Charge: 15 unit, 44 hero, 0.4s windup).
   const enemyUnit = addUnit(state, 1, 'shieldbearer', 4, { nextAttack: 999 })
   const victimHp2 = targetHero.hp
   engineer.nextAttack = 999
@@ -213,8 +213,8 @@ test('level-up raises maxHp and current hp by the same delta and scales basic, s
     state.tick++
     stepHeroes(state)
   }
-  closeTo(enemyUnit.hp, enemyUnit.maxHp - Math.round(48 * scale.skill * 100) / 100)
-  closeTo(targetHero.hp, victimHp2 - Math.round(38 * scale.skill * 100) / 100)
+  closeTo(enemyUnit.hp, enemyUnit.maxHp - Math.round(15 * scale.skill * 100) / 100)
+  closeTo(targetHero.hp, victimHp2 - Math.round(44 * scale.skill * 100) / 100)
 })
 
 test('ultimate is locked before level 4 with exact message, unlocked at level 4, and skipped by AI hero before level 4', () => {

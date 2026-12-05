@@ -237,21 +237,27 @@ function computeDodgePoint(hero: Hero, windup: EnemyWindupSighting, casterSide: 
     if (Math.abs(ux) >= 0.4) {
       const zA = hero.z + (needPerp - signedPerp) / ux
       const zB = hero.z + (-needPerp - signedPerp) / ux
-      const fitA = Math.abs(zA) <= HERO_DEPTH
-      const fitB = Math.abs(zB) <= HERO_DEPTH
+      const zUp = Math.max(zA, zB)
+      const zDown = Math.min(zA, zB)
+      const fitUp = Math.abs(zUp) <= HERO_DEPTH
+      const fitDown = Math.abs(zDown) <= HERO_DEPTH
       let chosenZ: number
-      if (fitA && fitB) {
-        chosenZ = Math.abs(zA - hero.z) <= Math.abs(zB - hero.z) ? zA : zB
-      } else if (fitA) {
-        chosenZ = zA
-      } else if (fitB) {
-        chosenZ = zB
+      if (fitUp && fitDown) {
+        const distUp = Math.abs(zUp - hero.z)
+        const distDown = Math.abs(zDown - hero.z)
+        chosenZ = Math.abs(distUp - distDown) <= EPSILON
+          ? (hero.z <= 0 ? zUp : zDown)
+          : distUp < distDown ? zUp : zDown
+      } else if (fitUp) {
+        chosenZ = zUp
+      } else if (fitDown) {
+        chosenZ = zDown
       } else {
         chosenZ = hero.z >= 0 ? -HERO_DEPTH : HERO_DEPTH
       }
       return clampPoint({ x: hero.x, z: chosenZ })
     }
-    const sign = signedPerp >= 0 ? 1 : -1
+    const sign = Math.abs(signedPerp) <= EPSILON ? dir : signedPerp > 0 ? 1 : -1
     const step = needPerp - Math.abs(signedPerp) + 0.3
     return clampPoint({ x: hero.x - uz * sign * step, z: hero.z + ux * sign * step })
   }
@@ -353,7 +359,7 @@ function findBestCircleCluster(
   let top2Count = 0
   let top2Point: HeroPoint | null = null
 
-  for (const bx of buckets.keys()) {
+  for (const bx of [...buckets.keys()].sort((a, b) => a - b)) {
     let count = 0
     let sumX = 0
     let sumZ = 0
@@ -442,7 +448,8 @@ function findBestLineTarget(
 
   let denseCount = 0
   let densePoint: HeroPoint | null = null
-  for (const entry of buckets.values()) {
+  for (const bx of [...buckets.keys()].sort((a, b) => a - b)) {
+    const entry = buckets.get(bx)!
     if (entry.count > denseCount) {
       denseCount = entry.count
       densePoint = { x: entry.sumX / entry.count, z: entry.sumZ / entry.count }
@@ -510,7 +517,8 @@ function findBestHealRepairTarget(
   const candidates: HeroPoint[] = []
   let bestBucketCount = 0
   let bestBucketPoint: HeroPoint | null = null
-  for (const entry of buckets.values()) {
+  for (const bx of [...buckets.keys()].sort((a, b) => a - b)) {
+    const entry = buckets.get(bx)!
     if (entry.count > bestBucketCount) {
       bestBucketCount = entry.count
       bestBucketPoint = clampToRange(hero, { x: entry.sumX / entry.count, z: entry.sumZ / entry.count }, spec.range)
@@ -522,7 +530,7 @@ function findBestHealRepairTarget(
   }
   if (!candidates.length) return undefined
 
-  let bestRecovery = 32
+  let bestRecovery = Math.min(20, Math.max(healAmount, repairAmount) * 0.75)
   let bestPoint: HeroPoint | undefined
   for (const candidate of candidates) {
     let recovery = 0
@@ -677,7 +685,7 @@ export function driveHero(
     }
     if (d <= 3.21) injuredAllies3 += Math.max(0, unit.maxHp - unit.hp)
   }
-  const front = top2 > -Infinity ? top2 : top1 > -Infinity ? top1 : top0 > -Infinity ? top0 : -27
+  const front = top1 > -Infinity ? top1 : top0 > -Infinity ? top0 : -27
 
   // Single O(units) scan of visible enemy units.
   let opponentsCount = enemyHero && enemyHeroDist < 11 ? 1 : 0
@@ -929,13 +937,29 @@ export function driveHero(
 
   // 6. Lane positioning with allied wave (and walking back after recall/respawn).
   const progress = hero.x * dir
-  const offset = hero.kind === 'vanguard' ? -1.0 : hero.kind === 'engineer' ? -3.5 : hero.kind === 'arcanist' ? -4.5 : -5.0
+  const attackRange = HERO[hero.kind].attack.range
+  const offset = hero.kind === 'vanguard' ? -0.5 : hero.kind === 'engineer' ? -4.5 : hero.kind === 'arcanist' ? -4.5 : -5.0
   let goal = Math.min(front + offset, allies.length < 2 ? -5 : KEEP_X - 2)
-  if (nearestEnemyTurret && supportCount < 2 && nearestEnemyTurret.x * dir - progress > -2) {
+  // Step into basic-attack range of an enemy structure when our wave is tanking it.
+  const siegeTarget = nearestEnemyTurret
+    ? { x: nearestEnemyTurret.x, range: turretRange(nearestEnemyTurret.kind, nearestEnemyTurret.tier) }
+    : field.keep && field.keep.hp > 0
+      ? { x: field.keep.x, range: 12 }
+      : null
+  let tankingAllies = 0
+  if (siegeTarget) {
+    const structProg = siegeTarget.x * dir
+    tankingAllies = allies.filter(unit => structProg - unit.x * dir <= siegeTarget.range && structProg - unit.x * dir >= -2).length
+    if (tankingAllies >= 2) {
+      const siegeStop = structProg - Math.max(1.4, attackRange - 0.8)
+      goal = Math.max(goal, Math.min(siegeStop, structProg - 1.2))
+    }
+  }
+  if (nearestEnemyTurret && supportCount < 2 && tankingAllies < 2 && nearestEnemyTurret.x * dir - progress > -2) {
     goal = Math.min(goal, nearestEnemyTurret.x * dir - (turretRange(nearestEnemyTurret.kind, nearestEnemyTurret.tier) + 1.5))
   }
   if (enemyHero && enemyHeroDist <= 10 && !wantsEngage && hpRatio < enemyHpRatio - 0.1) {
-    goal = Math.min(goal, enemyHero.x * dir - Math.max(HERO[hero.kind].attack.range * 0.85, 5))
+    goal = Math.min(goal, enemyHero.x * dir - Math.max(attackRange * 0.85, 5))
   }
   const defaultZ = hero.kind === 'vanguard' ? 0.5 : 2.5
   const destination = avoidEnemyZones(clampPoint({ x: goal * dir, z: defaultZ }), enemyZones)
@@ -1021,7 +1045,7 @@ export function driveHero(
   }
 
   // 7e. Zones, Ultimates, and AoE on >=3 enemy clusters (and structure sieging for Engineer).
-  const enemyStructuresList: HeroPoint[] = supportCount > 1
+  const enemyStructuresList: HeroPoint[] = supportCount > 1 || tankingAllies >= 2
     ? [
         ...field.turrets.filter(t => t.hp > 0 && t.destroyedAt === null).map(t => ({ x: t.x, z: 0 })),
         ...(field.keep && field.keep.hp > 0 ? [{ x: field.keep.x, z: 0 }] : []),

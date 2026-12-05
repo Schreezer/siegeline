@@ -38,12 +38,20 @@ interface HeroSideSummary {
   medianLevelEnd: number
 }
 
+interface HeroClassSummary extends HeroSideSummary {
+  games: number
+  variedWins: number
+  variedDecisive: number
+  variedWinRate: number | null
+}
+
 interface HeroSummary {
   overall: HeroSideSummary
   left: HeroSideSummary
   right: HeroSideSummary
-  byClass: Record<HeroKind, HeroSideSummary & { games: number }>
+  byClass: Record<HeroKind, HeroClassSummary>
   sideWins: { left: number; right: number; draws: number }
+  equalDifficultySideWins: { left: number; right: number; draws: number }
 }
 
 interface MatchResult {
@@ -130,6 +138,15 @@ function phaseTicksAfterStep(phaseTicks: Record<Phase, number>, phase: Phase, el
   phaseTicks[phase] += elapsed
 }
 
+const HERO_PAIRS: ReadonlyArray<readonly [HeroKind, HeroKind]> = [
+  ['vanguard', 'ranger'], ['arcanist', 'engineer'],
+  ['ranger', 'vanguard'], ['engineer', 'arcanist'],
+  ['vanguard', 'arcanist'], ['ranger', 'engineer'],
+  ['arcanist', 'vanguard'], ['engineer', 'ranger'],
+  ['vanguard', 'engineer'], ['ranger', 'arcanist'],
+  ['engineer', 'vanguard'], ['arcanist', 'ranger'],
+]
+
 function runMatch(
   left: Difficulty,
   right: Difficulty,
@@ -138,9 +155,11 @@ function runMatch(
   heroControl: HeroControl = null,
   reversed = false,
   mirrored = false,
+  heroPairIndex = seed,
 ): MatchResult {
-  const heroA = HERO_KINDS[(seed >>> 0) % HERO_KINDS.length]
-  const heroB = mirrored ? heroA : HERO_KINDS[((seed + Math.floor(seed / 4) + 1) >>> 0) % HERO_KINDS.length]
+  const [pairA, pairB] = HERO_PAIRS[((heroPairIndex >>> 0) % HERO_PAIRS.length)]
+  const heroA = mirrored ? HERO_KINDS[((heroPairIndex >>> 0) % HERO_KINDS.length)] : pairA
+  const heroB = mirrored ? heroA : pairB
   const heroClasses: Pair<HeroKind> = reversed ? [heroB, heroA] : [heroA, heroB]
   const state = createGame({ heroes, heroClasses })
   const rightSpawn: HeroPoint | null = state.heroes ? { x: state.heroes[1].x, z: state.heroes[1].z } : null
@@ -300,14 +319,22 @@ function pairName(a: Difficulty, b: Difficulty) {
 
 function roundRobin({ seeds, seedStart, heroes, heroControl }: Options) {
   const matches: MatchResult[] = []
+  let variedPairIndex = 0
+  let mirroredPairIndex = 0
   for (let leftIndex = 0; leftIndex < DIFFICULTIES.length; leftIndex++) {
     const left = DIFFICULTIES[leftIndex]
     for (let rightIndex = leftIndex; rightIndex < DIFFICULTIES.length; rightIndex++) {
       const right = DIFFICULTIES[rightIndex]
       for (let index = 0; index < seeds; index++) {
         const seed = seedStart + index
-        matches.push(runMatch(left, right, seed, heroes, heroControl), runMatch(right, left, seed, heroes, heroControl, true))
-        if (left === right) matches.push(runMatch(left, right, seed, heroes, heroControl, false, true))
+        const pairIndex = variedPairIndex++
+        matches.push(
+          runMatch(left, right, seed, heroes, heroControl, false, false, pairIndex),
+          runMatch(right, left, seed, heroes, heroControl, true, false, pairIndex),
+        )
+        if (left === right) {
+          matches.push(runMatch(left, right, seed, heroes, heroControl, false, true, mirroredPairIndex++))
+        }
       }
     }
   }
@@ -434,12 +461,22 @@ function summarizeHeroes(matches: MatchResult[]): HeroSummary | null {
   const allEntries = [...leftEntries, ...rightEntries]
   const byClass = Object.fromEntries(HERO_KINDS.map(kind => {
     const entries = allEntries.filter(({ match, side }) => match.heroes?.[side] === kind)
-    return [kind, { games: entries.length, ...averageHeroGroup(entries) }]
-  })) as Record<HeroKind, HeroSideSummary & { games: number }>
+    const variedEntries = entries.filter(({ match }) => match.layout === 'varied' && match.winner !== 'draw')
+    const variedWins = variedEntries.filter(({ match, side }) => match.winner === (side === 0 ? 'left' : 'right')).length
+    const variedDecisive = variedEntries.length
+    const variedWinRate = variedDecisive ? Math.round(variedWins * 1000 / variedDecisive) / 10 : null
+    return [kind, { games: entries.length, variedWins, variedDecisive, variedWinRate, ...averageHeroGroup(entries) }]
+  })) as Record<HeroKind, HeroClassSummary>
   const sideWins = {
     left: heroMatches.filter(match => match.winner === 'left').length,
     right: heroMatches.filter(match => match.winner === 'right').length,
     draws: heroMatches.filter(match => match.winner === 'draw').length,
+  }
+  const equalMatches = heroMatches.filter(match => match.left === match.right)
+  const equalDifficultySideWins = {
+    left: equalMatches.filter(match => match.winner === 'left').length,
+    right: equalMatches.filter(match => match.winner === 'right').length,
+    draws: equalMatches.filter(match => match.winner === 'draw').length,
   }
   return {
     overall: averageHeroGroup(allEntries),
@@ -447,6 +484,7 @@ function summarizeHeroes(matches: MatchResult[]): HeroSummary | null {
     right: averageHeroGroup(rightEntries),
     byClass,
     sideWins,
+    equalDifficultySideWins,
   }
 }
 
@@ -484,17 +522,19 @@ function printText(summaries: SeriesSummary[], matches: MatchResult[], options: 
   console.log(`Overall side symmetry: left/side-0 won ${percent(side0, decisive.length)} of decisive matches; mean mirror similarity ${meanMirror === null ? 'n/a' : meanMirror.toFixed(3)}`)
   if (heroSummary) {
     const fmtLevel = (value: number | null) => value === null ? 'n/a' : Number.isInteger(value) ? `L${value}` : `L${value.toFixed(1)}`
+    const fmtWin = (value: number | null) => value === null ? 'n/a' : `${value.toFixed(1)}%`
     console.log(`\nHero summary (${matches.length} matches${options.heroControl ? ` · right hero control: ${options.heroControl}` : ''}):`)
-    console.log(`  ${'group'.padEnd(10)} ${'casts/m'.padStart(8)} ${'atks/m'.padStart(8)} ${'deaths/g'.padStart(9)} ${'% dead'.padStart(7)} ${'heroK/g'.padStart(8)} ${'bounty/g'.padStart(9)} ${'L@5m'.padStart(6)} ${'L@12m'.padStart(6)} ${'L@end'.padStart(6)}`)
-    const row = (label: string, stats: HeroSideSummary) =>
-      `  ${label.padEnd(10)} ${stats.castsPerMin.toFixed(2).padStart(8)} ${stats.basicAttacksPerMin.toFixed(2).padStart(8)} ${stats.deathsPerGame.toFixed(2).padStart(9)} ${(stats.deadPercent.toFixed(1) + '%').padStart(7)} ${stats.heroKillsPerGame.toFixed(2).padStart(8)} ${stats.bountyGoldPerGame.toFixed(1).padStart(9)} ${fmtLevel(stats.medianLevel5m).padStart(6)} ${fmtLevel(stats.medianLevel12m).padStart(6)} ${fmtLevel(stats.medianLevelEnd).padStart(6)}`
+    console.log(`  ${'group'.padEnd(10)} ${'win%'.padStart(7)} ${'casts/m'.padStart(8)} ${'atks/m'.padStart(8)} ${'deaths/g'.padStart(9)} ${'% dead'.padStart(7)} ${'heroK/g'.padStart(8)} ${'bounty/g'.padStart(9)} ${'L@5m'.padStart(6)} ${'L@12m'.padStart(6)} ${'L@end'.padStart(6)}`)
+    const row = (label: string, stats: HeroSideSummary, winRate: number | null = null) =>
+      `  ${label.padEnd(10)} ${fmtWin(winRate).padStart(7)} ${stats.castsPerMin.toFixed(2).padStart(8)} ${stats.basicAttacksPerMin.toFixed(2).padStart(8)} ${stats.deathsPerGame.toFixed(2).padStart(9)} ${(stats.deadPercent.toFixed(1) + '%').padStart(7)} ${stats.heroKillsPerGame.toFixed(2).padStart(8)} ${stats.bountyGoldPerGame.toFixed(1).padStart(9)} ${fmtLevel(stats.medianLevel5m).padStart(6)} ${fmtLevel(stats.medianLevel12m).padStart(6)} ${fmtLevel(stats.medianLevelEnd).padStart(6)}`
     console.log(row('all', heroSummary.overall))
     console.log(row('left', heroSummary.left))
     console.log(row('right', heroSummary.right))
-    for (const kind of HERO_KINDS) console.log(row(kind, heroSummary.byClass[kind]))
+    for (const kind of HERO_KINDS) console.log(row(kind, heroSummary.byClass[kind], heroSummary.byClass[kind].variedWinRate))
     if (options.heroControl) {
       const { left, right, draws } = heroSummary.sideWins
-      console.log(`Hero control (${options.heroControl}, right disabled): left wins ${left} · right wins ${right} · draws ${draws} (left ${percent(left, left + right)} of decisive)`)
+      const eq = heroSummary.equalDifficultySideWins
+      console.log(`Hero control (${options.heroControl}, right disabled): left wins ${left} · right wins ${right} · draws ${draws} (left ${percent(left, left + right)} of decisive; equal-difficulty ${eq.left}/${eq.left + eq.right} = ${percent(eq.left, eq.left + eq.right)})`)
     }
   }
 }

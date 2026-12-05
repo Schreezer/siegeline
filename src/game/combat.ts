@@ -478,7 +478,13 @@ function creditUnitKill(state: GameState, unit: Unit, damageBySide: Map<Side, nu
   player.gold = quantize(player.gold + Math.max(2, Math.ceil(unitCost(unit.kind, state.players[unit.side].doctrine, state.phase) * .2 * bounty[credit])))
 }
 
-function creditHeroKill(state: GameState, hero: Hero, damageBySide: Map<Side, number> | undefined) {
+function creditHeroKill(
+  state: GameState,
+  hero: Hero,
+  victimLevel: number,
+  damageBySide: Map<Side, number> | undefined,
+  pendingKillXp: Array<{ side: Side; amount: number }>,
+) {
   if (!damageBySide) return 0
   let credit: Side | null = null
   let best = 0
@@ -491,11 +497,10 @@ function creditHeroKill(state: GameState, hero: Hero, damageBySide: Map<Side, nu
   }
   if (credit === null || credit === hero.side) return 0
   const player = state.players[credit]
-  const bounty = heroBountyGold(hero.level)
+  const bounty = heroBountyGold(victimLevel)
   player.stats.kills += 1
   player.gold = quantize(player.gold + bounty)
-  const killerHero = state.heroes?.[credit]
-  if (killerHero) grantHeroXp(state, killerHero, heroKillXp(hero.level))
+  pendingKillXp.push({ side: credit, amount: heroKillXp(victimLevel) })
   return bounty
 }
 
@@ -578,11 +583,14 @@ function resolveDamage(
   const removed = new Set(dead)
   state.units = state.units.filter(unit => !removed.has(unit))
 
+  const heroLevels = new Map<Hero, number>((state.heroes ?? []).map(hero => [hero, hero.level]))
+  const pendingKillXp: Array<{ side: Side; amount: number }> = []
   for (const hero of state.heroes ?? []) {
     if (!heroWasAlive.get(hero) || hero.hp > EPSILON) continue
+    const victimLevel = heroLevels.get(hero) ?? hero.level
     hero.hp = 0
-    const bounty = creditHeroKill(state, hero, damageByHero.get(hero))
-    hero.respawnAt = state.tick + heroRespawnTicks(hero.level)
+    const bounty = creditHeroKill(state, hero, victimLevel, damageByHero.get(hero), pendingKillXp)
+    hero.respawnAt = state.tick + heroRespawnTicks(victimLevel)
     hero.destination = { x: hero.x, z: hero.z }
     delete hero.pendingCast
     delete hero.castIntent
@@ -592,6 +600,10 @@ function resolveDamage(
     clearHeroStatuses(hero)
     delete hero.strike
     emit(state, 'heroDown', bounty > 0 ? `${heroTitle(hero)} slain (+${bounty}g)` : `${heroTitle(hero)} falls`, hero.side, hero.x, hero.z)
+  }
+  for (const reward of pendingKillXp) {
+    const killerHero = state.heroes?.[reward.side]
+    if (killerHero) grantHeroXp(state, killerHero, reward.amount)
   }
 
   for (const hero of state.heroes ?? []) {

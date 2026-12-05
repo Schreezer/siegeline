@@ -418,3 +418,24 @@ test('full bot-vs-bot hero matches emit zero rejected hero commands across class
     assert.ok(counts['hero-move'] > 10, `expected hero moves, got ${counts['hero-move']}`)
   }
 })
+
+test('mirrored hero matches stay mirror-symmetric across classes', () => {
+  for (const kind of ['vanguard', 'ranger', 'arcanist', 'engineer'] as const) {
+    const state = createGame({ heroes: true, heroClasses: [kind, kind] })
+    const leftBot = createBot('marshal', 15731)
+    const rightBot = createBot('marshal', 15731)
+    for (let step = 0; step < 1500 && state.winner === null; step++) {
+      leftBot(state, 0)
+      rightBot(state, 1)
+      stepGame(state)
+      const [h0, h1] = state.heroes!
+      assert.ok(Math.abs(h0.x + h1.x) < 1e-4, `${kind} tick ${state.tick}: x diverged (${h0.x} vs ${h1.x})`)
+      assert.ok(Math.abs(h0.z - h1.z) < 1e-4, `${kind} tick ${state.tick}: z diverged (${h0.z} vs ${h1.z})`)
+      assert.ok(Math.abs(h0.hp - h1.hp) < 1e-4, `${kind} tick ${state.tick}: hp diverged (${h0.hp} vs ${h1.hp})`)
+      assert.equal(h0.level, h1.level, `${kind} tick ${state.tick}: level diverged`)
+      assert.equal(h0.xp, h1.xp, `${kind} tick ${state.tick}: xp diverged`)
+      assert.equal(state.players[0].stats.kills, state.players[1].stats.kills, `${kind} tick ${state.tick}: kills diverged`)
+      assert.ok(Math.abs(state.keeps[0].hp - state.keeps[1].hp) < 1e-4, `${kind} tick ${state.tick}: keep hp diverged`)
+    }
+  }
+})
