@@ -8,6 +8,7 @@ import {
   TURRET_KILL_REWARD,
   UNIT,
   keepVulnerability,
+  KEEP_VULNERABILITY_FLOOR,
   turretInvestedCost,
   unitCost,
   unitStructureDamage,
@@ -40,8 +41,8 @@ test('structure damage and keep vulnerability ramp smoothly instead of stepping 
   assert.equal(unitStructureDamage(0), STRUCTURE_DAMAGE_START)
   closeTo(unitStructureDamage(6 * MINUTE), STRUCTURE_DAMAGE_START)
   closeTo(unitStructureDamage(12 * MINUTE), STRUCTURE_DAMAGE_END)
-  assert.equal(keepVulnerability(0), 0)
-  closeTo(keepVulnerability(8 * MINUTE), 0)
+  assert.equal(keepVulnerability(0), KEEP_VULNERABILITY_FLOOR)
+  closeTo(keepVulnerability(8 * MINUTE), KEEP_VULNERABILITY_FLOOR)
   closeTo(keepVulnerability(10 * MINUTE), KEEP_VULNERABILITY_START)
   assert.equal(keepVulnerability(15 * MINUTE), 1)
 

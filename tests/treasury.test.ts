@@ -4,7 +4,7 @@ import { treasuryState } from '../src/client/treasury.js'
 
 test('treasury folds income, wave cost and upkeep into one line', () => {
   const treasury = treasuryState({ income: 8.46, waveCost: 84, heldWaves: 1, gold: 300 })
-  assert.equal(treasury.summary, '+8.5/s · wave 84g · upkeep −6%')
+  assert.equal(treasury.summary, '+8.5/s · wave 84g · upkeep −10%')
   assert.equal(treasury.shortfall, 0)
   assert.equal(treasury.warning, null)
 })
@@ -23,6 +23,6 @@ test('treasury warns in gold shortfalls the sim actually applies', () => {
 
 test('treasury counts fractional income and gold against the wave', () => {
   const treasury = treasuryState({ income: 7.02, waveCost: 59.4, heldWaves: 2, gold: 59.5 })
-  assert.equal(treasury.summary, '+7/s · wave 59g · upkeep −12%')
+  assert.equal(treasury.summary, '+7/s · wave 59g · upkeep −20%')
   assert.equal(treasury.shortfall, 0)
 })
