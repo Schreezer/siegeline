@@ -680,14 +680,26 @@ function startLocal() {
   render(matchView(local, 0))
   startLocalClock()
 }
+const LOCAL_TICK_MS = 1000 / TICK_RATE
+// Slow devices fire timers late; catch up a few ticks per wake so the match keeps real time.
+const LOCAL_MAX_CATCH_UP = 5
 function startLocalClock() {
   window.clearInterval(localTimer)
+  let due = performance.now()
   localTimer = window.setInterval(() => {
     if (localPaused || !local || !localBot || local.winner !== null) return
-    localBot(local, 1)
-    stepGame(local)
-    render(matchView(local, 0))
-  }, 1000 / TICK_RATE)
+    const now = performance.now()
+    let steps = 0
+    while (due <= now && steps < LOCAL_MAX_CATCH_UP && local.winner === null) {
+      localBot(local, 1)
+      stepGame(local)
+      due += LOCAL_TICK_MS
+      steps++
+    }
+    // Past the catch-up cap the match slows down instead of fast-forwarding a long stall.
+    if (due <= now) due = now + LOCAL_TICK_MS
+    if (steps) render(matchView(local, 0))
+  }, LOCAL_TICK_MS)
 }
 function setLocalPaused(paused: boolean) {
   if (gameStatus.mode !== 'local' || !local || local.winner !== null || localPaused === paused) return
