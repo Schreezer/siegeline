@@ -11,7 +11,7 @@ import { finishGame } from '../game/outcome.js'
 import { matchView, type ClientMessage, type LobbyOptions, type MatchView, type ServerMessage } from '../game/protocol.js'
 import { applyCommand, createGame, stepGame } from '../game/sim.js'
 import { HERO_KINDS, type Command, type GameState, type GeneralReply, type HeroKind, type Personality, type Side } from '../game/types.js'
-import { hitWindow, parseClientMessage } from './client-messages.js'
+import { hitWindow, parseClientMessage, RATE_LIMITS } from './client-messages.js'
 import { generalEnabled, generalOrder, generalScout } from './general.js'
 import { transcribeOrder, transcriptionEnabled } from './openai.js'
 import { createRival } from './rival.js'
@@ -213,8 +213,8 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
   const maxConnectionsPerIp = options.maxConnectionsPerIp ?? 20
   const maxRooms = options.maxRooms ?? 200
   const roomCreatesPerMinute = options.roomCreatesPerMinute ?? 8
-  const messagesPerWindow = options.messagesPerWindow ?? 40
-  const commandsPerWindow = options.commandsPerWindow ?? 15
+  const messagesPerWindow = options.messagesPerWindow ?? RATE_LIMITS.messages.limit
+  const commandsPerWindow = options.commandsPerWindow ?? RATE_LIMITS.commands.limit
   const generalRateLimitMs = options.generalRateLimitMs ?? 5_000
   const staticDir = resolve(options.staticDir ?? 'dist')
   const serveStatic = options.serveStatic ?? boolEnv(process.env.SIEGE_SERVE_STATIC, true)
@@ -559,7 +559,7 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
   }
 
   function commandRateAllowed(connection: ClientConnection) {
-    return hitWindow(connection.commands, commandsPerWindow, 5_000)
+    return hitWindow(connection.commands, commandsPerWindow, RATE_LIMITS.commands.windowMs)
   }
 
   function handleCommand(connection: ClientConnection, command: unknown) {
@@ -570,7 +570,9 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
       return
     }
     const moving = object(command) && (command.type === 'hero-move' || command.type === 'hero-stop' || command.type === 'hero-attack')
-    if (!(moving ? hitWindow(connection.heroMoves, 15, 1_000) : commandRateAllowed(connection))) {
+    if (!(moving
+      ? hitWindow(connection.heroMoves, RATE_LIMITS.moves.limit, RATE_LIMITS.moves.windowMs)
+      : commandRateAllowed(connection))) {
       sendError(connection, 'Too many orders. Slow down.', 'command')
       return
     }
@@ -663,7 +665,7 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
       : Array.isArray(data)
         ? Buffer.concat(data).toString('utf8')
         : Buffer.from(data).toString('utf8')
-    if (!hitWindow(connection.messages, messagesPerWindow, 5_000)) {
+    if (!hitWindow(connection.messages, messagesPerWindow, RATE_LIMITS.messages.windowMs)) {
       sendError(connection, 'Message rate limit exceeded.', 'lobby')
       connection.socket.close(1008, 'Message rate limit exceeded')
       return
@@ -713,6 +715,9 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
         return
       case 'scout':
         handleAiRequest(connection, 'scout')
+        return
+      case 'ping':
+        send(connection.socket, { type: 'pong' })
         return
     }
   }

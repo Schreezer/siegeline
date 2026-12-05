@@ -9,6 +9,12 @@ function onlyKeys(value: Record<string, unknown>, allowed: readonly string[]) {
 
 const MAX_GENERAL_TEXT = 1_000
 
+export const RATE_LIMITS = {
+  messages: { limit: 120, windowMs: 5_000 },
+  commands: { limit: 15, windowMs: 5_000 },
+  moves: { limit: 15, windowMs: 1_000 },
+} as const
+
 function validPersonality(value: unknown): value is Personality {
   return value === 'cautious' || value === 'aggressive' || value === 'economist'
 }
@@ -28,6 +34,7 @@ export function parseClientMessage(text: string): ClientMessage | undefined {
         ? { type: value.type, heroes: value.heroes, hero: value.hero } : undefined
     case 'leave':
     case 'scout':
+    case 'ping':
       return onlyKeys(value, ['type']) ? { type: value.type } : undefined
     case 'solo':
       if (!onlyKeys(value, ['type', 'difficulty', 'heroes', 'hero']) || !isDifficulty(value.difficulty) || !validLobbyOptions(value)) return undefined

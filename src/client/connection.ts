@@ -1,6 +1,8 @@
 import type { ClientMessage, ServerMessage } from '../game/protocol.js'
+import { HEARTBEAT_INTERVAL_MS, heartbeatTimedOut, retryDelay } from './reconnect.js'
 
 const storageKey = 'siegeline-seat'
+const LOST_MESSAGE = 'Connection lost. Reload to rejoin.'
 type Seat = Extract<ServerMessage, { type: 'seat' }>
 function savedSeat(): Seat | null {
   try {
@@ -20,6 +22,10 @@ export function createConnection(onMessage: (message: ServerMessage) => void, st
   let waiting: ClientMessage[] = []
   let retry = 0
   let retryTimer = 0
+  let heartbeatTimer = 0
+  let lastPongAt = 0
+  let reconnectStartedAt = 0
+  let lost = false
   let online = false
   const transmit = (message: ClientMessage) => socket?.send(JSON.stringify(message))
   function save(next: Seat | null) {
@@ -31,6 +37,40 @@ export function createConnection(onMessage: (message: ServerMessage) => void, st
       // Reconnect still works from the in-memory seat.
     }
   }
+  function stopHeartbeat() {
+    window.clearInterval(heartbeatTimer)
+    heartbeatTimer = 0
+  }
+  function startHeartbeat(next: WebSocket) {
+    stopHeartbeat()
+    lastPongAt = Date.now()
+    const timer = window.setInterval(() => {
+      if (next !== socket) { window.clearInterval(timer); return }
+      if (heartbeatTimedOut(lastPongAt, Date.now())) {
+        stopHeartbeat()
+        next.close(4000, 'Heartbeat lost')
+        return
+      }
+      try { next.send(JSON.stringify({ type: 'ping' })) } catch { next.close(4000, 'Heartbeat lost') }
+    }, HEARTBEAT_INTERVAL_MS)
+    heartbeatTimer = timer
+  }
+  function lostConnection() {
+    lost = true
+    save(null)
+    waiting = []
+    status(false, false)
+    onMessage({ type: 'status', status: 'lost', message: LOST_MESSAGE })
+  }
+  function scheduleRetry() {
+    if (lost) return
+    const now = Date.now()
+    if (!reconnectStartedAt) reconnectStartedAt = now
+    const delay = retryDelay(retry++, now - reconnectStartedAt)
+    window.clearTimeout(retryTimer)
+    if (delay === null) { lostConnection(); return }
+    retryTimer = window.setTimeout(connect, delay)
+  }
   function connect() {
     if (socket && socket.readyState < WebSocket.CLOSING) return
     const endpoint = new URL('/ws', location.href)
@@ -41,7 +81,10 @@ export function createConnection(onMessage: (message: ServerMessage) => void, st
       if (next !== socket) return
       online = true
       retry = 0
+      reconnectStartedAt = 0
+      lost = false
       status(true, Boolean(seat))
+      startHeartbeat(next)
       const desired = waiting
       waiting = []
       if (seat && !desired.some(message => message.type === 'join' || message.type === 'quick' || message.type === 'create' || message.type === 'solo')) {
@@ -53,6 +96,7 @@ export function createConnection(onMessage: (message: ServerMessage) => void, st
       if (next !== socket) return
       try {
         const message = JSON.parse(event.data) as ServerMessage
+        if (message.type === 'pong') { lastPongAt = Date.now(); return }
         if (message.type === 'seat') save(message)
         if (message.type === 'status' && message.status === 'left') save(null)
         onMessage(message)
@@ -64,11 +108,9 @@ export function createConnection(onMessage: (message: ServerMessage) => void, st
       if (next !== socket) return
       socket = null
       online = false
+      stopHeartbeat()
       status(false, Boolean(seat))
-      if (seat || waiting.length) {
-        window.clearTimeout(retryTimer)
-        retryTimer = window.setTimeout(connect, Math.min(500 * 2 ** retry++, 6000))
-      }
+      if (seat || waiting.length) scheduleRetry()
     })
   }
   return {
@@ -81,6 +123,8 @@ export function createConnection(onMessage: (message: ServerMessage) => void, st
       if (message.type === 'command' || message.type === 'general' || message.type === 'scout') return false
       if (message.type !== 'leave') {
         waiting = [message]
+        reconnectStartedAt = 0
+        lost = false
         connect()
       }
       return false
@@ -88,6 +132,9 @@ export function createConnection(onMessage: (message: ServerMessage) => void, st
     forget() {
       save(null)
       waiting = []
+      reconnectStartedAt = 0
+      lost = false
+      stopHeartbeat()
       window.clearTimeout(retryTimer)
     },
     get online() { return online },
@@ -108,15 +155,56 @@ export function createHostedConnection(
   let queue: string | undefined
   let retryTimer = 0
   let queueTimer = 0
+  let heartbeatTimer = 0
+  let lastPongAt = 0
+  let reconnectStartedAt = 0
   let retries = 0
+  let lost = false
   let online = false
 
   function save(next: Seat | null) {
     seat = next
+    if (next) reconnectStartedAt = 0
     try {
       if (next) sessionStorage.setItem(storageKey, JSON.stringify(next))
       else sessionStorage.removeItem(storageKey)
     } catch { /* In-memory seats still work. */ }
+  }
+  function stopHeartbeat() {
+    window.clearInterval(heartbeatTimer)
+    heartbeatTimer = 0
+  }
+  function startHeartbeat(next: WebSocket) {
+    stopHeartbeat()
+    lastPongAt = Date.now()
+    const timer = window.setInterval(() => {
+      if (next !== socket) { window.clearInterval(timer); return }
+      if (heartbeatTimedOut(lastPongAt, Date.now())) {
+        stopHeartbeat()
+        next.close(4000, 'Heartbeat lost')
+        return
+      }
+      try { next.send(JSON.stringify({ type: 'ping' })) } catch { next.close(4000, 'Heartbeat lost') }
+    }, HEARTBEAT_INTERVAL_MS)
+    heartbeatTimer = timer
+  }
+  function lostConnection() {
+    lost = true
+    save(null)
+    status(false, false)
+    onMessage({ type: 'status', status: 'lost', message: LOST_MESSAGE })
+    void fetch('/api/access').then(response => response.json()).then(access => {
+      if (access.unlocked === false) locked()
+    }).catch(() => {})
+  }
+  function scheduleRetry() {
+    if (lost || !seat) return
+    const now = Date.now()
+    if (!reconnectStartedAt) reconnectStartedAt = now
+    const delay = retryDelay(retries++, now - reconnectStartedAt)
+    window.clearTimeout(retryTimer)
+    if (delay === null) { lostConnection(); return }
+    retryTimer = window.setTimeout(connect, delay)
   }
   function connect() {
     if (!seat || socket) return
@@ -128,13 +216,18 @@ export function createHostedConnection(
     next.addEventListener('open', () => {
       if (next !== socket || !seat) return
       online = true
+      retries = 0
+      reconnectStartedAt = 0
+      lost = false
       status(true, true)
+      startHeartbeat(next)
       next.send(JSON.stringify({ type: 'resume', room: seat.room, token: seat.token }))
     })
     next.addEventListener('message', event => {
       if (next !== socket) return
       try {
         const message = JSON.parse(event.data) as ServerMessage
+        if (message.type === 'pong') { lastPongAt = Date.now(); return }
         if (message.type === 'seat') { save(message); retries = 0 }
         if (message.type === 'status' && message.status === 'left') save(null)
         onMessage(message)
@@ -146,17 +239,9 @@ export function createHostedConnection(
       if (next !== socket) return
       socket = undefined
       online = false
+      stopHeartbeat()
       status(false, Boolean(seat))
-      if (!seat) return
-      if (retries >= 8) {
-        save(null)
-        onMessage({ type: 'status', status: 'left', message: 'Could not reconnect to the room.' })
-        void fetch('/api/access').then(response => response.json()).then(access => {
-          if (access.unlocked === false) locked()
-        }).catch(() => {})
-        return
-      }
-      retryTimer = window.setTimeout(connect, Math.min(500 * 2 ** retries++, 6000))
+      scheduleRetry()
     })
   }
   function cancelAdmission() {
@@ -181,6 +266,8 @@ export function createHostedConnection(
         queueTimer = window.setTimeout(() => { void requestSeat(message, controller) }, 2000)
       } else if (result.seat) {
         cancelAdmission()
+        reconnectStartedAt = 0
+        lost = false
         save(result.seat)
         connect()
       } else throw new Error('The arena did not return a seat.')
@@ -208,6 +295,9 @@ export function createHostedConnection(
     forget() {
       cancelAdmission()
       save(null)
+      reconnectStartedAt = 0
+      lost = false
+      stopHeartbeat()
       window.clearTimeout(retryTimer)
       socket?.close()
       socket = undefined

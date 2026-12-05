@@ -580,6 +580,50 @@ test('hostile malformed input is rejected without affecting the room and command
   }
 })
 
+test('the node server answers client heartbeats with pong', async () => {
+  const target = await startTestServer()
+  const client = await TestClient.connect(target.ws)
+  try {
+    await client.wait('hello')
+    client.send({ type: 'ping' })
+    const pong = await client.wait('pong')
+    assert.equal(pong.type, 'pong')
+  } finally {
+    await client.close()
+    await target.server.close()
+  }
+})
+
+test('hero move spam is throttled per move without closing the socket or tripping the message cap', async () => {
+  const target = await startTestServer()
+  const host = await TestClient.connect(target.ws)
+  const guest = await TestClient.connect(target.ws)
+  try {
+    await host.wait('hello')
+    await guest.wait('hello')
+    host.send({ type: 'create', heroes: true })
+    const seat = await host.wait('seat')
+    guest.send({ type: 'join', room: seat.room })
+    await guest.wait('seat')
+    await host.wait('status', message => message.status === 'active')
+    await guest.wait('status', message => message.status === 'active')
+    await host.wait('state')
+
+    for (let index = 0; index < 60; index++) {
+      host.send({ type: 'command', command: { type: 'hero-move', x: 0, z: 0, sequence: index + 1 } })
+    }
+    const limited = await host.wait('error', message => /Too many orders/i.test(message.message))
+    assert.equal(limited.source, 'command')
+    await delay(100)
+    assert.equal(host.socket.readyState, WebSocket.OPEN)
+    host.send({ type: 'command', command: { type: 'posture', posture: 'hold' } })
+    await host.wait('state', message => message.view.own.posture === 'hold')
+  } finally {
+    await Promise.allSettled([host.close(), guest.close()])
+    await target.server.close()
+  }
+})
+
 test('websocket origins allow the same host and reject unconfigured foreign origins', async () => {
   const target = await startTestServer()
   try {

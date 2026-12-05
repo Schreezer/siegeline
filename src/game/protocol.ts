@@ -1,7 +1,7 @@
 import { otherSide } from './catalog.js'
 import type { Difficulty } from './difficulty.js'
 import { HERO, isHeroShielded, isHeroSlowed, isHeroStunned, isHeroTaunting, lineDirection } from './heroes.js'
-import type { Command, GameState, GeneralReply, Hero, HeroKind, HeroPendingCast, HeroPoint, HeroSkill, Keep, Pair, Personality, Player, Side, Strike, Turret } from './types.js'
+import type { Command, GameState, GeneralReply, Hero, HeroKind, HeroPendingCast, HeroPoint, HeroSkill, Keep, Pair, Personality, Player, Side, Strike, Turret, Unit } from './types.js'
 import { inVision, visionFor, type Vision } from './vision.js'
 
 export type PublicPlayer = Partial<Pick<Player, 'keep' | 'doctrine' | 'stats'>>
@@ -43,14 +43,16 @@ export type ClientMessage =
   | { type: 'command'; command: Command }
   | { type: 'general'; text: string; personality: Personality }
   | { type: 'scout' }
+  | { type: 'ping' }
 export type ServerMessage =
   | { type: 'hello'; generalEnabled: boolean; transcriptionEnabled?: boolean }
   | { type: 'seat'; room: string; token: string; side: Side; heroes?: boolean }
-  | { type: 'status'; status: 'waiting' | 'queued' | 'active' | 'opponent-away' | 'left'; message?: string }
+  | { type: 'status'; status: 'waiting' | 'queued' | 'active' | 'opponent-away' | 'left' | 'lost'; message?: string }
   | { type: 'state'; view: MatchView }
   | { type: 'general'; reply: GeneralReply }
   | { type: 'rival'; message: string }
   | { type: 'error'; message: string; source?: 'general' | 'command' | 'lobby' }
+  | { type: 'pong' }
 
 // Assign stable render identities only on first sight, so gaps cannot reveal unseen deployments.
 const identities = new WeakMap<GameState, Pair<Map<number, number>>>()
@@ -190,13 +192,19 @@ export function matchView(state: GameState, side: Side): MatchView {
       .filter(zone => zone.side === side || sees(zone.x, zone.z))
       .map(zone => ({ ...zone, id: publicId(zone.id) })),
     visibility,
-    units: state.units.filter(unit => unit.side === side || sees(unit.x, unit.z)).map(unit => ({
-      ...unit, id: publicId(unit.id), nextAttack: unit.side === side ? unit.nextAttack : 0, strike: safeStrike(unit.strike),
-    })),
+    units: state.units.filter(unit => unit.side === side || sees(unit.x, unit.z)).map(unit => {
+      const view = {
+        ...unit, id: publicId(unit.id), nextAttack: unit.side === side ? unit.nextAttack : 0, strike: safeStrike(unit.strike),
+      }
+      if (unit.side !== side) delete (view as Partial<Unit>).wave
+      return view
+    }),
     effects: state.effects.filter(effect => effect.side === side || sees(effect.x ?? state.turrets[effect.side][effect.slot ?? 0].x)),
     events: state.events.flatMap(({ visibleIds, ...event }) => {
       const id = visibleIds?.[side]
-      return id && id >= state.nextVisibleEventId[side] - 42 ? [{ ...event, id }] : []
+      if (!id || id < state.nextVisibleEventId[side] - 42) return []
+      const text = event.kind === 'upgrade' && event.side !== side ? event.text.replace(/ refitting to .*$/, ' refitting') : event.text
+      return [{ ...event, id, text }]
     }),
   }
 }

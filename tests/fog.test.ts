@@ -95,6 +95,29 @@ test('conditional formations use sightings at deployment rather than the complet
   assert.equal(state.units.find(item => item.side === 0 && item.wave === 2)?.kind, 'archer')
 })
 
+test('enemy unit wave indices and hidden swap targets stay out of the opposing view', () => {
+  const state = createGame({ heroes: true, heroClasses: ['ranger', 'engineer'] })
+  state.heroes![0].x = 48
+  state.heroes![0].z = 5
+  const own = unit(state, 0, -35)
+  own.wave = 3
+  const enemy = unit(state, 1, 47, 4)
+  enemy.wave = 7
+  state.events.push({
+    id: 9, tick: state.tick, kind: 'upgrade', side: 1, x: 51, z: 0,
+    visibleIds: [3, 4], text: 'Gate turret refitting to frost',
+  })
+  state.nextVisibleEventId = [4, 5]
+
+  const view = matchView(state, 0)
+  assert.equal(view.units.find(item => item.side === 0)?.wave, 3)
+  const seenEnemy = view.units.find(item => item.side === 1)
+  assert.ok(seenEnemy)
+  assert.equal('wave' in seenEnemy, false)
+  assert.equal(view.events.find(event => event.kind === 'upgrade')?.text, 'Gate turret refitting')
+  assert.equal(matchView(state, 1).events.find(event => event.kind === 'upgrade')?.text, 'Gate turret refitting to frost')
+})
+
 test('scripted rivals make the same opening choices when only unseen enemy state changes', () => {
   const base = createGame({ heroes: true })
   const changed = structuredClone(base)

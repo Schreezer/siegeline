@@ -5,7 +5,8 @@ import { finishGame } from '../game/outcome.js'
 import { matchView, type ClientMessage, type ServerMessage } from '../game/protocol.js'
 import { applyCommand, createGame, normalizeGame, stepGame } from '../game/sim.js'
 import { HERO_KINDS, type GameState, type HeroKind, type Pair, type Side } from '../game/types.js'
-import { hitWindow, parseClientMessage } from '../server/client-messages.js'
+import { busyMessage, takeBudget, type BudgetStore } from '../server/budget.js'
+import { hitWindow, parseClientMessage, RATE_LIMITS } from '../server/client-messages.js'
 import { generalEnabled, generalOrder, generalScout, rivalEnabled, rivalOrder } from '../server/general.js'
 import { transcribeOrder, transcriptionEnabled } from '../server/openai.js'
 import { createRival } from '../server/rival.js'
@@ -14,9 +15,17 @@ import { BodyTooLarge, json, readBody, reject } from './http.js'
 import { arenaLobby, type OpenMatch, type SeatMessage, type WorkerEnv } from './rooms.js'
 
 const GRACE = 45_000
+const FIRST_CONNECT = 60_000
+const QUICK_GUEST = 30_000
 const WAITING = 15 * 60_000
 const FINISHED = 5 * 60_000
 const TICK_MS = 1000 / TICK_RATE
+const ROOM_GENERAL = 20
+const ROOM_VOICE = 15
+const ROOM_RIVAL = 10
+const GLOBAL_GENERAL = 40
+const GLOBAL_RIVAL = 10
+const GLOBAL_VOICE = 30
 const MAX_VOICE_BYTES = 192 * 1024
 const voiceFormats = {
   'audio/webm': { extension: 'webm', signature: 0x1a45dfa3, offset: 0 },
@@ -47,10 +56,12 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
   private timer: ReturnType<typeof setInterval> | undefined
   private rival: ReturnType<typeof createRival> | undefined
   private limits: Pair<Limits> = [this.newLimits(), this.newLimits()]
+  private budgets: BudgetStore | undefined
   private nextTickAt = 0
 
   constructor(ctx: DurableObjectState, env: WorkerEnv) {
     super(ctx, env)
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(JSON.stringify({ type: 'ping' }), JSON.stringify({ type: 'pong' })))
     ctx.blockConcurrencyWhile(async () => {
       this.room = await ctx.storage.get<Room>('room')
       if (!this.room) return
@@ -62,9 +73,13 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
 
   async open(code: string, owner: string, order: OpenMatch, rival?: { owner: string; hero?: HeroKind }) {
     if (this.room) return null
+    this.budgets = undefined
+    await this.ctx.storage.delete('budgets')
     const heroes = Boolean(order.heroes)
     const left = this.makeSeat(code, heroes, 0, owner, order.hero)
-    const right = rival ? this.makeSeat(code, heroes, 1, rival.owner, rival.hero) : null
+    const right = rival
+      ? this.makeSeat(code, heroes, 1, rival.owner, rival.hero, order.type === 'quick' ? QUICK_GUEST : FIRST_CONNECT)
+      : null
     this.room = {
       code, heroes, seats: [left, right],
       solo: order.type === 'solo' ? {
@@ -114,6 +129,7 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
     if (!data || data.expires <= Date.now()) { socket.close(1008, 'Invite expired'); return }
     const message = typeof payload === 'string' && payload.length <= 16_384 ? parseClientMessage(payload) : undefined
     if (!message) { socket.close(1008, 'Invalid message'); return }
+    if (message.type === 'ping') { send(socket, { type: 'pong' }); return }
     if (data.side === undefined) {
       if (message.type !== 'resume') { socket.close(1008, 'Join a seat first'); return }
       await this.attach(socket, data, message)
@@ -124,7 +140,7 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
     const room = this.room
     if (!room || this.socket(side) !== socket) return
     const limits = this.limits[side]
-    if (!hitWindow(limits.messages, 40, 5000)) { socket.close(1008, 'Slow down'); return }
+    if (!hitWindow(limits.messages, RATE_LIMITS.messages.limit, RATE_LIMITS.messages.windowMs)) { socket.close(1008, 'Slow down'); return }
     if (message.type === 'leave') {
       if (room.game?.winner === null) this.finish(otherSide(side), 'The opponent left the match')
       else if (!room.game) this.closeRoom('The room closed.')
@@ -134,7 +150,9 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
     }
     if (message.type === 'command' && room.game) {
       const move = message.command.type === 'hero-move' || message.command.type === 'hero-stop' || message.command.type === 'hero-attack'
-      if (!(move ? hitWindow(limits.moves, 15, 1000) : hitWindow(limits.commands, 15, 5000))) {
+      if (!(move
+        ? hitWindow(limits.moves, RATE_LIMITS.moves.limit, RATE_LIMITS.moves.windowMs)
+        : hitWindow(limits.commands, RATE_LIMITS.commands.limit, RATE_LIMITS.commands.windowMs))) {
         send(socket, { type: 'error', source: 'command', message: 'Too many orders. Slow down.' })
         return
       }
@@ -179,8 +197,14 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
           break
         }
       }
-    } else if (!room.game && (room.seats[0]?.awayUntil ?? Infinity) <= now && !this.socket(0)) {
-      this.closeRoom('The host disconnected.')
+    } else if (!room.game) {
+      for (const side of [0, 1] as const) {
+        const seat = room.seats[side]
+        if (seat?.awayUntil != null && seat.awayUntil <= now && !this.socket(side)) {
+          this.closeRoom(side === 0 ? 'The host disconnected.' : "Opponent didn't connect.")
+          break
+        }
+      }
     }
     if (this.room) await this.persist()
   }
@@ -220,7 +244,9 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
       enabled: () => rivalEnabled(this.env),
       track: work => this.ctx.waitUntil(work),
       order: async (state, side) => {
-        if (!await arenaLobby(this.env).allow('general', 40)) throw new Error('General busy')
+        const room = await this.budget('rival', ROOM_RIVAL)
+        if (!room.allowed) throw new Error(busyMessage('general', room.retryAfterMs))
+        if (!await arenaLobby(this.env).allow('general:rival', GLOBAL_RIVAL)) throw new Error(busyMessage('general', 60_000))
         return rivalOrder(state, side, this.env)
       },
     })
@@ -276,7 +302,9 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
       const externalScout = this.env.GENERAL_PROVIDER?.trim().toLowerCase() === 'anthropic' && generalEnabled(this.env)
       if (message.type === 'general' || externalScout) {
         if (!generalEnabled(this.env)) throw new Error('The general is disabled.')
-        if (!await arenaLobby(this.env).allow('general', 40)) throw new Error('The general is busy. Try again in a minute.')
+        const room = await this.budget('general', ROOM_GENERAL)
+        if (!room.allowed) throw new Error(busyMessage('general', room.retryAfterMs))
+        if (!await arenaLobby(this.env).allow('general', GLOBAL_GENERAL)) throw new Error(busyMessage('general', 60_000))
       }
       if (!current()) return
       const snapshot = structuredClone(matchView(game, side))
@@ -314,7 +342,9 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
       const audio = await readBody(request, MAX_VOICE_BYTES)
       if (audio.length < 64 || new DataView(audio.buffer).getUint32(format.offset) !== format.signature) return reject(400, 'The microphone did not produce a supported recording.')
       if (this.socket(seat.side) !== socket || room.game?.winner !== null) return reject(409, 'This match has ended.')
-      if (!await arenaLobby(this.env).allow('voice', 30)) return reject(429, 'Voice is busy. Try typing your order.')
+      const budget = await this.budget('voice', ROOM_VOICE)
+      if (!budget.allowed) return reject(429, busyMessage('voice', budget.retryAfterMs))
+      if (!await arenaLobby(this.env).allow('voice', GLOBAL_VOICE)) return reject(429, busyMessage('voice', 60_000))
       if (this.socket(seat.side) !== socket || room.game?.winner !== null) return reject(409, 'This match has ended.')
       const result = await transcribeOrder(new Blob([audio], { type: mime }), 'order.' + format.extension, request.signal, fetch, this.env)
       return this.socket(seat.side) === socket && room.game?.winner === null
@@ -327,8 +357,15 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
     }
   }
 
-  private makeSeat(room: string, heroes: boolean, side: Side, owner: string, hero: HeroKind = 'vanguard'): Seat {
-    return { type: 'seat', room, heroes, side, owner, hero, token: `${room}.${side}.${crypto.randomUUID()}`, awayUntil: Date.now() + GRACE }
+  private makeSeat(room: string, heroes: boolean, side: Side, owner: string, hero: HeroKind = 'vanguard', connectWindow = FIRST_CONNECT): Seat {
+    return { type: 'seat', room, heroes, side, owner, hero, token: `${room}.${side}.${crypto.randomUUID()}`, awayUntil: Date.now() + connectWindow }
+  }
+
+  private async budget(key: string, limit: number) {
+    if (!this.budgets) this.budgets = await this.ctx.storage.get<BudgetStore>('budgets') ?? {}
+    const result = takeBudget(this.budgets, key, limit, Date.now())
+    if (result.allowed) await this.ctx.storage.put('budgets', this.budgets)
+    return result
   }
 
   private publicSeat({ owner: _owner, hero: _hero, awayUntil: _awayUntil, ...seat }: Seat): SeatMessage {
@@ -381,6 +418,7 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
     this.stopClock()
     this.rival?.dispose()
     this.rival = undefined
+    this.budgets = undefined
     this.room = undefined
     for (const socket of this.ctx.getWebSockets()) {
       send(socket, { type: 'status', status: 'left', message })
@@ -392,7 +430,7 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
   private async persist() {
     const room = this.room
     if (!room) return
-    const candidates = room.game?.winner === null ? room.seats : !room.game ? room.seats.slice(0, 1) : []
+    const candidates = !room.game || room.game.winner === null ? room.seats : []
     const deadline = Math.min(room.expires, ...candidates.map(seat => seat?.awayUntil ?? Infinity))
     await Promise.all([
       this.ctx.storage.put('room', room),
