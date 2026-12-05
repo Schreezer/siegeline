@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { UNIT } from '../src/game/catalog.js'
+import { OVERTIME_SPEED_BOOST, UNIT } from '../src/game/catalog.js'
 import { stepCombat } from '../src/game/combat.js'
 import { applyCommand, createGame } from '../src/game/sim.js'
 import type { GameState, Side, Unit, UnitKind } from '../src/game/types.js'
@@ -129,6 +129,59 @@ test('ram is structure-only, survives its attack, and hits harder than ordinary 
   assert.equal(defender.hp, defender.maxHp)
   closeTo(turret.hp, turret.maxHp - UNIT.ram.damage * 1.25)
   assert.equal(state.units.some(unit => unit.kind === 'ram'), true)
+})
+
+test('the endgame speed boost persists into sudden death', () => {
+  const state = createGame()
+  state.tick = 1
+  state.phase = 'sudden'
+  silenceTurrets(state)
+  const unit = addUnit(state, 0, 'footman', -5)
+
+  stepCombat(state)
+
+  closeTo(unit.x, -5 + UNIT.footman.speed * (1 + OVERTIME_SPEED_BOOST) / 10)
+})
+
+test('a sapper that sacrifices itself on a structure awards no kill or bounty', () => {
+  const state = createGame()
+  state.tick = 1
+  addUnit(state, 0, 'sapper', 15.4)
+  const turret = state.turrets[1][0]
+
+  stepCombat(state)
+
+  assert.equal(state.units.some(unit => unit.kind === 'sapper'), false)
+  assert.ok(turret.hp < turret.maxHp)
+  assert.equal(state.players[1].stats.kills, 0)
+  assert.equal(state.players[1].gold, 300)
+})
+
+test('sappers and rams halt at an enemy melee frontline instead of walking through it', () => {
+  const state = createGame()
+  state.tick = 1
+  silenceTurrets(state)
+  const sapper = addUnit(state, 0, 'sapper', 9.8)
+  const ram = addUnit(state, 0, 'ram', 9.8, { z: 1.3 })
+  const blocker = addUnit(state, 1, 'footman', 11.4, { stance: 'hold' })
+
+  stepCombat(state)
+
+  closeTo(sapper.x, 9.9)
+  closeTo(ram.x, 9.9)
+  assert.equal(blocker.hp, blocker.maxHp)
+})
+
+test('only melee frontline soft-blocks siege units', () => {
+  const state = createGame()
+  state.tick = 1
+  silenceTurrets(state)
+  const sapper = addUnit(state, 0, 'sapper', 10)
+  addUnit(state, 1, 'archer', 11.4)
+
+  stepCombat(state)
+
+  closeTo(sapper.x, 10 + UNIT.sapper.speed / 10)
 })
 
 test('arrow turrets prefer shieldbearers over closer fragile targets', () => {

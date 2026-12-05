@@ -44,12 +44,20 @@ const ENDGAME_BOMBARD_STRUCTURE_DAMAGE = 450
 const TURRET_TIER_DAMAGE = .22
 const TURRET_HERO_DAMAGE_MULTIPLIER = 2.65
 const BLOCK_SEPARATION = .45
+const SOFT_BLOCK_RANGE = 1.5
 const CAVALRY_FLANK_AHEAD = 9
 const EPSILON = .0001
 
 type StructureTarget =
   | { type: 'turret'; turret: Turret; x: number }
   | { type: 'keep'; keep: Keep; side: Side; x: number }
+
+type SideUnits = [Unit[], Unit[]]
+interface CombatContext {
+  units: Unit[]
+  bySide: SideUnits
+  structures: [StructureTarget[], StructureTarget[]]
+}
 
 type DamageIntent = {
   target: StructureTarget | { type: 'unit'; unit: Unit } | { type: 'hero'; hero: Hero }
@@ -65,9 +73,9 @@ const quantize = (value: number) => Math.sign(value) * Math.round(Math.abs(value
 const distance = (a: Unit, b: Unit) => Math.abs(a.x - b.x)
 const laneDistance = (a: number, b: number) => Math.abs(a - b)
 const structureOnly = (unit: Unit) => unit.kind === 'sapper' || unit.kind === 'ram'
+const meleeFrontline = (unit: Unit) => unit.kind === 'footman' || unit.kind === 'shieldbearer'
 const rangedUnit = (unit: Unit) => unit.kind === 'archer' || unit.kind === 'mage' || unit.kind === 'healer'
 const alive = (unit: Unit) => unit.hp > 0
-const byId = (a: Unit, b: Unit) => a.id - b.id
 const pointDistance = (ax: number, az: number, bx: number, bz: number) => Math.hypot(ax - bx, az - bz)
 const unitHeroDistance = (unit: Unit, hero: Hero) => pointDistance(unit.x, unit.z, hero.x, hero.z)
 const turretHeroDistance = (turret: Turret, hero: Hero) => pointDistance(turret.x, 0, hero.x, hero.z)
@@ -102,21 +110,35 @@ function enemyStructures(state: GameState, side: Side): StructureTarget[] {
   return targets
 }
 
-function structureTargetInRange(state: GameState, unit: Unit): StructureTarget | null {
+function structureTargetInRange(context: CombatContext, unit: Unit): StructureTarget | null {
   const range = UNIT[unit.kind].range
-  const targets = enemyStructures(state, unit.side)
-    .filter(target => laneDistance(unit.x, target.x) <= range + EPSILON)
-    .sort((a, b) => laneDistance(unit.x, a.x) - laneDistance(unit.x, b.x) || (a.type === b.type ? 0 : a.type === 'turret' ? -1 : 1))
-  return targets[0] ?? null
+  let best: StructureTarget | null = null
+  let bestDistance = Infinity
+  for (const target of context.structures[unit.side]) {
+    const gap = laneDistance(unit.x, target.x)
+    if (gap > range + EPSILON) continue
+    if (best === null || gap < bestDistance
+      || (gap === bestDistance && target.type === 'turret' && best.type === 'keep')) {
+      best = target
+      bestDistance = gap
+    }
+  }
+  return best
 }
 
-function nextStructureAhead(state: GameState, unit: Unit) {
+function nextStructureAhead(context: CombatContext, unit: Unit) {
   const dir = direction(unit.side)
-  const targets = enemyStructures(state, unit.side)
-    .map(target => ({ target, ahead: (target.x - unit.x) * dir }))
-    .filter(entry => entry.ahead >= -EPSILON)
-    .sort((a, b) => a.ahead - b.ahead || a.target.x - b.target.x)
-  return targets[0]?.target ?? null
+  let best: StructureTarget | null = null
+  let bestAhead = Infinity
+  for (const target of context.structures[unit.side]) {
+    const ahead = (target.x - unit.x) * dir
+    if (ahead < -EPSILON) continue
+    if (best === null || ahead < bestAhead || (ahead === bestAhead && target.x < best.x)) {
+      best = target
+      bestAhead = ahead
+    }
+  }
+  return best
 }
 
 function compareClosest(unit: Unit, a: Unit, b: Unit) {
@@ -130,6 +152,12 @@ function rangedAhead(state: GameState, unit: Unit, enemies: Unit[]) {
     const ahead = (enemy.x - unit.x) * dir
     return ahead > UNIT[unit.kind].range + EPSILON && ahead <= CAVALRY_FLANK_AHEAD
   })
+}
+
+function clusterCount(enemies: Unit[], x: number, radius: number) {
+  let count = 0
+  for (const enemy of enemies) if (laneDistance(enemy.x, x) <= radius) count++
+  return count
 }
 
 function chooseUnitTarget(state: GameState, unit: Unit, enemies: Unit[]): Unit | null {
@@ -147,12 +175,9 @@ function chooseUnitTarget(state: GameState, unit: Unit, enemies: Unit[]): Unit |
   }
 
   if (unit.kind === 'mage') {
-    inRange.sort((a, b) => {
-      const aCluster = enemies.filter(enemy => laneDistance(enemy.x, a.x) <= MAGE_SPLASH_RADIUS).length
-      const bCluster = enemies.filter(enemy => laneDistance(enemy.x, b.x) <= MAGE_SPLASH_RADIUS).length
-      return bCluster - aCluster || compareClosest(unit, a, b)
-    })
-    return inRange[0]
+    const scored = inRange.map(candidate => ({ candidate, cluster: clusterCount(enemies, candidate.x, MAGE_SPLASH_RADIUS) }))
+    scored.sort((a, b) => b.cluster - a.cluster || compareClosest(unit, a.candidate, b.candidate))
+    return scored[0].candidate
   }
 
   if (unit.kind === 'archer') {
@@ -176,24 +201,39 @@ function findShield(unit: Unit, units: Unit[]) {
   return units.find(other => other.side !== unit.side && other.kind === 'shieldbearer' && distance(unit, other) <= UNIT.sapper.range)
 }
 
-function hasEngagement(state: GameState, unit: Unit, units: Unit[]) {
-  if (structureOnly(unit)) return structureTargetInRange(state, unit) !== null || (unit.kind === 'sapper' && Boolean(findShield(unit, units)))
-  if (unit.kind === 'healer') return chooseHealTarget(state, unit, units) !== null
-  const enemies = units.filter(other => other.side !== unit.side && alive(other))
-  if (chooseUnitTarget(state, unit, enemies) !== null || heroTargetForUnit(state, unit) !== null) return true
-  return structureTargetInRange(state, unit) !== null
+function softBlocked(unit: Unit, enemies: Unit[]) {
+  const dir = direction(unit.side)
+  for (const enemy of enemies) {
+    if (!meleeFrontline(enemy)) continue
+    const gap = (enemy.x - unit.x) * dir
+    if (gap > 0 && gap <= SOFT_BLOCK_RANGE + EPSILON) return true
+  }
+  return false
 }
 
-function clampForBlockers(unit: Unit, next: number, units: Unit[]) {
+function hasEngagement(state: GameState, context: CombatContext, unit: Unit) {
+  const enemies = context.bySide[otherSide(unit.side)]
+  if (structureOnly(unit)) {
+    return structureTargetInRange(context, unit) !== null
+      || (unit.kind === 'sapper' && Boolean(findShield(unit, enemies)))
+      || softBlocked(unit, enemies)
+  }
+  if (unit.kind === 'healer') return chooseHealTarget(state, unit, context.bySide[unit.side]) !== null
+  if (chooseUnitTarget(state, unit, enemies) !== null || heroTargetForUnit(state, unit) !== null) return true
+  return structureTargetInRange(context, unit) !== null
+}
+
+function clampForBlockers(unit: Unit, next: number, enemies: Unit[]) {
   const dir = direction(unit.side)
   const travel = (next - unit.x) * dir
-  if (travel <= 0 || unit.kind === 'cavalry' || structureOnly(unit)) return next
+  if (travel <= 0 || unit.kind === 'cavalry') return next
+  const separation = structureOnly(unit) ? SOFT_BLOCK_RANGE : BLOCK_SEPARATION
   let limited = next
-  for (const enemy of units) {
-    if (enemy.side === unit.side || !alive(enemy)) continue
+  for (const enemy of enemies) {
+    if (!alive(enemy) || (structureOnly(unit) && !meleeFrontline(enemy))) continue
     const gap = (enemy.x - unit.x) * dir
     if (gap <= 0) continue
-    const maxTravel = Math.max(0, gap - BLOCK_SEPARATION)
+    const maxTravel = Math.max(0, gap - separation)
     if (travel > maxTravel) {
       const candidate = unit.x + dir * maxTravel
       limited = dir === 1 ? Math.min(limited, candidate) : Math.max(limited, candidate)
@@ -202,26 +242,26 @@ function clampForBlockers(unit: Unit, next: number, units: Unit[]) {
   return limited
 }
 
-function planMovement(state: GameState, unit: Unit, units: Unit[]) {
-  if (!alive(unit) || (unit.stance !== 'recalled' && hasEngagement(state, unit, units))) return unit.x
+function planMovement(state: GameState, context: CombatContext, unit: Unit) {
+  if (!alive(unit) || (unit.stance !== 'recalled' && hasEngagement(state, context, unit))) return unit.x
   const dir = direction(unit.side)
   let destination = dir * KEEP_X
   if (unit.stance === 'hold') destination = MIDFIELD
   else if (unit.stance === 'recalled') destination = -dir * GATE_X
-  else if (structureOnly(unit)) destination = nextStructureAhead(state, unit)?.x ?? destination
+  else if (structureOnly(unit)) destination = nextStructureAhead(context, unit)?.x ?? destination
 
-  let speedMultiplier = state.phase === 'overtime' ? 1 + OVERTIME_SPEED_BOOST : 1
+  let speedMultiplier = isEndgame(state.phase) ? 1 + OVERTIME_SPEED_BOOST : 1
   if (unit.slowUntil > state.tick) speedMultiplier *= FROST_SLOW_MULTIPLIER
   if (rallyActive(state, unit)) speedMultiplier *= RALLY_MULTIPLIER
   if (unit.kind === 'healer' && unit.stance === 'march') {
-    const front = units.filter(ally => ally.side === unit.side && ally.kind !== 'healer')
-      .reduce((furthest, ally) => Math.max(furthest, ally.x * dir), -KEEP_X)
+    const front = context.bySide[unit.side]
+      .reduce((furthest, ally) => ally.kind === 'healer' ? furthest : Math.max(furthest, ally.x * dir), -KEEP_X)
     destination = dir * Math.min(KEEP_X, Math.max(unit.x * dir, front - 3.7))
   }
   const step = UNIT[unit.kind].speed * speedMultiplier / TICK_RATE
   const delta = destination - unit.x
   let next = Math.abs(delta) <= step ? destination : unit.x + Math.sign(delta) * step
-  next = clampForBlockers(unit, next, units)
+  next = clampForBlockers(unit, next, context.bySide[otherSide(unit.side)])
   return Math.max(-KEEP_X, Math.min(KEEP_X, next))
 }
 
@@ -279,12 +319,13 @@ function addStructureDamage(state: GameState, damage: DamageIntent[], attacker: 
   if (amount > 0) damage.push({ target, amount, sourceSide: attacker.side })
 }
 
-function collectUnitActions(state: GameState, units: Unit[], damage: DamageIntent[], unitHeals: UnitHealIntent[], sacrificed: Set<Unit>) {
-  for (const unit of [...units].sort(byId)) {
+function collectUnitActions(state: GameState, context: CombatContext, damage: DamageIntent[], unitHeals: UnitHealIntent[], sacrificed: Set<Unit>) {
+  for (const unit of context.units) {
     if (!alive(unit) || unit.nextAttack > state.tick) continue
     if (unit.stance === 'recalled' && unit.x * direction(unit.side) > -GATE_X + .8) continue
+    const enemies = context.bySide[otherSide(unit.side)]
     if (unit.kind === 'healer') {
-      const target = chooseHealTarget(state, unit, units)
+      const target = chooseHealTarget(state, unit, context.bySide[unit.side])
       if (!target) continue
       unitHeals.push({ unit: target, amount: UNIT.healer.damage })
       unit.strike = { x: target.x, z: target.z, tick: state.tick }
@@ -293,8 +334,8 @@ function collectUnitActions(state: GameState, units: Unit[], damage: DamageInten
     }
 
     if (structureOnly(unit)) {
-      const target = structureTargetInRange(state, unit)
-      const shield = !target && unit.kind === 'sapper' ? findShield(unit, units) : undefined
+      const target = structureTargetInRange(context, unit)
+      const shield = !target && unit.kind === 'sapper' ? findShield(unit, enemies) : undefined
       if (!target && !shield) continue
       if (target) addStructureDamage(state, damage, unit, target)
       if (shield) {
@@ -308,7 +349,6 @@ function collectUnitActions(state: GameState, units: Unit[], damage: DamageInten
       continue
     }
 
-    const enemies = units.filter(other => other.side !== unit.side && alive(other))
     const target = chooseUnitActionTarget(state, unit, enemies)
     if (target) {
       unit.strike = { x: target.type === 'unit' ? target.unit.x : target.hero.x, z: target.type === 'unit' ? target.unit.z : target.hero.z, tick: state.tick }
@@ -332,7 +372,7 @@ function collectUnitActions(state: GameState, units: Unit[], damage: DamageInten
       continue
     }
 
-    const structure = structureTargetInRange(state, unit)
+    const structure = structureTargetInRange(context, unit)
     if (structure) {
       unit.strike = { x: structure.x, z: 0, tick: state.tick }
       addStructureDamage(state, damage, unit, structure)
@@ -360,11 +400,11 @@ function chooseTurretUnitTarget(turret: Turret, enemies: Unit[]) {
   const shield = candidates.filter(unit => unit.kind === 'shieldbearer')
   if (shield.length > 0) return shield[0]
   if (turret.kind === 'mortar') {
-    return [...candidates].sort((a, b) => {
-      const aCluster = enemies.filter(enemy => laneDistance(enemy.x, a.x) <= MORTAR_SPLASH_RADIUS).length
-      const bCluster = enemies.filter(enemy => laneDistance(enemy.x, b.x) <= MORTAR_SPLASH_RADIUS).length
-      return bCluster - aCluster || laneDistance(a.x, turret.x) - laneDistance(b.x, turret.x) || a.id - b.id
-    })[0]
+    const scored = candidates.map(candidate => ({ candidate, cluster: clusterCount(enemies, candidate.x, MORTAR_SPLASH_RADIUS) }))
+    scored.sort((a, b) => b.cluster - a.cluster
+      || laneDistance(a.candidate.x, turret.x) - laneDistance(b.candidate.x, turret.x)
+      || a.candidate.id - b.candidate.id)
+    return scored[0].candidate
   }
   return candidates[0]
 }
@@ -389,11 +429,11 @@ function chooseTurretTarget(state: GameState, turret: Turret, enemies: Unit[]): 
   return { type: 'unit', unit: unitTarget }
 }
 
-function collectTurretActions(state: GameState, units: Unit[], damage: DamageIntent[]) {
+function collectTurretActions(state: GameState, context: CombatContext, damage: DamageIntent[]) {
   for (const side of SIDES) {
+    const enemies = context.bySide[otherSide(side)]
     for (const turret of state.turrets[side]) {
       if (turret.hp <= 0 || turret.destroyedAt !== null || turret.swap || turret.nextAttack > state.tick) continue
-      const enemies = units.filter(unit => unit.side !== side && alive(unit))
       const target = chooseTurretTarget(state, turret, enemies)
       if (!target) continue
       const amount = target.type === 'unit' ? turretDamageAgainstUnit(state, turret, target.unit) : turretDamageAgainstHero(turret)
@@ -423,12 +463,13 @@ function collectTurretActions(state: GameState, units: Unit[], damage: DamageInt
   }
 }
 
-function collectEffectActions(state: GameState, units: Unit[], damage: DamageIntent[]) {
+function collectEffectActions(state: GameState, context: CombatContext, damage: DamageIntent[]) {
   for (const effect of state.effects) {
     if (effect.ability !== 'bombard' || state.tick < effect.until) continue
     const x = effect.x ?? MIDFIELD
-    const targets = units.filter(unit => unit.side !== effect.side && alive(unit) && laneDistance(unit.x, x) <= BOMBARD_RADIUS + EPSILON)
+    const targets = context.bySide[otherSide(effect.side)]
     for (const unit of targets) {
+      if (laneDistance(unit.x, x) > BOMBARD_RADIUS + EPSILON) continue
       const falloff = 1 - .45 * laneDistance(unit.x, x) / BOMBARD_RADIUS
       damage.push({ target: { type: 'unit', unit }, amount: quantize(BOMBARD_DAMAGE * falloff), sourceSide: effect.side })
     }
@@ -441,7 +482,7 @@ function collectEffectActions(state: GameState, units: Unit[], damage: DamageInt
       }
     }
     const bombardDamage = isEndgame(state.phase) ? ENDGAME_BOMBARD_STRUCTURE_DAMAGE : BOMBARD_STRUCTURE_DAMAGE
-    for (const target of enemyStructures(state, effect.side)) {
+    for (const target of context.structures[effect.side]) {
       const distance = laneDistance(target.x, x)
       if (distance > BOMBARD_RADIUS) continue
       const falloff = 1 - .45 * distance / BOMBARD_RADIUS
@@ -577,7 +618,7 @@ function resolveDamage(
   const dead = units.filter(unit => unit.hp <= EPSILON || sacrificed.has(unit))
   for (const unit of dead) {
     unit.hp = 0
-    creditUnitKill(state, unit, damageByUnit.get(unit), bounty)
+    if (!sacrificed.has(unit)) creditUnitKill(state, unit, damageByUnit.get(unit), bounty)
     awardUnitDeathXp(state, unit)
   }
   const removed = new Set(dead)
@@ -651,22 +692,29 @@ export function applyHeroDamage(state: GameState, damage: HeroDamageIntent[]): v
       if (attacker) delete attacker.hasteUntil
     }
   }
-  resolveDamage(state, state.units.filter(alive).sort(byId), damage, [], new Set())
+  resolveDamage(state, state.units.filter(alive), damage, [], new Set())
 }
 
 export function stepCombat(state: GameState): void {
   if (state.winner !== null) return
-  const units = state.units.filter(alive).sort(byId)
+  const units = state.units.filter(alive)
+  const bySide: SideUnits = [[], []]
+  for (const unit of units) bySide[unit.side].push(unit)
+  const context: CombatContext = {
+    units,
+    bySide,
+    structures: [enemyStructures(state, 0), enemyStructures(state, 1)],
+  }
   const movement = new Map<Unit, number>()
-  for (const unit of units) movement.set(unit, planMovement(state, unit, units))
+  for (const unit of units) movement.set(unit, planMovement(state, context, unit))
   for (const unit of units) unit.x = quantize(movement.get(unit) ?? unit.x)
 
   const damage: DamageIntent[] = []
   const unitHeals: UnitHealIntent[] = []
   const sacrificed = new Set<Unit>()
-  collectUnitActions(state, units, damage, unitHeals, sacrificed)
-  collectTurretActions(state, units, damage)
-  collectEffectActions(state, units, damage)
+  collectUnitActions(state, context, damage, unitHeals, sacrificed)
+  collectTurretActions(state, context, damage)
+  collectEffectActions(state, context, damage)
   resolveDamage(state, units, damage, unitHeals, sacrificed)
   state.effects = state.effects.filter(effect => effect.until > state.tick)
 }

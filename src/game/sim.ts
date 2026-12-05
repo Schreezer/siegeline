@@ -9,7 +9,7 @@ import { HERO_MAX_LEVEL, HERO_XP_THRESHOLDS, applyHeroCommand, createHero, heroM
 import { finishByDamage } from './outcome.js'
 import type { Ability, CommandResult, Composition, GameState, HeroKind, Pair, Player, Purchase, Side, Tier, Turret, TurretSlot, UnitKind } from './types.js'
 import { isCommand } from './validate.js'
-import { inVision, visibleEnemies, visionFor } from './vision.js'
+import { visibleEnemies } from './vision.js'
 
 const START_COMPOSITION = { footman: 2, archer: 2, shieldbearer: 1 }
 const ok: CommandResult = { ok: true }
@@ -77,6 +77,25 @@ export function heldWaveCount(state: Pick<GameState, 'units'>, side: Side, arriv
     && (!arrived || (unit.stance === 'hold' ? unit.x * direction(side) >= -1 : unit.x * direction(side) <= -GATE_X + 1)))
     .map(unit => unit.wave)).size
 }
+let heldWaveScratch = new Uint8Array(64)
+function heldWaveCountsAtMidfield(state: Pick<GameState, 'units'>): Pair<number> {
+  let maxWave = 0
+  for (const unit of state.units) if (unit.wave > maxWave) maxWave = unit.wave
+  const needed = maxWave + 1
+  if (heldWaveScratch.length < needed) heldWaveScratch = new Uint8Array(Math.max(needed, heldWaveScratch.length * 2))
+  else heldWaveScratch.fill(0, 0, needed)
+  const counts: Pair<number> = [0, 0]
+  for (const unit of state.units) {
+    if (unit.stance === 'march') continue
+    const dir = direction(unit.side)
+    if (!(unit.stance === 'hold' ? unit.x * dir >= -1 : unit.x * dir <= -GATE_X + 1)) continue
+    const mask = 1 << unit.side
+    if (heldWaveScratch[unit.wave] & mask) continue
+    heldWaveScratch[unit.wave] |= mask
+    counts[unit.side]++
+  }
+  return counts
+}
 function release(state: GameState, side: Side): CommandResult {
   const count = heldWaveCount(state, side)
   if (!count) return reject('No formations are holding.')
@@ -122,10 +141,10 @@ function buy(state: GameState, side: Side, purchase: Purchase): CommandResult {
     if (isEndgame(state.phase)) return reject('Rebuilding ends when overtime starts.')
     if (turret.destroyedAt === null) return reject('This turret is intact.')
     if (state.tick - turret.destroyedAt < rebuildTicks(player.doctrine)) return reject('Rebuild cooldown is active.')
-    const vision = visionFor(state, side)
     const hero = state.heroes?.[otherSide(side)]
-    const visibleHero = hero && hero.hp > 0 && inVision(vision, hero.x, hero.z) ? hero : null
-    if (!turretSafe(visibleEnemies(state, side, vision), side, turret.slot, turret.kind, turret.tier, visibleHero)) {
+    const enemyHero = hero && hero.hp > 0 ? hero : null
+    const enemies = state.units.filter(unit => unit.side !== side && unit.hp > 0)
+    if (!turretSafe(enemies, side, turret.slot, turret.kind, turret.tier, enemyHero)) {
       return reject('Enemies are in turret range.')
     }
     const cost = rebuildCost(turret.kind, turret.tier)
@@ -175,10 +194,16 @@ function ability(state: GameState, side: Side, kind: Ability, x?: number, slot?:
       state.effects.push({ side, ability: kind, until: state.tick + 8 * TICK_RATE, slot })
       break
     }
-    case 'recall':
-      if (!heldWaveCount(state, side)) return reject('No formations are holding.')
-      for (const unit of state.units) if (unit.side === side && unit.stance === 'hold') unit.stance = 'recalled'
+    case 'recall': {
+      let converted = 0
+      for (const unit of state.units) {
+        if (unit.side !== side || unit.stance !== 'hold') continue
+        unit.stance = 'recalled'
+        converted++
+      }
+      if (!converted) return reject('No formations are holding.')
       break
+    }
   }
   const cooldown = kind === 'bombard' && isEndgame(state.phase) ? ENDGAME_BOMBARD_COOLDOWN : ABILITY[kind].cooldown
   player.cooldowns[kind] = state.tick + cooldown
@@ -327,9 +352,10 @@ export function stepGame(state: GameState) {
       for (const side of SIDES) release(state, side)
     }
   }
+  const held = heldWaveCountsAtMidfield(state)
   for (const side of SIDES) {
     const player = state.players[side]
-    player.gold += incomeAfterUpkeep(player.mine, heldWaveCount(state, side, true)) / TICK_RATE
+    player.gold += incomeAfterUpkeep(player.mine, held[side]) / TICK_RATE
   }
   updateTurrets(state)
   if (state.tick >= state.nextWaveAt) {

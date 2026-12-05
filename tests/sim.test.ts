@@ -60,6 +60,29 @@ test('midfield stacks reduce passive income and release the whole stack', () => 
   advance(state, 2 * TICK_RATE)
   assert.ok(Math.abs(state.players[0].gold - 316.92) < 1e-6)
 })
+test('recall only converts held formations and leaves its cooldown untouched when none remain', () => {
+  const state = createGame()
+  const unit = holding(state, 1)
+  state.units.push(unit)
+  assert.ok(applyCommand(state, 0, { type: 'ability', ability: 'recall' }).ok)
+  assert.equal(unit.stance, 'recalled')
+  const cooldown = state.players[0].cooldowns.recall
+  assert.equal(cooldown, ABILITY.recall.cooldown)
+  state.tick = cooldown
+  const second = applyCommand(state, 0, { type: 'ability', ability: 'recall' })
+  assert.equal(second.ok, false)
+  assert.equal(state.players[0].cooldowns.recall, cooldown)
+})
+test('rebuild safety counts enemies hidden by fog, not only visible ones', () => {
+  const state = createGame()
+  const turret = state.turrets[0][0]
+  turret.hp = 0
+  turret.destroyedAt = 0
+  state.tick = 45 * TICK_RATE
+  state.units.push({ ...holding(state, 1), side: 1, x: -8 })
+  const rebuild = { type: 'purchase', purchase: { kind: 'rebuild', slot: 0 } }
+  assert.equal(applyCommand(state, 0, rebuild).ok, false)
+})
 test('turret swaps complete after the refit and rebuilds require a safe cooldown', () => {
   const state = createGame()
   const turret = state.turrets[0][0]

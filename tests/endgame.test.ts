@@ -63,7 +63,7 @@ test('income per minute stays fixed and a wave has proportionally lower unit cos
   assert.ok(Math.abs(late * 4 - overtime * 6) < .001)
 })
 
-test('troops on both sides get the movement boost only during overtime', () => {
+test('troops on both sides keep the movement boost through sudden death', () => {
   function movement(phase: Phase, tick: number) {
     const state = quietGame(tick, phase, tick + 10 * TICK_RATE)
     for (const side of [0, 1] as const) state.units.push({
@@ -77,7 +77,7 @@ test('troops on both sides get the movement boost only during overtime', () => {
   const boosted = Math.round(UNIT.archer.speed * (1 + OVERTIME_SPEED_BOOST) / TICK_RATE * 100) / 100
   assert.deepEqual(movement('late', OVERTIME_AT - 1), [ordinary, ordinary])
   assert.deepEqual(movement('overtime', OVERTIME_AT), [boosted, boosted])
-  assert.deepEqual(movement('sudden', SUDDEN_AT), [ordinary, ordinary])
+  assert.deepEqual(movement('sudden', SUDDEN_AT), [boosted, boosted])
 })
 
 test('sudden death immediately weakens Keeps and their damage multiplier keeps rising', () => {
