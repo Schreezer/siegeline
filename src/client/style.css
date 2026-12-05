@@ -499,3 +499,14 @@ p, h1, h2 { margin: 0; }
 @media (max-width: 710px) {
   #orders.slc-host, #orders .slc { min-height: 0; }
 }
+
+#invite-gate { align-items: center; }
+#access-code {
+  width: min(12rem, 42vw);
+  padding: 8px 10px;
+  font: inherit;
+  color: var(--text, #f1e8d8);
+  background: #161813;
+  border: 1px solid #766444;
+  border-radius: 5px;
+}

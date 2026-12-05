@@ -8,6 +8,7 @@ import { rivalEnabled, rivalOrder } from './general.js'
 
 export interface RivalAdapter {
   enabled(): boolean
+  track?(work: Promise<void>): void
   order(state: MatchView, side: 1): Promise<GeneralReply>
 }
 const DISPATCH_INTERVAL = 90 * TICK_RATE
@@ -27,7 +28,7 @@ export function createRival(difficulty: Difficulty, seed: number, adapter: Rival
       const snapshot = structuredClone(matchView(state, 1))
       nextDispatch = state.tick + DISPATCH_INTERVAL
       inFlight = true
-      void Promise.resolve().then(() => adapter.order(snapshot, 1)).then(reply => {
+      const work = Promise.resolve().then(() => adapter.order(snapshot, 1)).then(reply => {
         if (disposed || state.winner !== null || !reply.orders) return
         if (reply.orders.posture === 'hold' && !reply.orders.releaseAt) reply.orders = { ...reply.orders, releaseAt: 2 }
         const applied = applyCommand(state, 1, { type: 'orders', orders: reply.orders })
@@ -37,6 +38,7 @@ export function createRival(difficulty: Difficulty, seed: number, adapter: Rival
       }).catch(() => {
         // The script continues to play through provider failures.
       }).finally(() => { inFlight = false })
+      adapter.track?.(work)
     },
     dispose() { disposed = true },
   }

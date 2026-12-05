@@ -5,3 +5,8 @@ dist/
 !.env.example
 .DS_Store
 coverage/
+
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.wrangler/

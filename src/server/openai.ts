@@ -10,7 +10,7 @@ async function requestOpenAi(path: string, apiKey: string, body: BodyInit, label
   const timeout = AbortSignal.timeout(10_000)
   let response: Response
   try {
-    response = await transport(`${api}/${path}`, {
+    response = await transport.call(globalThis, `${api}/${path}`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -21,6 +21,7 @@ async function requestOpenAi(path: string, apiKey: string, body: BodyInit, label
       signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
     })
   } catch {
+    if (timeout.aborted) throw new Error(`${label} timed out.`)
     throw new Error(`${label} is temporarily unavailable.`)
   }
   if (!response.ok) {
@@ -64,13 +65,18 @@ export async function openAiDecisions(apiKey: string, model: string, state: Reco
   return answers
 }
 
-export const transcriptionEnabled = () => Boolean(process.env.OPENAI_API_KEY?.trim())
+interface TranscriptionConfig {
+  OPENAI_API_KEY?: string
+  OPENAI_TRANSCRIPTION_MODEL?: string
+}
 
-export async function transcribeOrder(audio: Blob, filename: string, signal?: AbortSignal, transport = fetch) {
-  const apiKey = process.env.OPENAI_API_KEY?.trim()
+export const transcriptionEnabled = (config: TranscriptionConfig = process.env) => Boolean(config.OPENAI_API_KEY?.trim())
+
+export async function transcribeOrder(audio: Blob, filename: string, signal?: AbortSignal, transport = fetch, config: TranscriptionConfig = process.env) {
+  const apiKey = config.OPENAI_API_KEY?.trim()
   if (!apiKey) throw new Error('Voice transcription is disabled.')
   const form = new FormData()
-  form.set('model', process.env.OPENAI_TRANSCRIPTION_MODEL?.trim() || 'gpt-transcribe')
+  form.set('model', config.OPENAI_TRANSCRIPTION_MODEL?.trim() || 'gpt-transcribe')
   form.set('file', audio, filename)
   form.set('prompt', 'Short spoken orders for the Siegeline strategy game. Terms include footman, archer, shieldbearer, cavalry, mage, healer, sapper, siege ram, Keep, midfield, and the Outer, Inner, and Gate turrets.')
 

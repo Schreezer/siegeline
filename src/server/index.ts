@@ -6,12 +6,12 @@ import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocket, WebSocketServer, type RawData } from 'ws'
 import { TICK_RATE, otherSide } from '../game/catalog.js'
-import { isDifficulty, type Difficulty } from '../game/difficulty.js'
+import { type Difficulty } from '../game/difficulty.js'
 import { finishGame } from '../game/outcome.js'
 import { matchView, type ClientMessage, type LobbyOptions, type MatchView, type ServerMessage } from '../game/protocol.js'
 import { applyCommand, createGame, stepGame } from '../game/sim.js'
 import { HERO_KINDS, type Command, type GameState, type GeneralReply, type HeroKind, type Personality, type Side } from '../game/types.js'
-import { isHeroKind } from '../game/validate.js'
+import { hitWindow, parseClientMessage } from './client-messages.js'
 import { generalEnabled, generalOrder, generalScout } from './general.js'
 import { transcribeOrder, transcriptionEnabled } from './openai.js'
 import { createRival } from './rival.js'
@@ -22,7 +22,6 @@ const DEFAULT_PORT = 8787
 const SWEEP_INTERVAL_MS = 5_000
 const HEARTBEAT_INTERVAL_MS = 30_000
 const MAX_MESSAGE_BYTES = 16 * 1024
-const MAX_GENERAL_TEXT = 1_000
 const MAX_GENERAL_MESSAGE = 600
 const MAX_VOICE_BYTES = 192 * 1024
 const VOICE_FORMATS = {
@@ -130,10 +129,6 @@ function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function onlyKeys(value: Record<string, unknown>, allowed: readonly string[]) {
-  return Object.keys(value).every(key => allowed.includes(key))
-}
-
 function boolEnv(value: string | undefined, fallback: boolean) {
   if (value === undefined || value.trim() === '') return fallback
   return ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase())
@@ -155,59 +150,6 @@ function roomCode() {
 
 function validRoomCode(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Z2-9]{6}$/.test(value)
-}
-
-function validPersonality(value: unknown): value is Personality {
-  return value === 'cautious' || value === 'aggressive' || value === 'economist'
-}
-
-function parseClientMessage(text: string): ClientMessage | undefined {
-  let value: unknown
-  try {
-    value = JSON.parse(text)
-  } catch {
-    return undefined
-  }
-  if (!object(value) || typeof value.type !== 'string') return undefined
-  switch (value.type) {
-    case 'create':
-    case 'quick':
-      return onlyKeys(value, ['type', 'heroes', 'hero']) && validLobbyOptions(value)
-        ? { type: value.type, heroes: value.heroes, hero: value.hero } : undefined
-    case 'leave':
-    case 'scout':
-      return onlyKeys(value, ['type']) ? { type: value.type } : undefined
-    case 'solo':
-      if (!onlyKeys(value, ['type', 'difficulty', 'heroes', 'hero']) || !isDifficulty(value.difficulty) || !validLobbyOptions(value)) return undefined
-      return { type: 'solo', difficulty: value.difficulty, heroes: value.heroes, hero: value.hero }
-    case 'join':
-      if (!onlyKeys(value, ['type', 'room', 'hero']) || typeof value.room !== 'string' || value.room.length > 12 || !validLobbyOptions(value)) return undefined
-      return { type: 'join', room: value.room.trim().toUpperCase(), hero: value.hero }
-    case 'resume':
-      if (!onlyKeys(value, ['type', 'room', 'token']) || typeof value.room !== 'string' || value.room.length > 12
-        || typeof value.token !== 'string' || value.token.length < 20 || value.token.length > 240) return undefined
-      return { type: 'resume', room: value.room.trim().toUpperCase(), token: value.token }
-    case 'command':
-      if (!onlyKeys(value, ['type', 'command']) || !object(value.command)) return undefined
-      return { type: 'command', command: value.command as Command }
-    case 'general':
-      if (!onlyKeys(value, ['type', 'text', 'personality']) || typeof value.text !== 'string'
-        || value.text.trim().length === 0 || value.text.length > MAX_GENERAL_TEXT || !validPersonality(value.personality)) return undefined
-      return { type: 'general', text: value.text.trim(), personality: value.personality }
-    default:
-      return undefined
-  }
-}
-
-function validLobbyOptions(value: Record<string, unknown>): value is Record<string, unknown> & LobbyOptions {
-  return (value.heroes === undefined || typeof value.heroes === 'boolean')
-    && (value.hero === undefined || isHeroKind(value.hero))
-}
-
-function hitWindow(timestamps: number[], limit: number, windowMs: number, now = Date.now()) {
-  while (timestamps.length && now - timestamps[0] >= windowMs) timestamps.shift()
-  timestamps.push(now)
-  return timestamps.length <= limit
 }
 
 function privateHostname(hostname: string) {
@@ -998,6 +940,10 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
 
   const httpServer = createHttpServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost')
+    if (url.pathname === '/api/access') {
+      sendJson(response, 200, { inviteRequired: false })
+      return
+    }
     if (url.pathname === '/api/health') {
       sendJson(response, 200, { ok: true })
       return

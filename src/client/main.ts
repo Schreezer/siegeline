@@ -13,7 +13,7 @@ import { applyCommand, createGame, heldWaveCount, stepGame } from '../game/sim.j
 import { HERO_KINDS, type Ability, type Command, type GameState, type HeroPoint, type HeroSkill, type Personality } from '../game/types.js'
 import { isHeroKind } from '../game/validate.js'
 import { createArena } from './arena.js'
-import { createConnection } from './connection.js'
+import { createConnection, createHostedConnection } from './connection.js'
 import { createConsole } from './console.js'
 import { heroAimPreview } from './hero-effects.js'
 import { createHeroHud } from './hero-hud.js'
@@ -83,7 +83,12 @@ root.innerHTML = `
             <div class="lobby-insignia">${crest}</div>
             <h1>Siegeline</h1>
             <p>Build your army. Hold the pass. Break the keep.</p>
-            <div class="lobby-actions" id="lobby-actions">
+            <form id="invite-gate" class="lobby-actions" hidden>
+              <label for="access-code">Invite code</label>
+              <input id="access-code" type="password" name="invite" required maxlength="128" autocomplete="off" spellcheck="false">
+              <button id="unlock" class="primary" type="submit">Unlock arena</button>
+            </form>
+            <div class="lobby-actions" id="lobby-actions" hidden>
               <button id="solo" class="primary" type="button">Play vs AI <span aria-hidden="true">→</span></button>
               <button id="create" class="secondary" type="button">Invite a friend</button>
               <button id="quick" class="secondary" type="button">Quick match</button>
@@ -182,6 +187,8 @@ let local: GameState | null = null
 let localBot: ReturnType<typeof createBot> | null = null
 let localTimer = 0
 let waiting = false
+let hosted = false
+let unlocked = false
 let ownRoom = false
 let live = false
 let zoomed = false
@@ -228,7 +235,7 @@ function toast(message: string) {
   window.clearTimeout(toastTimer)
   toastTimer = window.setTimeout(() => setHidden('toast', true), 4200)
 }
-const connection = createConnection(receive, (connected, resuming) => {
+function connectionStatus(connected: boolean, resuming: boolean) {
   if (!connected) {
     serverHasGeneral = false
     ai.busy = false
@@ -240,7 +247,8 @@ const connection = createConnection(receive, (connected, resuming) => {
   } else if (!connected && waiting) {
     text('lobby-info', 'Arena server unavailable. Retrying…')
   }
-})
+}
+let connection: ReturnType<typeof createConnection> = createConnection(receive, connectionStatus)
 function selectMode(mode: typeof gameStatus.mode) {
   gameStatus.mode = mode
   const inLobby = mode === 'lobby'
@@ -258,9 +266,10 @@ function selectMode(mode: typeof gameStatus.mode) {
 function setWaiting(active: boolean, message = '') {
   waiting = active
   const inviting = Boolean(roomParameter && roomParameter !== connection.seat?.room)
-  setHidden('lobby-actions', active || inviting)
-  setHidden('invite-actions', active || !inviting)
-  setHidden('match-options', active)
+  setHidden('invite-gate', !hosted || unlocked)
+  setHidden('lobby-actions', !unlocked || active || inviting)
+  setHidden('invite-actions', !unlocked || active || !inviting)
+  setHidden('match-options', !unlocked || active)
   setHidden('difficulty-option', inviting)
   setHidden('heroes-option', inviting)
   setHidden('hero-picker', inviting ? !inviteHeroMode : !heroesOn())
@@ -498,6 +507,7 @@ function chosenHero() {
 const lobbyOptions = () => ({ heroes: heroesOn(), hero: chosenHero() })
 
 function startLocal() {
+  if (!unlocked || hosted) return
   ai.enabled = false
   ai.busy = false
   ai.message = ''
@@ -665,13 +675,14 @@ function receive(message: ServerMessage) {
         setWaiting(false, message.message)
         if (gameStatus.mode === 'solo-online') {
           selectMode('lobby')
-          startLocal()
+          if (!hosted) startLocal()
         }
       } else toast(message.message)
   }
 }
 onClick('solo', () => {
-  if (serverHasGeneral && connection.online) {
+  if (!unlocked) return
+  if (hosted || serverHasGeneral && connection.online) {
     gameStatus.mode = 'solo-online'
     ownRoom = false
     resetDisplay()
@@ -680,18 +691,21 @@ onClick('solo', () => {
   } else startLocal()
 })
 onClick('create', () => {
+  if (!unlocked) return
   ownRoom = true
   setWaiting(true, 'Creating an arena…')
   setHidden('copy-invite', true)
   connection.send({ type: 'create', ...lobbyOptions() })
 })
 onClick('quick', () => {
+  if (!unlocked) return
   ownRoom = false
   setWaiting(true, 'Looking for a rival…')
   connection.send({ type: 'quick', ...lobbyOptions() })
 })
 element('heroes-enabled').addEventListener('change', () => setHidden('hero-picker', !heroesOn()))
 onClick('join-invite', () => {
+  if (!unlocked) return
   setWaiting(true, 'Opening your invitation…')
   connection.send({ type: 'join', room: roomParameter, hero: chosenHero() })
 })
@@ -780,8 +794,52 @@ for (const side of [0, 1] as const) for (let i = 0; i < 4; i++) {
   demo.units.push({ id: demo.nextId++, side, kind, wave: 0, x: (side === 0 ? -1 : 1) * (30 + i * 2.35), z: i % 2 ? -.9 : 1.1, hp: UNIT[kind].hp, maxHp: UNIT[kind].hp, nextAttack: 0, slowUntil: 0, stance: 'march' })
 }
 arena.update(matchView(demo, 0))
-if (roomParameter && roomParameter !== connection.seat?.room) {
-  connection.forget()
-  setWaiting(false, inviteHeroMode ? 'Choose your hero for this invitation.' : 'You were invited to an army-only battle.')
+function configureLobby(message = '') {
+  if (roomParameter && roomParameter !== connection.seat?.room) connection.forget()
+  setWaiting(false, message || (unlocked && roomParameter
+    ? inviteHeroMode ? 'Choose your hero for this invitation.' : 'You were invited to an army-only battle.'
+    : ''))
+  if (unlocked) connection.connect()
 }
-connection.connect()
+
+function lockArena() {
+  unlocked = false
+  connection.forget()
+  if (gameStatus.mode !== 'lobby') returnToLobby()
+  setWaiting(false, 'Enter the arena invite code to play.')
+  element('access-code').focus()
+}
+
+element<HTMLFormElement>('invite-gate').addEventListener('submit', event => {
+  event.preventDefault()
+  const input = element<HTMLInputElement>('access-code')
+  const button = element<HTMLButtonElement>('unlock')
+  button.disabled = true
+  void fetch('/api/access', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: input.value }),
+  }).then(async response => {
+    const access = await response.json() as { unlocked?: boolean; error?: string }
+    if (!response.ok || !access.unlocked) throw new Error(access.error ?? 'Unable to unlock this arena.')
+    unlocked = true
+    input.value = ''
+    configureLobby()
+  }).catch(error => {
+    text('lobby-info', error instanceof Error ? error.message : 'Unable to unlock this arena.')
+  }).finally(() => { button.disabled = false })
+})
+
+setWaiting(false, 'Checking arena access…')
+void fetch('/api/access').then(async response => {
+  if (!response.ok) throw new Error('Arena access is unavailable.')
+  const access = await response.json() as { inviteRequired: boolean; unlocked?: boolean }
+  if (typeof access.inviteRequired !== 'boolean') throw new Error('Arena access is unavailable.')
+  hosted = access.inviteRequired
+  unlocked = !hosted || Boolean(access.unlocked)
+  if (hosted) connection = createHostedConnection(receive, connectionStatus, lockArena)
+  configureLobby(unlocked ? '' : 'Enter the arena invite code to play.')
+}).catch(() => {
+  if (import.meta.env.DEV) {
+    unlocked = true
+    configureLobby()
+  } else setWaiting(false, 'Arena access is unavailable. Reload to try again.')
+})

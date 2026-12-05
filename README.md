@@ -81,4 +81,30 @@ See [CREDITS.md](CREDITS.md) for asset licenses and the [local playtest notes](d
 
 ## Hosting
 
+### Cloudflare Workers
+
+The hosted arena uses Cloudflare Static Assets and one SQLite-backed Durable Object per room. Enter the arena invite code before creating a room, joining a friend's room, using quick match, or starting a solo game. A friend needs both your room link and the arena invite code.
+
+To run the Worker locally, copy [.dev.vars.example](.dev.vars.example) to the ignored `.dev.vars` file and fill in the values. Then run:
+
+```sh
+npm run build
+npm run dev:worker
+```
+
+Deploy to the account's `workers.dev` subdomain. For a first deployment, supply both secrets from a private JSON or dotenv file outside the repository using `wrangler deploy --secrets-file <file>`. Use `SIEGE_INVITE_CODE` for the arena access code and `OPENAI_API_KEY` for the general and voice transcription. Later deployments can reuse the saved secrets.
+
+```sh
+npx wrangler secret put SIEGE_INVITE_CODE
+npx wrangler secret put OPENAI_API_KEY
+```
+
+Enter the new value at Wrangler's prompt. An invite code must contain at least 12 characters. Rotating it invalidates old access cookies. Anyone joining or reconnecting then enters the new code. Share it separately from room links.
+
+On Workers, solo games run in their room on the server. Waiting and finished rooms can hibernate. An active match pauses when both players disconnect and allows 45 seconds to reconnect before it ends. The server checkpoints active matches every five seconds. Recovery after an infrastructure restart can roll back up to that checkpoint.
+
+To smoke-test a Worker, run `npx tsx --env-file=.dev.vars scripts/smoke-worker.ts http://localhost:8787 --idle`. Add `--general` to submit a live AI order using the configured API key.
+
+### Node server
+
 For an external playtest, run the built app and its WebSocket endpoint together on a Node host behind a TLS reverse proxy. Set the public origin in `SIEGE_ALLOWED_ORIGINS` if the proxy changes the request host. Start with a single instance since rooms and reconnect state live in memory. Public sharing needs a host and hostname plus the owner's decision on enabling model calls and their spending limit.

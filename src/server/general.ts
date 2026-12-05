@@ -67,28 +67,37 @@ For an explicitly detailed player request, follow it exactly if legal. Use the p
 
 const defaultModel = 'claude-haiku-5-5'
 export type GeneralProvider = 'anthropic' | 'openai'
-const keyNames: Record<GeneralProvider, string> = { anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY' }
-let sdk: Anthropic | undefined
+export interface GeneralConfig {
+  GENERAL_PROVIDER?: string
+  OPENAI_API_KEY?: string
+  OPENAI_DECISIONS_MODEL?: string
+  ANTHROPIC_API_KEY?: string
+  ANTHROPIC_GENERAL_MODEL?: string
+  ANTHROPIC_SCOUT_MODEL?: string
+  ANTHROPIC_RIVAL_MODEL?: string
+}
+const keyNames = { anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY' } as const
 let windowStart = 0
 let calls = 0
 
-function selectedProvider(): GeneralProvider | null {
-  const provider = process.env.GENERAL_PROVIDER?.trim().toLowerCase() || 'openai'
+function selectedProvider(config: GeneralConfig): GeneralProvider | null {
+  const provider = config.GENERAL_PROVIDER?.trim().toLowerCase() || 'openai'
   return Object.hasOwn(keyNames, provider) ? provider as GeneralProvider : null
 }
 
-function providerKey(provider: GeneralProvider) {
-  return process.env[keyNames[provider]]?.trim()
+function providerKey(provider: GeneralProvider, config: GeneralConfig) {
+  return config[keyNames[provider]]?.trim()
 }
 
-export const generalProviderEnabled = (provider: GeneralProvider) => Boolean(providerKey(provider))
-export const generalEnabled = () => {
-  const provider = selectedProvider()
-  return provider !== null && generalProviderEnabled(provider)
+export const generalProviderEnabled = (provider: GeneralProvider, config: GeneralConfig = process.env) => Boolean(providerKey(provider, config))
+export const generalEnabled = (config: GeneralConfig = process.env) => {
+  const provider = selectedProvider(config)
+  return provider !== null && generalProviderEnabled(provider, config)
 }
-export const rivalEnabled = () => generalProviderEnabled('anthropic') && Boolean(process.env.ANTHROPIC_RIVAL_MODEL?.trim())
+export const rivalEnabled = (config: GeneralConfig = process.env) => generalProviderEnabled('anthropic', config) && Boolean(config.ANTHROPIC_RIVAL_MODEL?.trim())
 
-function reserveModelCall() {
+function reserveModelCall(config: GeneralConfig) {
+  if (config !== process.env) return // Hosted calls use the shared Durable Object budget.
   const now = Date.now()
   if (now - windowStart >= 60_000) {
     windowStart = now
@@ -153,11 +162,11 @@ function groundedReply(input: unknown, state: ScoutField, side: Side, mode: 'pla
   return reply
 }
 
-async function anthropicDispatch(state: ScoutField, side: Side, mode: 'player' | 'scout' | 'rival', model: string, text: string, personality?: Personality) {
-  const apiKey = providerKey('anthropic')
+async function anthropicDispatch(state: ScoutField, side: Side, mode: 'player' | 'scout' | 'rival', model: string, text: string, config: GeneralConfig, personality?: Personality) {
+  const apiKey = providerKey('anthropic', config)
   if (!apiKey) throw new Error('The general is disabled.')
-  reserveModelCall()
-  const request = sdk ??= new Anthropic({ apiKey, timeout: 10_000, maxRetries: 0 })
+  reserveModelCall(config)
+  const request = new Anthropic({ apiKey, timeout: 10_000, maxRetries: 0 })
   let response: Anthropic.Message
   try {
     response = await request.messages.create({
@@ -175,35 +184,35 @@ async function anthropicDispatch(state: ScoutField, side: Side, mode: 'player' |
   return groundedReply(input, state, side, mode)
 }
 
-export async function orderWithProvider(provider: GeneralProvider, state: ScoutField, side: Side, text: string, personality: Personality) {
+export async function orderWithProvider(provider: GeneralProvider, state: ScoutField, side: Side, text: string, personality: Personality, config: GeneralConfig = process.env) {
   if (provider === 'anthropic') {
-    return anthropicDispatch(state, side, 'player', process.env.ANTHROPIC_GENERAL_MODEL?.trim() || defaultModel, text, personality)
+    return anthropicDispatch(state, side, 'player', config.ANTHROPIC_GENERAL_MODEL?.trim() || defaultModel, text, config, personality)
   }
-  const apiKey = providerKey(provider)
+  const apiKey = providerKey(provider, config)
   if (!apiKey) throw new Error('The general is disabled.')
-  reserveModelCall()
+  reserveModelCall(config)
   const request = { text, personality, field: generalSnapshot(state, side) }
-  const result = await dispatchDecisionOrder(request, apiKey, process.env.OPENAI_DECISIONS_MODEL?.trim() || 'gpt-6-luna')
+  const result = await dispatchDecisionOrder(request, apiKey, config.OPENAI_DECISIONS_MODEL?.trim() || 'gpt-6-luna')
   if (result.intent === 'order') return { orders: result.orders, message: readback(result.orders) }
   if (result.intent === 'scout') return { message: focusedScoutReport(state, side, result.scoutFocus) }
   return { message: result.message }
 }
 
-export async function generalOrder(state: ScoutField, side: Side, text: string, personality: Personality) {
-  const provider = selectedProvider()
+export async function generalOrder(state: ScoutField, side: Side, text: string, personality: Personality, config: GeneralConfig = process.env) {
+  const provider = selectedProvider(config)
   if (!provider) throw new Error('The general is disabled.')
-  return orderWithProvider(provider, state, side, text, personality)
+  return orderWithProvider(provider, state, side, text, personality, config)
 }
-export async function generalScout(state: ScoutField, side: Side): Promise<GeneralReply> {
+export async function generalScout(state: ScoutField, side: Side, config: GeneralConfig = process.env): Promise<GeneralReply> {
   const fallback = { message: scoutReport(state, side) }
-  if (selectedProvider() !== 'anthropic' || !generalProviderEnabled('anthropic')) return fallback
+  if (selectedProvider(config) !== 'anthropic' || !generalProviderEnabled('anthropic', config)) return fallback
   try {
-    return await anthropicDispatch(state, side, 'scout', process.env.ANTHROPIC_SCOUT_MODEL?.trim() || defaultModel, 'Give an observed enemy field report.')
+    return await anthropicDispatch(state, side, 'scout', config.ANTHROPIC_SCOUT_MODEL?.trim() || defaultModel, 'Give an observed enemy field report.', config)
   } catch {
     return fallback
   }
 }
-export function rivalOrder(state: ScoutField, side: Side) {
-  if (!rivalEnabled()) throw new Error('The rival general is disabled.')
-  return anthropicDispatch(state, side, 'rival', process.env.ANTHROPIC_RIVAL_MODEL!.trim(), 'Adjust the next formations for this position, then address the opponent.')
+export function rivalOrder(state: ScoutField, side: Side, config: GeneralConfig = process.env) {
+  if (!rivalEnabled(config)) throw new Error('The rival general is disabled.')
+  return anthropicDispatch(state, side, 'rival', config.ANTHROPIC_RIVAL_MODEL!.trim(), 'Adjust the next formations for this position, then address the opponent.', config)
 }
