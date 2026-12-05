@@ -26,6 +26,14 @@ export function inVision(vision: Vision, x: number, z = 0) {
   return vision.sources.some(source => (x - source.x) ** 2 + (z - source.z) ** 2 <= source.radius ** 2)
 }
 
+// A unit leaving vision is only confirmed dead when its last position was
+// comfortably inside a vision circle, not merely touching the edge.
+export const VISION_DEATH_MARGIN = 1.5
+export function wellInsideVision(vision: Vision, x: number, z = 0, margin = VISION_DEATH_MARGIN) {
+  return vision.sources.some(source => source.radius > margin
+    && (x - source.x) ** 2 + (z - source.z) ** 2 <= (source.radius - margin) ** 2)
+}
+
 export function visibleEnemies(state: Field, side: Side, vision = visionFor(state, side)) {
   return state.units.filter(unit => unit.side !== side && unit.hp > 0 && inVision(vision, unit.x, unit.z))
 }

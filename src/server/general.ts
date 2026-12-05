@@ -304,19 +304,36 @@ async function dispatchReply(
   state: ScoutField,
   side: Side,
   mode: 'player' | 'scout' | 'rival',
+  reserve: () => void,
 ): Promise<GeneralReply> {
   let response = await call({})
+  let calls = 1
   let reply: GeneralReply
   try {
     reply = groundedReply(response, state, side, mode)
   } catch (error) {
-    // Models occasionally return a malformed dispatch; ask once more before giving up.
+    // Models occasionally return a malformed dispatch; ask once more before
+    // giving up, but never spend more than the second reserved call.
+    if (calls >= 2) throw error
+    try {
+      reserve()
+    } catch {
+      return { message: (error as Error).message }
+    }
+    calls++
     response = await call({ rejectedPlan: response, validationError: (error as Error).message, repair: true })
     reply = groundedReply(response, state, side, mode)
   }
   if (reply.orders && mode === 'player') {
     const error = planError(reply.orders, state, side)
     if (error) {
+      if (calls >= 2) return { message: `That plan cannot be applied: ${error}` }
+      try {
+        reserve()
+      } catch {
+        return { message: `That plan cannot be applied: ${error}` }
+      }
+      calls++
       try {
         const repaired = await call({ rejectedPlan: response, validationError: error, repair: true })
         const repairedReply = groundedReply(repaired, state, side, mode)
@@ -366,7 +383,7 @@ async function anthropicDispatch(
     const answer = response.content.find(block => block.type === 'tool_use' && block.name === 'dispatch')
     return answer?.type === 'tool_use' ? answer.input : undefined
   }
-  return dispatchReply(async extra => toolInput(await call(extra)), state, side, mode)
+  return dispatchReply(async extra => toolInput(await call(extra)), state, side, mode, () => reserveModelCall(config))
 }
 
 async function openAiDispatch(
@@ -386,7 +403,7 @@ async function openAiDispatch(
   return dispatchReply(async extra => {
     const user = JSON.stringify({ mode, personality, request: text, field: generalSnapshot(state, side), ...extra })
     return stripNulls(await openAiStructured(apiKey, model, rules, user, dispatchSchema, transport))
-  }, state, side, mode)
+  }, state, side, mode, () => reserveModelCall(config))
 }
 
 export async function orderWithProvider(

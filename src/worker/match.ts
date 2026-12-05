@@ -7,12 +7,14 @@ import { applyCommand, createGame, normalizeGame, stepGame } from '../game/sim.j
 import { HERO_KINDS, type GameState, type HeroKind, type Pair, type Side } from '../game/types.js'
 import { busyMessage, takeBudget, type BudgetStore } from '../server/budget.js'
 import { hitWindow, parseClientMessage, RATE_LIMITS } from '../server/client-messages.js'
-import { generalEnabled, generalOrder, generalScout, rivalEnabled, rivalOrder } from '../server/general.js'
+import { generalEnabled, generalOrder, rivalEnabled, rivalOrder } from '../server/general.js'
+import { scoutReport } from '../game/scout.js'
 import { transcribeOrder, transcriptionEnabled } from '../server/openai.js'
 import { createRival } from '../server/rival.js'
 import { accessFor, configuredCode } from './access.js'
 import { BodyTooLarge, json, readBody, reject } from './http.js'
 import { arenaLobby, type OpenMatch, type SeatMessage, type WorkerEnv } from './rooms.js'
+import { waitingExpiryAction, type RoomType } from './room-policy.js'
 
 const GRACE = 45_000
 const FIRST_CONNECT = 60_000
@@ -37,6 +39,7 @@ const voiceFormats = {
 type Seat = SeatMessage & { owner: string; hero: HeroKind; awayUntil: number | null }
 type Room = {
   code: string
+  type: RoomType
   heroes: boolean
   seats: Pair<Seat | null>
   solo: { difficulty: Difficulty; seed: number; hero: HeroKind } | null
@@ -81,7 +84,7 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
       ? this.makeSeat(code, heroes, 1, rival.owner, rival.hero, order.type === 'quick' ? QUICK_GUEST : FIRST_CONNECT)
       : null
     this.room = {
-      code, heroes, seats: [left, right],
+      code, type: order.type === 'create' ? 'invite' : order.type, heroes, seats: [left, right],
       solo: order.type === 'solo' ? {
         difficulty: order.difficulty,
         seed: crypto.getRandomValues(new Uint32Array(1))[0],
@@ -201,8 +204,17 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
       for (const side of [0, 1] as const) {
         const seat = room.seats[side]
         if (seat?.awayUntil != null && seat.awayUntil <= now && !this.socket(side)) {
-          this.closeRoom(side === 0 ? 'The host disconnected.' : "Opponent didn't connect.")
-          break
+          const action = waitingExpiryAction(room.type, side)
+          if (action === 'close-host') {
+            this.closeRoom('The host disconnected.')
+            break
+          }
+          if (action === 'close-opponent') {
+            this.closeRoom("Opponent didn't connect.")
+            break
+          }
+          // An abandoned invite guest is replaced, not a reason to end the room.
+          room.seats[side] = null
         }
       }
     }
@@ -299,8 +311,7 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
     try {
       const access = await accessFor(data.access, configuredCode(this.env.SIEGE_INVITE_CODE))
       if (!access || !current()) return
-      const externalScout = generalEnabled(this.env)
-      if (message.type === 'general' || externalScout) {
+      if (message.type === 'general') {
         if (!generalEnabled(this.env)) throw new Error('The general is disabled.')
         const room = await this.budget('general', ROOM_GENERAL)
         if (!room.allowed) throw new Error(busyMessage('general', room.retryAfterMs))
@@ -310,7 +321,7 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
       const snapshot = structuredClone(matchView(game, side))
       const reply = message.type === 'general'
         ? await generalOrder(snapshot, side, message.text, message.personality, this.env)
-        : await generalScout(snapshot, side, this.env)
+        : { message: scoutReport(snapshot, side) }
       if (!current()) return
       if (message.type === 'general' && reply.orders) {
         const result = applyCommand(game, side, { type: 'orders', orders: reply.orders, ...(reply.clear ? { clear: reply.clear } : {}) })

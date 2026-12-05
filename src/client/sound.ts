@@ -334,6 +334,9 @@ export function createSound(): SoundController {
     const token = ++musicToken
     const buffer = await loadMusic(audioContext, mood)
     if (!buffer || token !== musicToken || !musicWanted || !musicOn || audioContext.state === 'closed' || !musicBus) return
+    // The mood can change while the track is still loading. Honour the mood
+    // that is current now rather than the one requested when loading began.
+    if (mood !== musicMood) { void switchTrack(musicMood, fade); return }
     if (musicSource && musicSourceGain) fadeOutSource(musicSource, musicSourceGain, fade)
     const source = audioContext.createBufferSource()
     const gain = audioContext.createGain()
@@ -477,10 +480,11 @@ export function createSound(): SoundController {
     setMusicMood(mood) {
       if (mood === musicMood) return
       musicMood = mood
-      if (musicWanted && musicOn && musicSource) void switchTrack(mood, 1.6)
+      if (musicWanted && musicOn) void switchTrack(mood, 1.6)
     },
     stopMusic() {
       musicWanted = false
+      musicMood = 'battle'
       if (!musicSource || !musicSourceGain) return
       fadeOutSource(musicSource, musicSourceGain, 1.4)
       musicSource = null

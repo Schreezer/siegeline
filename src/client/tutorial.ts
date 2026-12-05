@@ -38,12 +38,17 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
 ]
 
 const SEEN_KEY = 'siegeline.tutorial.seen'
+// Storage can throw in private browsing. Remember a dismissal for this page
+// session so the tutorial cannot restart itself on the next render.
+let seenThisSession = false
 
 export function tutorialSeen() {
+  if (seenThisSession) return true
   try { return localStorage.getItem(SEEN_KEY) === '1' } catch { return false }
 }
 
 export function markTutorialSeen() {
+  seenThisSession = true
   try { localStorage.setItem(SEEN_KEY, '1') } catch { /* Storage unavailable. */ }
 }
 

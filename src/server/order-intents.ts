@@ -172,21 +172,24 @@ function counterPlan(target: UnitKind, keep: Tier, personality: Personality): St
   return orders
 }
 
+const POLITE = '(?:please\\s+)?'
 function clearPlan(text: string): IntentPlan | undefined {
-  if (/^(?:cancel|clear|drop|reset) (?:all )?(?:my |our )?(?:standing )?orders?$/.test(text)) {
+  if (new RegExp(`^${POLITE}(?:cancel|clear|drop|reset) (?:all )?(?:my |our )?(?:standing )?orders?$`).test(text)) {
     return { orders: { posture: 'march' }, clear: ['releaseAt', 'buyQueue', 'conditions', 'rebuild'] }
   }
-  if (/(?:clear|empty|drop|remove) (?:the |our )?(?:buy |purchase )?queue/.test(text)) return { orders: { buyQueue: [] } }
-  if (/(?:drop|clear|remove) (?:all |the |our )?(?:standing )?(?:rules|conditions)/.test(text)) return { orders: { conditions: [] } }
-  if (/(?:drop|clear|remove) (?:the |our )?rebuild (?:list|queue)/.test(text)) return { orders: { rebuild: [] } }
+  if (new RegExp(`^${POLITE}(?:clear|empty|drop|remove) (?:the |our )?(?:buy |purchase )?queue$`).test(text)) return { orders: { buyQueue: [] } }
+  if (new RegExp(`^${POLITE}(?:drop|clear|remove) (?:all |the |our )?(?:standing )?(?:rules|conditions)$`).test(text)) return { orders: { conditions: [] } }
+  if (new RegExp(`^${POLITE}(?:drop|clear|remove) (?:the |our )?rebuild (?:list|queue)$`).test(text)) return { orders: { rebuild: [] } }
 }
 
 export function intentOrder(text: string, field: OrderField, personality: Personality): IntentPlan | undefined {
   const request = normalizeOrder(text).replace(/[.!]+$/, '').trim()
   if (!request) return
+  // A question is never an order, even when it mentions clearing or dropping.
+  if (request.endsWith('?') || QUESTION.test(request)) return
   const cleared = clearPlan(request)
   if (cleared) return cleared
-  if (request.endsWith('?') || QUESTION.test(request) || UNSUPPORTED_ACTION.test(request) || EXPLICIT.test(request)) return
+  if (UNSUPPORTED_ACTION.test(request) || EXPLICIT.test(request)) return
 
   // "Counter their archers" names an enemy unit on purpose; everything else
   // that names something concrete is a specific order, not a vague one.

@@ -12,7 +12,8 @@ import { matchView, type ClientMessage, type LobbyOptions, type MatchView, type 
 import { applyCommand, createGame, stepGame } from '../game/sim.js'
 import { HERO_KINDS, type Command, type GameState, type GeneralReply, type HeroKind, type Personality, type Side } from '../game/types.js'
 import { hitWindow, parseClientMessage, RATE_LIMITS } from './client-messages.js'
-import { generalEnabled, generalOrder, generalScout } from './general.js'
+import { generalEnabled, generalOrder } from './general.js'
+import { scoutReport } from '../game/scout.js'
 import { transcribeOrder, transcriptionEnabled } from './openai.js'
 import { createRival } from './rival.js'
 
@@ -122,7 +123,6 @@ interface ClientConnection {
 const defaultGeneral: GeneralAdapter = {
   enabled: generalEnabled,
   order: generalOrder,
-  scout: generalScout,
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -628,7 +628,7 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
     }
     void Promise.resolve().then(() => kind === 'general'
       ? general.order(snapshot, seat.side, text!, personality!)
-      : general.scout?.(snapshot, seat.side) ?? { message: 'No scout report is available.' }
+      : { message: scoutReport(snapshot, seat.side) }
     ).then(value => {
       const liveState = currentState()
       if (!liveState) return

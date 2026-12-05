@@ -92,6 +92,24 @@ test('dead units that disappear produce a death cue, fogged ones do not', () => 
   assert.deepEqual(diffSnapshots(fogged, view({ tick: 11, units: [], visibility: { sources: [] } })), [])
 })
 
+test('a removed enemy at the fog edge fades instead of playing a death cue', () => {
+  const visibility = { sources: [{ x: 0, z: 0, radius: 25 }] }
+  const before = view({ tick: 10, units: [unit(1, 1, 'archer', { x: 24, hp: 100 })], visibility })
+  assert.deepEqual(diffSnapshots(before, view({ tick: 11, units: [], visibility })), [])
+})
+
+test('a removed enemy well inside vision still plays a death cue', () => {
+  const visibility = { sources: [{ x: 0, z: 0, radius: 25 }] }
+  const before = view({ tick: 10, units: [unit(1, 1, 'archer', { x: 23, hp: 100 })], visibility })
+  assert.equal(diffSnapshots(before, view({ tick: 11, units: [], visibility }))[0]!.cue, 'death')
+})
+
+test('a removed own unit is always a death cue', () => {
+  const visibility = { sources: [] }
+  const before = view({ tick: 10, units: [unit(1, 0, 'footman', { x: 40, hp: 100 })], visibility })
+  assert.equal(diffSnapshots(before, view({ tick: 11, units: [], visibility }))[0]!.cue, 'death')
+})
+
 test('wave events fire the horn once and are deduplicated by event id', () => {
   const before = view({ tick: 10 })
   const wave = event(1, 11, 'wave', { side: 0, x: -65 })

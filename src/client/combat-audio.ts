@@ -1,6 +1,6 @@
 import type { MatchView } from '../game/protocol.js'
 import type { HeroKind, Side, TurretKind, UnitKind } from '../game/types.js'
-import { inVision } from '../game/vision.js'
+import { wellInsideVision } from '../game/vision.js'
 import type { SoundCue } from './asset-manifest.js'
 import type { SoundController } from './sound.js'
 
@@ -135,8 +135,8 @@ export function diffSnapshots(prev: MatchView | null, next: MatchView): CueEvent
 
   for (const [id, old] of before) {
     if (after.has(id)) continue
-    const seen = old.side === next.side || inVision(next.visibility, old.x, old.z)
-    if (old.hp <= 0 || seen) cues.push({ cue: 'death', x: old.x, z: old.z, side: old.side, gain: .9 })
+    const dead = old.side === next.side || old.hp <= 0 || wellInsideVision(next.visibility, old.x, old.z)
+    if (dead) cues.push({ cue: 'death', x: old.x, z: old.z, side: old.side, gain: .9 })
   }
 
   for (const side of [0, 1] as const) {
@@ -271,6 +271,7 @@ export function createCombatAudio(sound: SoundController): CombatAudio {
     reset() {
       previous = null
       musicStarted = false
+      sound.setMusicMood('battle')
       sound.stopMusic()
     },
   }

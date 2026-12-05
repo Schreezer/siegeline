@@ -225,6 +225,7 @@ let lastFeed = ''
 let lastUpdateSeconds = -1
 let localPaused = false
 let tutorialForce = false
+let tutorialAutoStarted = false
 
 const sound = createSound()
 const combatAudio = createCombatAudio(sound)
@@ -561,7 +562,8 @@ function updateFeed(view: MatchView) {
 function render(view: MatchView) {
   activeView = view
   root.classList.toggle('without-general', !ai.enabled)
-  if ((gameStatus.mode === 'local' || gameStatus.mode === 'solo-online') && !tutorial.active()) {
+  if ((gameStatus.mode === 'local' || gameStatus.mode === 'solo-online') && !tutorial.active() && !tutorialAutoStarted) {
+    tutorialAutoStarted = true
     tutorial.start(tutorialForce)
     tutorialForce = false
   }
@@ -788,6 +790,7 @@ function returnToLobby() {
   localBot = null
   localPaused = false
   tutorialForce = false
+  tutorialAutoStarted = false
   tutorial.stop()
   setHidden('pause-veil', true)
   if (waiting || gameStatus.mode === 'online' || gameStatus.mode === 'solo-online') connection.send({ type: 'leave' })

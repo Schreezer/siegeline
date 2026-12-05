@@ -46,12 +46,13 @@ export function createConnection(onMessage: (message: ServerMessage) => void, st
     lastPongAt = Date.now()
     const timer = window.setInterval(() => {
       if (next !== socket) { window.clearInterval(timer); return }
+      try { next.send(JSON.stringify({ type: 'ping' })) } catch { stopHeartbeat(); next.close(4000, 'Heartbeat lost'); return }
+      // A throttled background tab can fire this interval late. Only close the
+      // socket when nothing at all has arrived recently, after the ping is out.
       if (heartbeatTimedOut(lastPongAt, Date.now())) {
         stopHeartbeat()
         next.close(4000, 'Heartbeat lost')
-        return
       }
-      try { next.send(JSON.stringify({ type: 'ping' })) } catch { next.close(4000, 'Heartbeat lost') }
     }, HEARTBEAT_INTERVAL_MS)
     heartbeatTimer = timer
   }
@@ -94,9 +95,11 @@ export function createConnection(onMessage: (message: ServerMessage) => void, st
     })
     next.addEventListener('message', event => {
       if (next !== socket) return
+      // Every inbound message proves the peer is alive, not only a pong.
+      lastPongAt = Date.now()
       try {
         const message = JSON.parse(event.data) as ServerMessage
-        if (message.type === 'pong') { lastPongAt = Date.now(); return }
+        if (message.type === 'pong') return
         if (message.type === 'seat') save(message)
         if (message.type === 'status' && message.status === 'left') save(null)
         onMessage(message)
@@ -134,7 +137,9 @@ export function createConnection(onMessage: (message: ServerMessage) => void, st
       waiting = []
       reconnectStartedAt = 0
       lost = false
-      stopHeartbeat()
+      // The socket stays open in Node mode, so keep its heartbeat running for
+      // the next match. Only stop it when the socket is gone.
+      if (socket?.readyState !== WebSocket.OPEN) stopHeartbeat()
       window.clearTimeout(retryTimer)
     },
     get online() { return online },
@@ -179,12 +184,13 @@ export function createHostedConnection(
     lastPongAt = Date.now()
     const timer = window.setInterval(() => {
       if (next !== socket) { window.clearInterval(timer); return }
+      try { next.send(JSON.stringify({ type: 'ping' })) } catch { stopHeartbeat(); next.close(4000, 'Heartbeat lost'); return }
+      // A throttled background tab can fire this interval late. Only close the
+      // socket when nothing at all has arrived recently, after the ping is out.
       if (heartbeatTimedOut(lastPongAt, Date.now())) {
         stopHeartbeat()
         next.close(4000, 'Heartbeat lost')
-        return
       }
-      try { next.send(JSON.stringify({ type: 'ping' })) } catch { next.close(4000, 'Heartbeat lost') }
     }, HEARTBEAT_INTERVAL_MS)
     heartbeatTimer = timer
   }
@@ -225,9 +231,11 @@ export function createHostedConnection(
     })
     next.addEventListener('message', event => {
       if (next !== socket) return
+      // Every inbound message proves the peer is alive, not only a pong.
+      lastPongAt = Date.now()
       try {
         const message = JSON.parse(event.data) as ServerMessage
-        if (message.type === 'pong') { lastPongAt = Date.now(); return }
+        if (message.type === 'pong') return
         if (message.type === 'seat') { save(message); retries = 0 }
         if (message.type === 'status' && message.status === 'left') save(null)
         onMessage(message)

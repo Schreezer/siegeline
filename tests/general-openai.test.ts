@@ -120,6 +120,20 @@ test('an invalid structured plan is repaired once before it is applied', async (
   assert.match(String(repair.validationError), /Siege Ram requires Keep 3/)
 })
 
+test('a malformed dispatch and its plan-error repair stop after two model calls', async () => {
+  const state = createGame()
+  state.players[0].keep = 1
+  const { calls, deps } = structured([
+    { intent: 'order', message: 'Push.', orders: { composition: { ram: 1 }, bogus: true } },
+    { intent: 'order', message: 'Push.', orders: { composition: { ram: 1 } } },
+    { intent: 'order', message: 'Push.', orders: { composition: { archer: 4 } } },
+  ])
+  const reply = await orderWithProvider('openai', state, 0, 'Train a siege ram.', 'aggressive', config, deps)
+  assert.equal(calls.length, 2)
+  assert.equal(reply.orders, undefined)
+  assert.match(reply.message, /cannot be applied.*Siege Ram requires Keep 3/)
+})
+
 test('OpenAI scout mode uses the structured path and grounds the report', async () => {
   const { calls, deps } = structured([{ intent: 'scout', message: 'They have archers.', scoutFocus: 'units' }])
   const reply = await generalScout(createGame(), 0, config, deps)

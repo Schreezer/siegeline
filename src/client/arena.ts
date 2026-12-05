@@ -3,6 +3,7 @@ import { KEEP_X, TICK_RATE, TURRET_NAMES, UNIT, direction as sideDirection } fro
 import { HERO, HERO_DEPTH, lineDirection } from '../game/heroes.js'
 import type { HeroView, MatchView } from '../game/protocol.js'
 import type { GameEvent, HeroPoint, Side, Strike, TurretSlot, Unit } from '../game/types.js'
+import { wellInsideVision } from '../game/vision.js'
 import type { DecorationName } from './asset-manifest.js'
 import { loadFieldAssets } from './field-assets.js'
 import { createFigure, loadFigures } from './figures.js'
@@ -637,6 +638,9 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
         mesh.group.scale.setScalar(1)
         mesh.group.position.y = .15
         mesh.model.rotation.z = 0
+        mesh.shadow.visible = true
+        ;(mesh.health.material as T.MeshBasicMaterial).opacity = mesh.bar
+        mesh.health.visible = mesh.bar > .015
         mesh.track = createTrack(unit.x, unit.z, now)
       }
       if (unit.strike && unit.strike.tick !== mesh.unit.strike?.tick) {
@@ -673,10 +677,10 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       mesh.walkTarget = 0
       mesh.barTarget = 0
       mesh.shadow.visible = false
-      // Dead units are dropped from the snapshot before their hp reaches zero, so
-      // a damaged or recently-fighting unit that vanishes reads as a death while
-      // a healthy one that slips out of vision gets the quick fog fade.
-      const dead = mesh.unit.hp < mesh.unit.maxHp || now - mesh.hit < 900
+      // A vanished own unit is always a death. An enemy that slips out of fog
+      // is not, unless its last position was comfortably inside our vision.
+      const dead = mesh.unit.side === view.side || mesh.unit.hp <= 0
+        || wellInsideVision(view.visibility, mesh.unit.x, mesh.unit.z)
       mesh.removing = { mode: dead ? 'death' : 'fade', at: now }
     }
     for (const event of view.events) if (event.id > lastEvent) {

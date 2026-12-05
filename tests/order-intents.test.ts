@@ -120,6 +120,18 @@ test('explicit clears are represented as empty fields or clear directives', () =
   assert.deepEqual(cancel?.clear, ['releaseAt', 'buyQueue', 'conditions', 'rebuild'])
 })
 
+test('questions about clearing or dropping never become clear plans', () => {
+  for (const text of ['How do I clear the queue?', 'Should I drop the rules?', 'What does clearing the queue do?']) {
+    assert.equal(intentOrder(text, field(1), 'cautious'), undefined, text)
+  }
+})
+
+test('polite imperative clears still apply', () => {
+  assert.deepEqual(intentOrder('please clear the queue', field(1), 'cautious')?.orders, { buyQueue: [] })
+  assert.deepEqual(intentOrder('Please drop the rules.', field(1), 'cautious')?.orders, { conditions: [] })
+  assert.deepEqual(intentOrder('Please clear the queue?', field(1), 'cautious'), undefined)
+})
+
 test('questions, unsupported actions and explicit orders never become vague plans', () => {
   for (const text of [
     'What towers are they defending with?',
