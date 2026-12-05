@@ -163,7 +163,10 @@ test('skills respect range and cooldowns and empty ground casts are still valid'
   if (!again.ok) assert.match(again.reason, /cooldown/)
 
   const outOfRange = applyCommand(state, 1, { type: 'hero-skill', skill: 0, x: -20, z: 0 })
-  assert.equal(outOfRange.ok, false)
+  assert.equal(outOfRange.ok, true)
+  assert.deepEqual(hero(state, 1).castIntent, { skill: 0, x: -20, z: 0 })
+  assert.equal(hero(state, 1).cooldowns[0], 0)
+  assert.equal(hero(state, 1).pendingCast, undefined)
 })
 
 test('ranger volley uses authoritative targets and damages units in the ground area', () => {

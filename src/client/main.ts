@@ -68,6 +68,7 @@ root.innerHTML = `
         <div class="field-top">
           <div class="map-name"><span class="map-glyph">◇</span> <span>ASHENFALL PASS</span></div>
           <div class="camera-controls">
+            <button id="quick-cast" type="button" class="field-control" aria-pressed="false" title="Cast hero skills immediately at the cursor when pressing Q, W, E, or R" hidden>Quick cast</button>
             <button id="follow" type="button" class="field-control" aria-pressed="false" title="Toggle hero follow (F)" hidden>Follow hero</button>
             <button id="zoom" type="button" class="field-control" aria-pressed="false" hidden>Zoom in</button>
           </div>
@@ -161,7 +162,7 @@ root.innerHTML = `
       <dt>Grow the keep</dt><dd>Spend gold on income or upgrades. Higher Keep tiers unlock slots, troops, defenses and a doctrine. Rebuilt turrets return with ${REBUILD_HEALTH * 100}% health.</dd>
       <dt>Command the field</dt><dd>Fire Bombard by choosing a point on the lane. Aim Repair at one of your own damaged turrets. Rally and Recall act immediately.</dd>
       <dt>Move the camera</dt><dd>Click and drag in free camera. Alt-drag or middle-drag pans even while following a hero. In army-only mode, the arrow keys pan too. Scroll to zoom or tap the minimap to jump.</dd>
-      <dt>Play a hero</dt><dd>Right-click, hold the arrow keys, or drag the field while following your hero. On touch, tap to move. Press Q, W, E or R, then click or tap to cast. Right-click cancels the aim and moves. Press F to toggle follow.</dd>
+      <dt>Play a hero</dt><dd>Right-click or tap open ground to move, or right-click/tap a visible enemy to focus-attack. Hold the arrow keys or drag while following your hero. Press Q, W, E or R, then click or tap to cast (out-of-range casts walk into range first; toggle Quick cast to fire at the cursor). Right-click cancels aim. Press B or Recall to channel back to your gate for fast healing. Heroes also regenerate slowly out of combat and gain brief haste after respawning or recalling. Press F to toggle follow.</dd>
       <dt>Speak an order</dt><dd>With the general enabled, hold V or the microphone button, speak, then release. Review and send the transcript to queue the order for the next wave.</dd>
       <dt>Overtime at ${OVERTIME_MINUTE}:00</dt><dd>For five minutes, waves arrive every ${ENDGAME_WAVE_SECONDS} seconds and troops move ${OVERTIME_SPEED_BOOST * 100}% faster. Units cost less, Bombard strengthens, and fallen turrets stay down.</dd>
       <dt>Sudden death at ${SUDDEN_MINUTE}:00</dt><dd>Keep damage escalates while ${ENDGAME_WAVE_SECONDS}-second waves continue. If both Keeps stand at ${MAX_MINUTE}:00, the player who dealt more damage to the enemy Keep wins.</dd>
@@ -192,8 +193,10 @@ let unlocked = false
 let ownRoom = false
 let live = false
 let zoomed = false
+let quickCast = loadQuickCast()
 let aim: Ability | null = null
 let heroAim: HeroSkill | null = null
+let lastCastAim: { skill: HeroSkill; at: number } | null = null
 let moveSequence = 0
 const arrows = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] as const
 type Arrow = typeof arrows[number]
@@ -219,7 +222,7 @@ const arena = createArena(element('field'), ({ x, slot }) => {
   setAim(null)
 }, { move: moveHero, cast: castHero, frame: driveArrowMovement })
 const minimap = createMinimap(element<HTMLButtonElement>('minimap'), point => arena.focus(point))
-const heroHud = createHeroHud(element('hero-hud'), selectHeroSkill)
+const heroHud = createHeroHud(element('hero-hud'), selectHeroSkill, recallHero)
 const planner = createPlanner(element<HTMLDialogElement>('planner'), send)
 const orderConsole = createConsole(element('orders'), {
   send, ask, aim: setAim, scout,
@@ -258,6 +261,7 @@ function selectMode(mode: typeof gameStatus.mode) {
   for (const id of ['back', 'plans', 'dispatch', 'orders', 'zoom', 'field-bottom', 'minimap']) setHidden(id, inLobby)
   if (inLobby) {
     setHidden('follow', true)
+    setHidden('quick-cast', true)
     heroHud.update(null, 0, null, false)
   }
   setHidden('lobby-footer', !inLobby)
@@ -313,10 +317,55 @@ function selectHeroSkill(skill: HeroSkill) {
 function fieldPoint(point: HeroPoint) {
   return { x: Math.max(-KEEP_X, Math.min(KEEP_X, point.x)), z: Math.max(-HERO_DEPTH, Math.min(HERO_DEPTH, point.z)) }
 }
-function moveHero(point: HeroPoint) {
+function loadQuickCast() {
+  try { return localStorage.getItem('siegeline.quickCast') === '1' } catch { return false }
+}
+function saveQuickCast(value: boolean) {
+  try { localStorage.setItem('siegeline.quickCast', value ? '1' : '0') } catch { /* Storage unavailable. */ }
+}
+function refreshQuickCast() {
+  text('quick-cast', quickCast ? 'Quick cast on' : 'Quick cast')
+  element('quick-cast').setAttribute('aria-pressed', String(quickCast))
+}
+function focusTargetNear(view: MatchView, point: HeroPoint): HeroPoint | undefined {
+  const enemyHero = view.heroes?.[otherSide(view.side)]
+  if (enemyHero && enemyHero.hp > 0 && Math.hypot(enemyHero.x - point.x, enemyHero.z - point.z) <= 2.2) {
+    return { x: enemyHero.x, z: enemyHero.z }
+  }
+  const unit = view.units
+    .filter(item => item.side !== view.side && item.hp > 0 && Math.hypot(item.x - point.x, item.z - point.z) <= 1.8)
+    .sort((a, b) => Math.hypot(a.x - point.x, a.z - point.z) - Math.hypot(b.x - point.x, b.z - point.z) || a.id - b.id)[0]
+  return unit ? { x: unit.x, z: unit.z } : undefined
+}
+function moveHero(point: HeroPoint, allowAttack = false) {
   clearArrowMovement(false)
   if (aim !== null || heroAim !== null) setAim(null)
+  if (allowAttack && activeView) {
+    const to = fieldPoint(point)
+    const target = focusTargetNear(activeView, to)
+    if (target) {
+      sendHeroAttack(to, target)
+      return
+    }
+  }
   sendHeroMove(point)
+}
+function sendHeroAttack(point: HeroPoint, target: HeroPoint) {
+  const hero = activeView?.heroes?.[activeView.side]
+  if (!hero || hero.hp <= 0 || activeView?.winner !== null || (gameStatus.mode !== 'local' && !live)) return false
+  const sequence = ++moveSequence
+  if (!send({ type: 'hero-attack', ...point, sequence })) return false
+  if (gameStatus.mode !== 'local' && Math.hypot(hero.x - target.x, hero.z - target.z) > HERO[hero.kind].attack.range) {
+    arena.queueHeroMove(target, sequence)
+  }
+  return true
+}
+function recallHero() {
+  const hero = activeView?.heroes?.[activeView.side]
+  if (!activeView || !hero || hero.hp <= 0 || activeView.winner !== null || (gameStatus.mode !== 'local' && !live)) return
+  clearArrowMovement(false)
+  if (aim !== null || heroAim !== null) setAim(null)
+  send({ type: 'hero-recall' })
 }
 function sendHeroMove(point: HeroPoint) {
   const hero = activeView?.heroes?.[activeView.side]
@@ -378,11 +427,24 @@ function driveArrowMovement(time: number, delta: number) {
 }
 function castHero(point: HeroPoint) {
   if (heroAim === null) return false
-  if (send({ type: 'hero-skill', ...fieldPoint(point), skill: heroAim })) {
+  const skill = heroAim
+  if (send({ type: 'hero-skill', ...fieldPoint(point), skill })) {
+    if (gameStatus.mode !== 'local') lastCastAim = { skill, at: performance.now() }
     heroAim = null
     refreshAim()
   }
   return true
+}
+function quickCastHero(skill: HeroSkill) {
+  const hero = activeView?.heroes?.[activeView.side]
+  if (!activeView || !hero || hero.hp <= 0 || activeView.winner !== null || hero.cooldowns[skill] > activeView.tick) return
+  const point = arena.hoveredPoint()
+  if (!point) {
+    selectHeroSkill(skill)
+    return
+  }
+  if (aim !== null || heroAim !== null) setAim(null)
+  send({ type: 'hero-skill', ...fieldPoint(point), skill })
 }
 function refreshSound() {
   const enabled = sound.enabled()
@@ -418,12 +480,17 @@ function render(view: MatchView) {
   arena.update(view)
   const hero = view.heroes?.[view.side] ?? null
   if (hero) moveSequence = Math.max(moveSequence, hero.moveSequence)
+  if (lastCastAim && (!hero || hero.hp <= 0 || hero.cooldowns[lastCastAim.skill] > view.tick
+    || hero.castIntent?.skill === lastCastAim.skill || performance.now() - lastCastAim.at > 1500)) {
+    lastCastAim = null
+  }
   if (hero && (hero.hp <= 0 || view.winner !== null) && heroAim !== null) {
     heroAim = null
     refreshAim()
   }
   heroHud.update(hero, view.tick, heroAim, view.winner !== null)
   setHidden('follow', !hero)
+  setHidden('quick-cast', !hero)
   refreshFollow()
   minimap.update(view, arena.viewport())
   orderConsole.update(view, ai, aim)
@@ -530,7 +597,7 @@ function startLocal() {
   }, 1000 / TICK_RATE)
 }
 function send(command: Command) {
-  const move = command.type === 'hero-move' || command.type === 'hero-stop'
+  const move = command.type === 'hero-move' || command.type === 'hero-stop' || command.type === 'hero-attack'
   if (gameStatus.mode === 'local' && local) {
     const result = applyCommand(local, 0, command)
     if (!result.ok) toast(result.reason)
@@ -581,6 +648,7 @@ function resetDisplay() {
   lastFeed = '__reset__'
   lastUpdateSeconds = -1
   moveSequence = 0
+  lastCastAim = null
   resultShown = false
   setHidden('result', true)
   setHidden('rival-line', true)
@@ -665,6 +733,14 @@ function receive(message: ServerMessage) {
       setHidden('rival-line', false)
       return
     case 'error':
+      if (message.source === 'command' && lastCastAim && heroAim === null && performance.now() - lastCastAim.at <= 1500) {
+        const hero = activeView?.heroes?.[activeView.side]
+        if (activeView && hero && hero.hp > 0 && activeView.winner === null && hero.cooldowns[lastCastAim.skill] <= activeView.tick) {
+          heroAim = lastCastAim.skill
+          refreshAim()
+        }
+        lastCastAim = null
+      }
       if (message.source === 'general') {
         ai.busy = false
         ai.message = message.message
@@ -753,6 +829,11 @@ function toggleFollow() {
   refreshFollow()
 }
 onClick('follow', toggleFollow)
+onClick('quick-cast', () => {
+  quickCast = !quickCast
+  saveQuickCast(quickCast)
+  refreshQuickCast()
+})
 const arrowKey = (key: string) => arrows.find(arrow => arrow === key)
 window.addEventListener('blur', () => clearArrowMovement())
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearArrowMovement() })
@@ -779,15 +860,18 @@ window.addEventListener('keydown', event => {
   if (event.repeat || !activeView.heroes?.[activeView.side]) return
   const key = event.key.toLowerCase()
   if (key === 'f') toggleFollow()
+  else if (key === 'b') recallHero()
   else {
     const skill = 'qwer'.indexOf(key)
     if (key.length !== 1 || skill < 0) return
-    selectHeroSkill(skill as HeroSkill)
+    if (quickCast) quickCastHero(skill as HeroSkill)
+    else selectHeroSkill(skill as HeroSkill)
   }
   event.preventDefault()
 })
 selectMode('lobby')
 refreshSound()
+refreshQuickCast()
 const demo = createGame()
 for (const side of [0, 1] as const) for (let i = 0; i < 4; i++) {
   const kind = i === 0 ? 'shieldbearer' : i === 3 ? 'archer' : 'footman'

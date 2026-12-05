@@ -1,8 +1,8 @@
 import * as T from 'three'
 import { KEEP_X, TURRET_NAMES, UNIT, direction as sideDirection } from '../game/catalog.js'
-import { HERO_DEPTH } from '../game/heroes.js'
-import type { MatchView } from '../game/protocol.js'
-import type { GameEvent, Hero, HeroPoint, Side, Strike, TurretSlot, Unit } from '../game/types.js'
+import { HERO, HERO_DEPTH } from '../game/heroes.js'
+import type { HeroView, MatchView } from '../game/protocol.js'
+import type { GameEvent, HeroPoint, Side, Strike, TurretSlot, Unit } from '../game/types.js'
 import type { DecorationName } from './asset-manifest.js'
 import { loadFieldAssets } from './field-assets.js'
 import { createFigure, loadFigures } from './figures.js'
@@ -10,7 +10,7 @@ import { faction, keepModel, material, piece, turretModel, unitModel } from './g
 import { createBattleFog } from './battle-fog.js'
 import { battleCamera, bindBattleInput, type ArenaInput } from './camera.js'
 import { createHeroArt } from './hero-art.js'
-import { createHeroEffects, type HeroAimPreview } from './hero-effects.js'
+import { createHeroEffects, heroAimPreview, type HeroAimPreview } from './hero-effects.js'
 import { createHeroMotion } from './hero-motion.js'
 
 type Target = { x: number; slot?: TurretSlot }
@@ -20,7 +20,7 @@ type HeroMesh = {
   art: ReturnType<ReturnType<typeof createHeroArt>['create']>
   group: T.Group
   motion: ReturnType<typeof createHeroMotion>
-  hero: Hero
+  hero: HeroView
   health: T.Mesh
   hit: number
   defeated: number
@@ -308,7 +308,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       select({ x: point.x, slot })
     } else if (primary && controls.cast?.(point)) {
       return
-    } else if ((button === 2 || touch) && latest.heroes?.[latest.side]?.hp) controls.move?.(point)
+    } else if ((button === 2 || touch) && latest.heroes?.[latest.side]?.hp) controls.move?.(point, true)
   }, point => {
     hovered = point
     reticle.visible = Boolean(aiming && hovered)
@@ -392,7 +392,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       mesh.health.scale.x = Math.max(.02, hero.hp / hero.maxHp)
       mesh.health.visible = hero.hp > 0
       mesh.hero = hero
-      mesh.motion.sync(hero)
+      mesh.motion.sync(hero, view.tick)
     }
   }
   function update(view: MatchView) {
@@ -531,11 +531,21 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     }
     if (fieldCamera.update(delta / 1000, local?.motion.pose)) dirty = markerDirty = true
     const castingFx = heroEffects.animate(time)
-    if (!dirty && !castingFx && !pulses.length && !projectiles.length && !bombardMarkers.size && time > animatedUntil) return
+    const ownIntent = !heroAim && local && local.hero.hp > 0 ? local.hero.castIntent : undefined
+    const focusPoint = local?.hero.hp ? local.hero.focusPoint : undefined
+    const recalling: [HeroPoint | null, HeroPoint | null] = [
+      heroes.get(0)?.hero.recalling ? heroes.get(0)!.motion.pose : null,
+      heroes.get(1)?.hero.recalling ? heroes.get(1)!.motion.pose : null,
+    ]
+    const hasMarkers = Boolean(focusPoint || recalling[0] || recalling[1] || ownIntent)
+    if (!dirty && !castingFx && !hasMarkers && !pulses.length && !projectiles.length && !bombardMarkers.size && time > animatedUntil) return
     dirty = false
-    heroEffects.aim(heroAim, local?.motion.pose, hovered && {
-      x: clamp(hovered.x, -KEEP_X, KEEP_X), z: clamp(hovered.z, -HERO_DEPTH, HERO_DEPTH),
-    })
+    const preview = heroAim ?? (ownIntent && local ? heroAimPreview(local.hero.kind, HERO[local.hero.kind].skills[ownIntent.skill]) : null)
+    const aimTarget = heroAim
+      ? (hovered && { x: clamp(hovered.x, -KEEP_X, KEEP_X), z: clamp(hovered.z, -HERO_DEPTH, HERO_DEPTH) })
+      : ownIntent
+    heroEffects.aim(preview, local?.motion.pose, aimTarget, Boolean(ownIntent))
+    heroEffects.markers(focusPoint, recalling, time)
     const easing = 1 - Math.exp(-delta / 55)
     for (const { figure, group, model, health, targetX, targetZ, unit, hit } of units.values()) {
       const travel = targetX - group.position.x
@@ -599,6 +609,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     screenDirection: fieldCamera.screenDirection,
     pan: fieldCamera.drag,
     heroPosition() { return latest ? heroes.get(latest.side)?.motion.pose : undefined },
+    hoveredPoint() { return hovered && { x: clamp(hovered.x, -KEEP_X, KEEP_X), z: clamp(hovered.z, -HERO_DEPTH, HERO_DEPTH) } },
     setFollow: fieldCamera.setFollow,
     isFollowing: fieldCamera.isFollowing,
     queueHeroMove(point: HeroPoint, sequence: number) { if (latest) heroes.get(latest.side)?.motion.queue(point, sequence) },
@@ -625,6 +636,7 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
   let inMatch = false
   let aiming = false
   let heroAim: HeroAimPreview | null = null
+  let hovered: HeroPoint | undefined
   let dirty = true
   let frame = 0
   let last = 0
@@ -641,8 +653,8 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
       select({ x: point.x, slot: turret?.slot })
     } else if (primary && controls.cast?.(point)) {
       return
-    } else if ((button === 2 || touch) && view.heroes?.[view.side]?.hp) controls.move?.(point)
-  }, () => { dirty = true }, point => controls.move?.(point),
+    } else if ((button === 2 || touch) && view.heroes?.[view.side]?.hp) controls.move?.(point, true)
+  }, point => { hovered = point; dirty = true }, point => controls.move?.(point),
   () => !aiming && !heroAim && Boolean(view && view.winner === null && view.heroes?.[view.side]?.hp))
   function draw(time: number) {
     frame = requestAnimationFrame(draw)
@@ -725,11 +737,26 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
       const size = UNIT[unit.kind].slots + 3
       ctx.fillRect(position.x - size / 2, position.y, size, size)
     }
-    if (heroAim && local) {
+    const ownHero = view.heroes?.[view.side]
+    if (ownHero?.focusPoint) {
       ctx.beginPath()
-      circle(local.pose.x, local.pose.z, heroAim.range)
+      circle(ownHero.focusPoint.x, ownHero.focusPoint.z, 1.15)
+      ctx.strokeStyle = '#ff7a63'
+      ctx.stroke()
+    }
+    const intent = !heroAim && ownHero && ownHero.hp > 0 ? ownHero.castIntent : undefined
+    const preview = heroAim ?? (intent && ownHero ? heroAimPreview(ownHero.kind, HERO[ownHero.kind].skills[intent.skill]) : null)
+    if (preview && local) {
+      ctx.beginPath()
+      circle(local.pose.x, local.pose.z, preview.range)
       ctx.strokeStyle = '#f0d196'
       ctx.stroke()
+      if (intent) {
+        ctx.beginPath()
+        circle(intent.x, intent.z, preview.radius)
+        ctx.strokeStyle = '#f0d196'
+        ctx.stroke()
+      }
     }
   }
   const resize = new ResizeObserver(() => {
@@ -754,7 +781,7 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
         const actor = actors.get(side)
         if (!hero) actors.delete(side)
         else if (!actor) actors.set(side, createHeroMotion(hero))
-        else actor.sync(hero)
+        else actor.sync(hero, next.tick)
       }
       view = next
       dirty = true
@@ -767,6 +794,7 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
     screenDirection: fieldCamera.screenDirection,
     pan: fieldCamera.drag,
     heroPosition() { return view ? actors.get(view.side)?.pose : undefined },
+    hoveredPoint() { return hovered && { x: clamp(hovered.x, -KEEP_X, KEEP_X), z: clamp(hovered.z, -HERO_DEPTH, HERO_DEPTH) } },
     setFollow: fieldCamera.setFollow,
     isFollowing: fieldCamera.isFollowing,
     queueHeroMove(point: HeroPoint, sequence: number) { if (view) actors.get(view.side)?.queue(point, sequence) },

@@ -1,15 +1,20 @@
+import { otherSide } from './catalog.js'
 import type { Difficulty } from './difficulty.js'
-import type { Command, GameState, GeneralReply, Hero, HeroKind, Keep, Pair, Personality, Player, Side, Strike, Turret } from './types.js'
+import type { Command, GameState, GeneralReply, Hero, HeroKind, HeroPoint, Keep, Pair, Personality, Player, Side, Strike, Turret } from './types.js'
 import { inVision, visionFor, type Vision } from './vision.js'
 
 export type PublicPlayer = Partial<Pick<Player, 'keep' | 'doctrine' | 'stats'>>
+export interface HeroView extends Omit<Hero, 'pendingCast' | 'focus'> {
+  focusPoint?: HeroPoint
+  recalling?: boolean
+}
 export interface MatchView extends Omit<GameState, 'players' | 'nextId' | 'nextVisibleEventId' | 'heroes' | 'keeps' | 'turrets'> {
   side: Side
   own: Player
   players: Pair<PublicPlayer>
   keeps: Pair<Keep & { visible: boolean }>
   turrets: Pair<[Turret & { visible: boolean }, Turret & { visible: boolean }, Turret & { visible: boolean }]>
-  heroes: Pair<Hero | null> | null
+  heroes: Pair<HeroView | null> | null
   visibility: Vision
 }
 export interface LobbyOptions { heroes?: boolean; hero?: HeroKind }
@@ -67,12 +72,29 @@ export function matchView(state: GameState, side: Side): MatchView {
     const { slot, x } = turret
     return { side: id, slot, x, kind: 'arrow', tier: 1, hp: 0, maxHp: 1, nextAttack: 0, destroyedAt: null, swap: null, visible: false }
   }) as MatchView['turrets'][number]
-  const hero = (id: Side) => {
+  const focusPoint = (unit: Hero): HeroPoint | undefined => {
+    if (!unit.focus) return undefined
+    if (unit.focus.type === 'hero') {
+      const target = state.heroes?.[otherSide(unit.side)]
+      return target && target.hp > 0 && sees(target.x, target.z) ? { x: target.x, z: target.z } : undefined
+    }
+    const id = unit.focus.id
+    const target = state.units.find(item => item.id === id && item.side !== unit.side && item.hp > 0)
+    return target && sees(target.x, target.z) ? { x: target.x, z: target.z } : undefined
+  }
+  const hero = (id: Side): HeroView | null => {
     const unit = state.heroes?.[id]
     if (!unit) return null
+    const recalling = unit.recallUntil !== undefined && unit.recallUntil > state.tick
     if (id === side) {
-      const { pendingCast: _pendingCast, ...ownHero } = unit
-      return { ...ownHero, strike: safeStrike(unit.strike) }
+      const { pendingCast: _pendingCast, focus: _focus, ...ownHero } = unit
+      const fp = focusPoint(unit)
+      return {
+        ...ownHero,
+        strike: safeStrike(unit.strike),
+        ...(fp ? { focusPoint: fp } : {}),
+        ...(recalling ? { recalling: true } : {}),
+      }
     }
     if (!sees(unit.x, unit.z)) return null
     if (unit.hp <= 0 && !state.events.some(event => event.kind === 'heroDown' && event.side === id
@@ -80,7 +102,8 @@ export function matchView(state: GameState, side: Side): MatchView {
     return {
       x: unit.x, z: unit.z, side: id, kind: unit.kind, hp: unit.hp, maxHp: unit.maxHp,
       destination: { x: unit.x, z: unit.z }, moveSequence: 0, cooldowns: [0, 0, 0, 0] as Hero['cooldowns'],
-      nextAttack: 0, respawnAt: 0, strike: safeStrike(unit.strike),
+      nextAttack: 0, respawnAt: 0, lastHurtAt: 0, strike: safeStrike(unit.strike),
+      ...(recalling ? { recalling: true } : {}),
     }
   }
   const publicPlayer = (id: Side): PublicPlayer => {

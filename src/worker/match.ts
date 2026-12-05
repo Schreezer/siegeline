@@ -3,7 +3,7 @@ import { TICK_RATE, otherSide } from '../game/catalog.js'
 import type { Difficulty } from '../game/difficulty.js'
 import { finishGame } from '../game/outcome.js'
 import { matchView, type ClientMessage, type ServerMessage } from '../game/protocol.js'
-import { applyCommand, createGame, stepGame } from '../game/sim.js'
+import { applyCommand, createGame, normalizeGame, stepGame } from '../game/sim.js'
 import { HERO_KINDS, type GameState, type HeroKind, type Pair, type Side } from '../game/types.js'
 import { hitWindow, parseClientMessage } from '../server/client-messages.js'
 import { generalEnabled, generalOrder, generalScout, rivalEnabled, rivalOrder } from '../server/general.js'
@@ -54,6 +54,7 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
     ctx.blockConcurrencyWhile(async () => {
       this.room = await ctx.storage.get<Room>('room')
       if (!this.room) return
+      if (this.room.game) normalizeGame(this.room.game)
       this.prepareRival()
       this.startClock()
     })
@@ -132,7 +133,7 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
       return
     }
     if (message.type === 'command' && room.game) {
-      const move = message.command.type === 'hero-move' || message.command.type === 'hero-stop'
+      const move = message.command.type === 'hero-move' || message.command.type === 'hero-stop' || message.command.type === 'hero-attack'
       if (!(move ? hitWindow(limits.moves, 15, 1000) : hitWindow(limits.commands, 15, 5000))) {
         send(socket, { type: 'error', source: 'command', message: 'Too many orders. Slow down.' })
         return

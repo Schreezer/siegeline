@@ -37,7 +37,9 @@ Open the app using the host computer's LAN address on port **8787**. Select **In
 
 ### Heroes
 
-Vanguard leads the frontline, Ranger fights from range, Arcanist hits clusters, and Engineer supports fortifications. Right-click or tap a destination, hold the arrow keys, or click and drag the battlefield while following your hero. Basic attacks fire automatically. Use **Q**, **W**, **E**, and **R** or the four skill buttons, then click or tap to cast. Your hero respawns at your Keep. Press **F** or use the camera button to toggle follow.
+Vanguard leads the frontline, Ranger fights from range, Arcanist hits clusters, and Engineer supports fortifications. Right-click or tap open ground to move, or right-click/tap a visible enemy hero or unit to focus-attack them (chasing until in range). You can also hold the arrow keys or click and drag the battlefield while following your hero. Basic attacks fire automatically when not focusing a target. Use **Q**, **W**, **E**, and **R** or the four skill buttons, then click or tap to cast; casting out of range walks into range before firing. Toggle **Quick cast** to cast Q/W/E/R immediately at the cursor.
+
+Press **B** or click **Recall** to channel for 4 seconds and return to your gate (cancelled by damage or new commands). Heroes regenerate rapidly near their Keep, recover slowly after 5 seconds out of combat, respawn at their gate, and gain an 8-second speed boost after respawning or recalling (cleared on dealing or taking damage). Press **F** or use the camera button to toggle follow.
 
 Turrets punish dives behind the front line. The Gate turret protects the Keep from direct hero damage until it falls or sudden death starts.
 

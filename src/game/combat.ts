@@ -533,7 +533,12 @@ function resolveDamage(
   }
   for (const hero of state.heroes ?? []) {
     const totalDamage = [...(damageByHero.get(hero)?.values() ?? [])].reduce((total, amount) => total + amount, 0)
-    if (totalDamage > 0) hero.hp = quantize(Math.max(0, hero.hp - totalDamage))
+    if (totalDamage > 0) {
+      hero.hp = quantize(Math.max(0, hero.hp - totalDamage))
+      hero.lastHurtAt = state.tick
+      delete hero.recallUntil
+      delete hero.hasteUntil
+    }
   }
 
   for (const side of SIDES) {
@@ -560,8 +565,24 @@ function resolveDamage(
     hero.respawnAt = state.tick + HERO_RESPAWN_TICKS
     hero.destination = { x: hero.x, z: hero.z }
     delete hero.pendingCast
+    delete hero.castIntent
+    delete hero.focus
+    delete hero.recallUntil
+    delete hero.hasteUntil
     delete hero.strike
     emit(state, 'heroDown', `${heroTitle(hero)} falls`, hero.side, hero.x, hero.z)
+  }
+
+  for (const hero of state.heroes ?? []) {
+    const focus = hero.focus
+    if (hero.hp <= 0 || !focus) continue
+    const deadFocus = focus.type === 'hero'
+      ? (state.heroes?.[otherSide(hero.side)].hp ?? 0) <= 0
+      : !state.units.some(unit => unit.id === focus.id && unit.hp > 0)
+    if (deadFocus) {
+      delete hero.focus
+      hero.destination = { x: hero.x, z: hero.z }
+    }
   }
 
   for (const side of SIDES) {
@@ -591,6 +612,12 @@ function resolveDamage(
 
 export function applyHeroDamage(state: GameState, damage: HeroDamageIntent[]): void {
   if (state.winner !== null || damage.length === 0) return
+  for (const intent of damage) {
+    if (intent.amount > 0) {
+      const attacker = state.heroes?.[intent.sourceSide]
+      if (attacker) delete attacker.hasteUntil
+    }
+  }
   resolveDamage(state, state.units.filter(alive).sort(byId), damage, [], new Set())
 }
 

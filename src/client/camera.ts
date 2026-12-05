@@ -10,7 +10,7 @@ const NORMAL_DISTANCE = 43
 const CORRIDOR = 15
 
 export interface ArenaInput {
-  move?(point: HeroPoint): void
+  move?(point: HeroPoint, allowAttack?: boolean): void
   cast?(point: HeroPoint): boolean
   frame?(time: number, delta: number): void
 }

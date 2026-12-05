@@ -42,11 +42,13 @@ export function isStandingOrders(value: unknown): value is StandingOrders {
 export function isCommand(value: unknown): value is Command {
   if (!object(value)) return false
   switch (value.type) {
-    case 'hero-move': return keys(value, ['type', 'x', 'z', 'sequence'])
+    case 'hero-move':
+    case 'hero-attack': return keys(value, ['type', 'x', 'z', 'sequence'])
       && isFieldPoint(value) && integer(value.sequence, 1, Number.MAX_SAFE_INTEGER)
     case 'hero-stop': return keys(value, ['type', 'sequence']) && integer(value.sequence, 1, Number.MAX_SAFE_INTEGER)
     case 'hero-skill': return keys(value, ['type', 'x', 'z', 'skill'])
       && isFieldPoint(value) && integer(value.skill, 0, 3)
+    case 'hero-recall': return keys(value, ['type'])
     case 'composition': return keys(value, ['type', 'composition']) && isComposition(value.composition)
     case 'posture': return keys(value, ['type', 'posture']) && (value.posture === 'hold' || value.posture === 'march')
     case 'purchase': return keys(value, ['type', 'purchase']) && isPurchase(value.purchase)

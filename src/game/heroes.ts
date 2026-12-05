@@ -12,10 +12,20 @@ import {
 } from './catalog.js'
 import { applyHeroDamage, type HeroDamageIntent } from './combat.js'
 import type { Command, CommandResult, GameState, Hero, HeroKind, HeroPoint, HeroSkill, Keep, Side, Turret, Unit } from './types.js'
+import { inVision, visionFor, type Vision } from './vision.js'
 
 export { HERO_KINDS } from './types.js'
 
 export const HERO_DEPTH = 11
+export const HERO_RECALL_TICKS = Math.round(4 * TICK_RATE)
+export const HERO_HASTE_MULTIPLIER = 1.4
+const HERO_HASTE_TICKS = Math.round(8 * TICK_RATE)
+const FOCUS_HERO_RADIUS = 2.2
+const FOCUS_UNIT_RADIUS = 1.8
+const BASE_REGEN_DISTANCE = 16
+const BASE_REGEN_PER_SEC = .08
+const OOC_REGEN_DELAY = Math.round(5 * TICK_RATE)
+const OOC_REGEN_PER_SEC = .01
 const SKILL_UNIT_LIMIT = 5
 
 export interface HeroSkillSpec {
@@ -191,6 +201,7 @@ export function createHero(side: Side, kind: HeroKind): Hero {
     moveSequence: 0,
     respawnAt: 0,
     cooldowns: [0, 0, 0, 0],
+    lastHurtAt: 0,
     nextAttack: 0,
   }
 }
@@ -280,22 +291,80 @@ function castSkill(state: GameState, hero: Hero, skill: HeroSkill, x: number, z:
   }
 }
 
+type FocusTarget =
+  | { type: 'hero'; hero: Hero; x: number; z: number }
+  | { type: 'unit'; unit: Unit; x: number; z: number }
+
+function resolveFocusTarget(state: GameState, hero: Hero, vision: Vision): FocusTarget | null {
+  if (!hero.focus) return null
+  if (hero.focus.type === 'hero') {
+    const target = state.heroes?.[otherSide(hero.side)]
+    return target && target.hp > 0 && inVision(vision, target.x, target.z)
+      ? { type: 'hero', hero: target, x: target.x, z: target.z } : null
+  }
+  const id = hero.focus.id
+  const target = state.units.find(unit => unit.id === id && unit.side !== hero.side && unit.hp > 0)
+  return target && inVision(vision, target.x, target.z)
+    ? { type: 'unit', unit: target, x: target.x, z: target.z } : null
+}
+
+function pickFocusTarget(state: GameState, side: Side, point: HeroPoint, vision: Vision): FocusTarget | null {
+  const enemy = state.heroes?.[otherSide(side)]
+  if (enemy && enemy.hp > 0 && inVision(vision, enemy.x, enemy.z) && pointDistance(enemy, point) <= FOCUS_HERO_RADIUS + EPSILON) {
+    return { type: 'hero', hero: enemy, x: enemy.x, z: enemy.z }
+  }
+  const unit = state.units
+    .filter(item => item.side !== side && item.hp > 0 && inVision(vision, item.x, item.z) && pointDistance(item, point) <= FOCUS_UNIT_RADIUS + EPSILON)
+    .sort((a, b) => pointDistance(a, point) - pointDistance(b, point) || a.id - b.id)[0]
+  return unit ? { type: 'unit', unit, x: unit.x, z: unit.z } : null
+}
+
 export function applyHeroCommand(
   state: GameState,
   side: Side,
-  command: Extract<Command, { type: 'hero-move' | 'hero-stop' | 'hero-skill' }>,
+  command: Extract<Command, { type: 'hero-move' | 'hero-stop' | 'hero-attack' | 'hero-skill' | 'hero-recall' }>,
 ): CommandResult {
   if (!state.heroes) return reject('Heroes are disabled in this match.')
   if (state.winner !== null) return reject('The match is over.')
   const hero = state.heroes[side]
   if (hero.hp <= 0) return reject('Your hero is respawning.')
-  if (command.type !== 'hero-skill') {
+  if (command.type === 'hero-move' || command.type === 'hero-stop') {
     const destination = command.type === 'hero-stop' ? hero : command
     if (!validPoint(destination.x, destination.z)) return reject('Target is outside the field.')
     if (!Number.isSafeInteger(command.sequence) || command.sequence < 1) return reject('Invalid movement sequence.')
     if (command.sequence <= hero.moveSequence) return ok
     hero.destination = { x: destination.x, z: destination.z }
     hero.moveSequence = command.sequence
+    delete hero.castIntent
+    delete hero.focus
+    delete hero.recallUntil
+    return ok
+  }
+  if (command.type === 'hero-attack') {
+    if (!validPoint(command.x, command.z)) return reject('Target is outside the field.')
+    if (!Number.isSafeInteger(command.sequence) || command.sequence < 1) return reject('Invalid movement sequence.')
+    if (command.sequence <= hero.moveSequence) return ok
+    hero.moveSequence = command.sequence
+    delete hero.castIntent
+    delete hero.focus
+    delete hero.recallUntil
+    const target = pickFocusTarget(state, side, command, visionFor(state, side))
+    if (target) {
+      hero.focus = target.type === 'hero' ? { type: 'hero' } : { type: 'unit', id: target.unit.id }
+      hero.destination = pointDistance(hero, target) > HERO[hero.kind].attack.range + EPSILON
+        ? { x: target.x, z: target.z } : { x: hero.x, z: hero.z }
+    } else {
+      hero.destination = { x: command.x, z: command.z }
+    }
+    return ok
+  }
+  if (command.type === 'hero-recall') {
+    if (hero.pendingCast) return reject('Your hero is already casting.')
+    if (hero.recallUntil !== undefined) return ok
+    hero.recallUntil = state.tick + HERO_RECALL_TICKS
+    hero.destination = { x: hero.x, z: hero.z }
+    delete hero.focus
+    delete hero.castIntent
     return ok
   }
   if (!validPoint(command.x, command.z)) return reject('Target is outside the field.')
@@ -305,14 +374,22 @@ export function applyHeroCommand(
   const spec = HERO[hero.kind].skills[command.skill]
   if (hero.pendingCast) return reject('Your hero is already casting.')
   if (hero.cooldowns[command.skill] > state.tick) return reject(`${spec.name} is on cooldown.`)
-  if (pointDistance(hero, { x, z }) > spec.range + EPSILON) return reject(`${spec.name} is out of range.`)
+  delete hero.focus
+  delete hero.recallUntil
+  if (pointDistance(hero, { x, z }) > spec.range + EPSILON) {
+    hero.castIntent = { skill: command.skill, x, z }
+    hero.destination = { x, z }
+    return ok
+  }
+  delete hero.castIntent
   hero.cooldowns[command.skill] = state.tick + Math.max(1, Math.round(spec.cooldown * TICK_RATE))
   hero.pendingCast = { skill: command.skill, x, z }
   return ok
 }
 
-function moveHero(hero: Hero) {
-  const step = HERO[hero.kind].speed / TICK_RATE
+function moveHero(state: GameState, hero: Hero) {
+  const haste = hero.hasteUntil !== undefined && hero.hasteUntil > state.tick ? HERO_HASTE_MULTIPLIER : 1
+  const step = HERO[hero.kind].speed * haste / TICK_RATE
   const dx = hero.destination.x - hero.x
   const dz = hero.destination.z - hero.z
   const distance = Math.hypot(dx, dz)
@@ -365,6 +442,10 @@ function respawnHero(state: GameState, hero: Hero) {
   hero.destination = { ...spawn }
   hero.hp = hero.maxHp
   hero.respawnAt = 0
+  hero.hasteUntil = state.tick + HERO_HASTE_TICKS
+  delete hero.focus
+  delete hero.castIntent
+  delete hero.recallUntil
   hero.nextAttack = state.tick + TICK_RATE
   emit(state, 'heroRespawn', `${HERO[hero.kind].name} returns to the field`, hero.side, spawn.x, spawn.z)
 }
@@ -391,14 +472,77 @@ export function stepHeroes(state: GameState): void {
   if (state.winner !== null) return
 
   for (const hero of state.heroes) {
-    if (hero.hp > 0) moveHero(hero)
+    if (hero.hp <= 0) continue
+    if (hero.hasteUntil !== undefined && state.tick >= hero.hasteUntil) delete hero.hasteUntil
+    if (hero.recallUntil !== undefined && state.tick >= hero.recallUntil) {
+      const spawn = heroSpawn(hero.side)
+      hero.x = spawn.x
+      hero.z = spawn.z
+      hero.destination = { ...spawn }
+      delete hero.recallUntil
+      delete hero.focus
+      delete hero.castIntent
+      hero.hasteUntil = state.tick + HERO_HASTE_TICKS
+      emit(state, 'heroRecall', `${HERO[hero.kind].name} recalled to base`, hero.side, spawn.x, spawn.z)
+    }
+  }
+
+  for (const hero of state.heroes) {
+    if (hero.hp <= 0 || hero.recallUntil !== undefined) continue
+    const attackRange = HERO[hero.kind].attack.range
+    let focused: FocusTarget | null = null
+    if (hero.focus) {
+      focused = resolveFocusTarget(state, hero, visionFor(state, hero.side))
+      if (!focused) {
+        delete hero.focus
+        hero.destination = { x: hero.x, z: hero.z }
+      } else if (pointDistance(hero, focused) > attackRange + EPSILON) {
+        hero.destination = { x: focused.x, z: focused.z }
+      } else {
+        hero.destination = { x: hero.x, z: hero.z }
+      }
+    }
+    moveHero(state, hero)
+    if (focused && pointDistance(hero, focused) <= attackRange + EPSILON) {
+      hero.destination = { x: hero.x, z: hero.z }
+    }
+    if (hero.castIntent) {
+      const intent = hero.castIntent
+      const spec = HERO[hero.kind].skills[intent.skill]
+      if (hero.pendingCast || hero.cooldowns[intent.skill] > state.tick) {
+        delete hero.castIntent
+      } else if (pointDistance(hero, intent) <= spec.range + EPSILON) {
+        hero.cooldowns[intent.skill] = state.tick + Math.max(1, Math.round(spec.cooldown * TICK_RATE))
+        hero.pendingCast = { skill: intent.skill, x: intent.x, z: intent.z }
+        hero.destination = { x: hero.x, z: hero.z }
+        delete hero.castIntent
+      }
+    }
   }
 
   const damage: HeroDamageIntent[] = []
   for (const side of SIDES) {
     const hero = state.heroes[side]
-    if (hero.hp <= 0 || hero.nextAttack > state.tick || hero.strike?.tick === state.tick) continue
-    const target = chooseBasicTarget(state, hero)
+    if (hero.hp <= 0 || hero.recallUntil !== undefined || hero.nextAttack > state.tick || hero.strike?.tick === state.tick) continue
+    let target: BasicTarget | null = null
+    if (hero.focus) {
+      const focused = resolveFocusTarget(state, hero, visionFor(state, side))
+      if (!focused) {
+        delete hero.focus
+        hero.destination = { x: hero.x, z: hero.z }
+        target = chooseBasicTarget(state, hero)
+      } else {
+        const gap = pointDistance(hero, focused)
+        if (gap <= HERO[hero.kind].attack.range + EPSILON) {
+          hero.destination = { x: hero.x, z: hero.z }
+          target = focused.type === 'hero'
+            ? { type: 'hero', hero: focused.hero, gap }
+            : { type: 'unit', unit: focused.unit, gap }
+        }
+      }
+    } else {
+      target = chooseBasicTarget(state, hero)
+    }
     if (!target) continue
     const amount = quantize(basicDamage(state, hero, target))
     if (amount > 0) {
@@ -410,4 +554,16 @@ export function stepHeroes(state: GameState): void {
     hero.nextAttack = state.tick + Math.max(1, Math.round(HERO[hero.kind].attack.interval * TICK_RATE))
   }
   applyHeroDamage(state, damage)
+  if (state.winner !== null) return
+
+  for (const hero of state.heroes) {
+    if (hero.hp <= 0 || hero.hp >= hero.maxHp) continue
+    const atBase = Math.abs(hero.x - state.keeps[hero.side].x) <= BASE_REGEN_DISTANCE + EPSILON
+    const rate = atBase
+      ? hero.maxHp * BASE_REGEN_PER_SEC / TICK_RATE
+      : state.tick - hero.lastHurtAt >= OOC_REGEN_DELAY
+        ? hero.maxHp * OOC_REGEN_PER_SEC / TICK_RATE
+        : 0
+    if (rate > 0) hero.hp = quantize(Math.min(hero.maxHp, hero.hp + rate))
+  }
 }

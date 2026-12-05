@@ -37,6 +37,14 @@ export function createGame(settings: { heroes?: boolean; heroClasses?: Pair<Hero
     units: [], events: [], effects: [], nextId: 1, nextVisibleEventId: [1, 1],
   }
 }
+export function normalizeGame(state: GameState): GameState {
+  if (state.heroes) {
+    for (const hero of state.heroes) {
+      if (typeof hero.lastHurtAt !== 'number' || !Number.isFinite(hero.lastHurtAt)) hero.lastHurtAt = 0
+    }
+  }
+  return state
+}
 export function compositionError(player: Pick<Player, 'keep'>, composition: Composition): string | undefined {
   const locked = UNIT_KINDS.find(kind => (composition[kind] ?? 0) > 0 && UNIT[kind].tier > player.keep)
   if (locked) return `${UNIT[locked].name} requires Keep ${UNIT[locked].tier}.`
@@ -162,7 +170,9 @@ export function applyCommand(state: GameState, side: Side, command: unknown): Co
   switch (command.type) {
     case 'hero-move':
     case 'hero-stop':
+    case 'hero-attack':
     case 'hero-skill':
+    case 'hero-recall':
       return applyHeroCommand(state, side, command)
     case 'composition': {
       const error = compositionError(player, command.composition)

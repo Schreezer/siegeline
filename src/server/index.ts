@@ -569,7 +569,7 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
       sendError(connection, 'Join a match before issuing orders.', 'command')
       return
     }
-    const moving = object(command) && (command.type === 'hero-move' || command.type === 'hero-stop')
+    const moving = object(command) && (command.type === 'hero-move' || command.type === 'hero-stop' || command.type === 'hero-attack')
     if (!(moving ? hitWindow(connection.heroMoves, 15, 1_000) : commandRateAllowed(connection))) {
       sendError(connection, 'Too many orders. Slow down.', 'command')
       return

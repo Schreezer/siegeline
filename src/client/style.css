@@ -435,6 +435,7 @@ p, h1, h2 { margin: 0; }
 }
 
 .camera-controls { display: flex; gap: 6px; pointer-events: none; }
+.field-control[aria-pressed="true"] { border-color: #e9be838e; color: #ffe4ad; background: #382e20e6; }
 .hero-aiming .arena-canvas { cursor: crosshair; }
 .arena-canvas { touch-action: none; }
 .arena-canvas.drag-panning { cursor: grabbing; }
@@ -460,11 +461,41 @@ p, h1, h2 { margin: 0; }
   box-shadow: 0 3px 14px #181612b7;
 }
 .hero-hud { left: 12px; width: min(340px, calc(100% - 190px)); padding: 7px; }
-.hero-vitals { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: baseline; }
+.hero-vitals { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 8px; align-items: center; }
 .hero-vitals strong { font: 700 12px var(--display); color: var(--ink); }
-.hero-vitals span { font: 10px var(--mono); color: #ead7b0; }
+.hero-vitals > span { font: 10px var(--mono); color: #ead7b0; }
+.hero-recall {
+  padding: 2px 6px;
+  border: 1px solid #88e6ff55;
+  border-radius: 3px;
+  background: #223036;
+  color: #cfeeff;
+  font: 600 9px/1.2 var(--mono);
+  white-space: nowrap;
+}
+.hero-recall kbd { font: 700 9px/1 var(--mono); color: #88e6ff; margin-right: 2px; }
+.hero-recall:disabled { opacity: .5; }
+.hero-recall[aria-pressed="true"] { border-color: #88e6ff; background: #2c4a55; }
 .hero-health { grid-column: 1 / -1; height: 3px; background: #f5c79829; }
 .hero-health i { display: block; height: 100%; background: #a2ddc0; transition: width .16s linear; }
+.hero-recall-bar {
+  grid-column: 1 / -1;
+  position: relative;
+  height: 14px;
+  background: #192830;
+  border: 1px solid #88e6ff66;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.hero-recall-bar i { display: block; height: 100%; width: 0; background: #52b6d688; transition: width .1s linear; }
+.hero-recall-bar span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: 600 9px/1 var(--mono);
+  color: #e6f9ff;
+}
 .hero-skills { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-top: 6px; }
 .hero-skills button {
   position: relative;

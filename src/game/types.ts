@@ -14,6 +14,7 @@ export const HERO_KINDS = ['vanguard', 'ranger', 'arcanist', 'engineer'] as cons
 export type HeroKind = typeof HERO_KINDS[number]
 export type HeroSkill = 0 | 1 | 2 | 3
 export interface HeroPoint { x: number; z: number }
+export type HeroFocus = { type: 'hero' } | { type: 'unit'; id: number }
 export interface Hero extends HeroPoint {
   side: Side
   kind: HeroKind
@@ -24,6 +25,11 @@ export interface Hero extends HeroPoint {
   respawnAt: number
   cooldowns: [number, number, number, number]
   pendingCast?: HeroPoint & { skill: HeroSkill }
+  castIntent?: HeroPoint & { skill: HeroSkill }
+  focus?: HeroFocus
+  lastHurtAt: number
+  recallUntil?: number
+  hasteUntil?: number
   nextAttack: number
   strike?: Strike
 }
@@ -53,7 +59,9 @@ export type Command =
   | { type: 'undo' }
   | { type: 'hero-move'; x: number; z: number; sequence: number }
   | { type: 'hero-stop'; sequence: number }
+  | { type: 'hero-attack'; x: number; z: number; sequence: number }
   | { type: 'hero-skill'; skill: HeroSkill; x: number; z: number }
+  | { type: 'hero-recall' }
 export type CommandResult = { ok: true } | { ok: false; reason: string }
 
 export interface Strike { x: number; z: number; tick: number }
@@ -116,7 +124,7 @@ export interface OrderUndo {
   composition: Composition
   posture: Player['posture']
 }
-export type GameEventKind = 'wave' | 'release' | 'turretDown' | 'rebuild' | 'upgrade' | 'ability' | 'impact' | 'phase' | 'victory' | 'starved' | 'orders' | 'heroSkill' | 'heroDown' | 'heroRespawn'
+export type GameEventKind = 'wave' | 'release' | 'turretDown' | 'rebuild' | 'upgrade' | 'ability' | 'impact' | 'phase' | 'victory' | 'starved' | 'orders' | 'heroSkill' | 'heroDown' | 'heroRespawn' | 'heroRecall'
 export interface GameEvent {
   id: number
   tick: number

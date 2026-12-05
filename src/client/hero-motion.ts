@@ -1,5 +1,6 @@
-import { HERO } from '../game/heroes.js'
-import type { Hero, HeroPoint } from '../game/types.js'
+import { HERO, HERO_HASTE_MULTIPLIER } from '../game/heroes.js'
+import type { HeroView } from '../game/protocol.js'
+import type { HeroPoint } from '../game/types.js'
 
 function advance(position: HeroPoint, goal: HeroPoint, distance: number) {
   const dx = goal.x - position.x
@@ -12,8 +13,9 @@ function advance(position: HeroPoint, goal: HeroPoint, distance: number) {
   }
 }
 
-export function createHeroMotion(initial: Hero) {
+export function createHeroMotion(initial: HeroView) {
   let remote = initial
+  let remoteTick = 0
   const pose = { x: initial.x, z: initial.z }
   let pending: { destination: HeroPoint; sequence: number; at: number } | null = null
   let receivedAt = performance.now()
@@ -22,14 +24,15 @@ export function createHeroMotion(initial: Hero) {
     queue(destination: HeroPoint, sequence: number) {
       if (sequence > remote.moveSequence) pending = { destination, sequence, at: performance.now() }
     },
-    sync(hero: Hero) {
+    sync(hero: HeroView, tick = remoteTick) {
       receivedAt = performance.now()
-      if (hero.hp > 0 && remote.hp <= 0) {
+      remoteTick = tick
+      if ((hero.hp > 0 && remote.hp <= 0) || Math.hypot(hero.x - remote.x, hero.z - remote.z) > 6) {
         pose.x = hero.x
         pose.z = hero.z
         pending = null
       }
-      if (hero.hp <= 0 || (pending && hero.moveSequence >= pending.sequence)) pending = null
+      if (hero.hp <= 0 || hero.recalling || (pending && hero.moveSequence >= pending.sequence)) pending = null
       remote = hero
     },
     update(delta: number, time: number, local: boolean, live: boolean) {
@@ -37,7 +40,8 @@ export function createHeroMotion(initial: Hero) {
       if (local && remote.hp > 0 && live) {
         if (pending && time - pending.at > 1400) pending = null
         const target = pending?.destination ?? remote.destination
-        const speed = HERO[remote.kind].speed
+        const haste = remote.hasteUntil !== undefined && remote.hasteUntil > remoteTick ? HERO_HASTE_MULTIPLIER : 1
+        const speed = HERO[remote.kind].speed * haste
         advance(pose, target, speed * delta)
         if (!pending) {
           const reference = { x: remote.x, z: remote.z }
