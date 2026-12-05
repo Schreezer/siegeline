@@ -1,3 +1,4 @@
+import { HOLD_UPKEEP } from '../game/catalog.js'
 export interface TutorialStep {
   id: string
   title: string
@@ -23,7 +24,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
   {
     id: 'hold',
     title: 'Hold stacks waves at midfield',
-    body: 'Hold keeps arriving waves at midfield; Release sends every held wave together. Each held wave costs 6% of income.',
+    body: `Hold keeps arriving waves at midfield; Release sends every held wave together. Each held wave costs ${Math.round(HOLD_UPKEEP * 100)}% of income.`,
     anchor: '.slc-posture',
     advanceOn: ['posture', 'release'],
   },
