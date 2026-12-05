@@ -72,8 +72,8 @@ async function noUpgrade(room: string, status: number, cookie?: string) {
   await new Promise<void>((resolve, reject) => {
     socket.on('error', reject)
     socket.once('open', () => { socket.close(); reject(new Error('Uninvited socket opened')) })
-    socket.once('unexpected-response', (_request, response) => {
-      response.resume()
+    socket.once('unexpected-response', (request, response) => {
+      request.destroy()
       if (response.statusCode === status) resolve()
       else reject(new Error(`Expected HTTP ${status}, received ${response.statusCode}`))
     })
@@ -167,5 +167,7 @@ try {
   await solo.wait('state', message => message.view.winner !== null)
   console.log('Vs-AI match, first wave and general response passed.')
 } finally {
-  for (const socket of sockets) socket.close()
+  for (const socket of sockets) {
+    if (socket.readyState !== WebSocket.CLOSED) socket.terminate()
+  }
 }
