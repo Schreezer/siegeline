@@ -72,8 +72,8 @@ test('AI hero casts a ready skill on an enemy unit in range via driveHero and cr
   assert.equal(isCommand({ type: 'hero-skill', skill: arcanist.pendingCast!.skill, x: arcanist.pendingCast!.x, z: arcanist.pendingCast!.z }), true)
 })
 
-test('AI hero engages advantaged enemy hero with CC opener, follow-up damage within 1.5s, and hero-attack focus', () => {
-  // Ranger vs weakened enemy Vanguard: opens with Hunter's Snare (E, root), focuses hero, follows with Piercing Arrow (Q).
+test('AI hero engages advantaged enemy hero with CC opener, follow-up damage within 1.5s, and kiting', () => {
+  // Ranger vs weakened enemy Vanguard: opens with Hunter's Snare (E, root), kites, follows with Piercing Arrow (Q).
   const state = heroGame('ranger', 'vanguard')
   state.tick = 10
   const ranger = placeHero(state, 0, 0, 0)
@@ -89,8 +89,8 @@ test('AI hero engages advantaged enemy hero with CC opener, follow-up damage wit
   driveHero(state, 0, observeHeroField(state, 0), { memory, dispatch })
 
   assert.equal(ranger.pendingCast?.skill, 2, 'opens with CC skill (Hunter Snare)')
-  assert.deepEqual(ranger.focus, { type: 'hero' }, 'focuses enemy hero during engage')
-  assert.ok(issued.some(cmd => cmd.type === 'hero-attack'))
+  assert.equal(ranger.focus, undefined, 'kites instead of standing still in melee')
+  assert.ok(issued.some(cmd => cmd.type === 'hero-move'), 'backs away during engage')
 
   // Resolve snare (1 tick) so enemy is rooted and pendingCast clears, then follow up within 1.5s.
   stepGame(state)
@@ -99,7 +99,7 @@ test('AI hero engages advantaged enemy hero with CC opener, follow-up damage wit
 
   driveHero(state, 0, observeHeroField(state, 0), { memory, dispatch })
   assert.equal(hero(state, 0).pendingCast?.skill, 0, 'follows CC with highest-damage ready skill (Piercing Arrow)')
-  assert.deepEqual(hero(state, 0).focus, { type: 'hero' })
+  assert.equal(hero(state, 0).focus, undefined, 'keeps kiting after the follow-up')
 })
 
 test('AI hero does not engage when disadvantaged', () => {
@@ -369,8 +369,8 @@ test('difficulty tuning changes aim error and reaction timing deterministically 
   createBot('recruit', 42)(recruitReact, 0)
   createBot('warlord', 42)(warlordReact, 0)
 
-  assert.deepEqual(hero(warlordReact, 0).focus, { type: 'hero' }, 'warlord reacts immediately to engage opportunity')
-  assert.equal(hero(recruitReact, 0).focus, undefined, 'recruit delays reacting to new engage opportunity')
+  assert.equal(hero(warlordReact, 0).pendingCast?.skill, 2, 'warlord reacts immediately to engage opportunity')
+  assert.notEqual(hero(recruitReact, 0).pendingCast?.skill, 2, 'recruit delays the CC engage opportunity')
 })
 
 test('full bot-vs-bot hero matches emit zero rejected hero commands across classes and difficulties', () => {

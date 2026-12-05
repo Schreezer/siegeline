@@ -74,19 +74,19 @@ const TUNING: Record<Difficulty, Tuning> = {
     thinkInterval: 20, adaptation: .72, anticipation: .55, variationWaves: 2, draftFill: 1,
     noise: .25, reserve: 42, tech: 0, openingUpgradeDelay: 0, hold: .65, minCompWaves: 2,
     repairAt: .62, bombardScore: 63, rallyUnits: 6, swapDelay: 50 * TICK_RATE, defense: .72,
-    heroThinkInterval: 4, heroReactionDelay: 2, heroAimError: .65, heroDodgeChance: .6,
+    heroThinkInterval: 4, heroReactionDelay: 2, heroAimError: .65, heroDodgeChance: .5,
   },
   marshal: {
     thinkInterval: 10, adaptation: 1, anticipation: .8, variationWaves: 1, draftFill: 1,
     noise: .12, reserve: 22, tech: .18, openingUpgradeDelay: 0, hold: .9, minCompWaves: 1,
     repairAt: .76, bombardScore: 43, rallyUnits: 5, swapDelay: 32 * TICK_RATE, defense: 1,
-    heroThinkInterval: 3, heroReactionDelay: 1, heroAimError: .25, heroDodgeChance: .85,
+    heroThinkInterval: 3, heroReactionDelay: 1, heroAimError: .25, heroDodgeChance: .65,
   },
   warlord: {
     thinkInterval: 5, adaptation: 1.28, anticipation: 1, variationWaves: 1, draftFill: 1,
     noise: .03, reserve: 12, tech: .4, openingUpgradeDelay: -1, economyFloor: .58, hold: .88, minCompWaves: 1,
     repairAt: .84, bombardScore: 34, supportSieges: true, rallyUnits: 4, swapDelay: 20 * TICK_RATE, defense: 1.15,
-    heroThinkInterval: 2, heroReactionDelay: 0, heroAimError: .05, heroDodgeChance: .98,
+    heroThinkInterval: 2, heroReactionDelay: 0, heroAimError: .05, heroDodgeChance: .7,
   },
 }
 

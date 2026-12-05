@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { TICK_RATE, UNIT } from '../src/game/catalog.js'
+import { STRUCTURE_DAMAGE_START, TICK_RATE, UNIT } from '../src/game/catalog.js'
 import { stepCombat } from '../src/game/combat.js'
-import { HERO, HERO_DEPTH, HERO_KINDS, createHero, heroBountyGold, heroRespawnTicks, stepHeroes } from '../src/game/heroes.js'
+import { HERO, HERO_DEPTH, HERO_KINDS, HERO_STRUCTURE_RAMP_GAIN, createHero, heroBountyGold, heroRespawnTicks, heroStructureRamp, stepHeroes } from '../src/game/heroes.js'
 import { applyCommand, createGame } from '../src/game/sim.js'
 import type { GameState, Hero, HeroKind, HeroSkill, Side, Unit, UnitKind } from '../src/game/types.js'
 
@@ -154,7 +154,7 @@ test('skills respect range and cooldowns and empty ground casts are still valid'
   const ranger = placeHero(state, 0, 0)
   const target = { x: 5, z: 4 }
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 0, ...target }).ok, true)
-  assert.equal(ranger.cooldowns[0], 7 + 100)
+  assert.equal(ranger.cooldowns[0], 7 + HERO.ranger.skills[0].cooldown * TICK_RATE)
   assert.equal(ranger.strike, undefined)
 
   const whileCasting = applyCommand(state, 0, { type: 'hero-skill', skill: 1, ...target })
@@ -186,7 +186,7 @@ test('ranger piercing arrow uses authoritative targets and damages units in the 
   assert.equal(archer.hp, archer.maxHp)
   resolveCast(state)
 
-  closeTo(archer.hp, archer.maxHp - 24)
+  closeTo(archer.hp, archer.maxHp - (HERO.ranger.skills[0].unitDamage ?? 0))
   assert.equal(outside.hp, outside.maxHp)
 })
 
@@ -199,15 +199,15 @@ test('vanguard slam damages and slows while Guardian oath shields the hero and h
   const enemy = addUnit(state, 1, 'footman', 2)
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 1, x: 2, z: 0 }).ok, true)
   resolveCast(state)
-  closeTo(enemy.hp, enemy.maxHp - 26)
+  closeTo(enemy.hp, enemy.maxHp - (HERO.vanguard.skills[1].unitDamage ?? 0))
   assert.equal(enemy.slowUntil, state.tick + Math.round(1.6 * TICK_RATE))
 
   vanguard.hp = 500
   const ally = addUnit(state, 0, 'footman', -1, { hp: 50 })
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 2, x: 25, z: 5 }).ok, true)
   resolveCast(state)
-  assert.equal(vanguard.shield, 100)
-  assert.equal(ally.hp, 65)
+  assert.equal(vanguard.shield, HERO.vanguard.skills[2].shield)
+  assert.equal(ally.hp, 50 + (HERO.vanguard.skills[2].heal ?? 0))
 })
 
 test('ranger snare creates a trap zone that slows units and stuns the first enemy hero entering', () => {
@@ -222,7 +222,7 @@ test('ranger snare creates a trap zone that slows units and stuns the first enem
   resolveCast(state)
 
   assert.equal(state.heroZones.length, 1)
-  assert.equal(arcanist.stunUntil, state.tick + Math.round(1.2 * TICK_RATE))
+  assert.equal(arcanist.stunUntil, state.tick + Math.round((HERO.ranger.skills[2].zone?.rootOnEnter ?? 0) * TICK_RATE))
   assert.ok(enemy.slowUntil > state.tick)
 })
 
@@ -234,13 +234,40 @@ test('engineer repairs allied turrets and deals bounded siege damage to enemy st
   ownTurret.hp = ownTurret.maxHp - 100
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 1, x: ownTurret.x, z: 0 }).ok, true)
   resolveCast(state)
-  closeTo(ownTurret.hp, ownTurret.maxHp - 85)
+  closeTo(ownTurret.hp, ownTurret.maxHp - 100 + (HERO.engineer.skills[1].turretRepair ?? 0))
 
   const enemyTurret = state.turrets[1][0]
   placeHero(state, 0, 25)
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 0, x: enemyTurret.x, z: 0 }).ok, true)
   resolveCast(state)
-  closeTo(enemyTurret.hp, enemyTurret.maxHp - 105)
+  closeTo(enemyTurret.hp, enemyTurret.maxHp - (HERO.engineer.skills[0].structureDamage ?? 0) * heroStructureRamp(state.tick))
+})
+
+test('hero structure damage follows the unit structure-damage ramp', () => {
+  const state = heroGame('engineer')
+  silenceTurrets(state)
+  placeHero(state, 1, 55)
+  const turret = state.turrets[1][0]
+
+  // Before the ramp starts (6:00) hero siege keeps its full early pressure.
+  state.tick = 0
+  placeHero(state, 0, 25)
+  assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 0, x: turret.x, z: 0 }).ok, true)
+  resolveCast(state)
+  const early = turret.maxHp - turret.hp
+  const base = HERO.engineer.skills[0].structureDamage ?? 0
+  closeTo(early, base * heroStructureRamp(state.tick))
+  assert.equal(heroStructureRamp(6 * 60 * TICK_RATE), 1)
+
+  // At 12:00 the ramp has reached its plateau and hero siege has scaled with it.
+  state.tick = 12 * 60 * TICK_RATE
+  const expectedRamp = heroStructureRamp(state.tick)
+  closeTo(expectedRamp, 1 + (1.12 - STRUCTURE_DAMAGE_START) * HERO_STRUCTURE_RAMP_GAIN, .001)
+  assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 0, x: turret.x, z: 0 }).ok, true)
+  resolveCast(state)
+  const late = turret.maxHp - turret.hp - early
+  closeTo(late, base * expectedRamp)
+  assert.ok(late > early, 'hero structure damage grows across the ramp')
 })
 
 test('hero basic attacks use deterministic closest targets and credit unit defeats', () => {

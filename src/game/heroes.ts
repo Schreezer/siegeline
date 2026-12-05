@@ -2,6 +2,7 @@ import {
   GATE_X,
   KEEP_X,
   SIDES,
+  STRUCTURE_DAMAGE_START,
   SUDDEN_AT,
   TICK_RATE,
   direction,
@@ -10,6 +11,7 @@ import {
   otherSide,
   structuresMultiplier,
   unitCost,
+  unitStructureDamage,
 } from './catalog.js'
 import { applyHeroDamage, type HeroDamageIntent } from './combat.js'
 import type { Command, CommandResult, GameState, Hero, HeroKind, HeroPendingCast, HeroPoint, HeroSkill, HeroZone, Keep, Side, Turret, Unit } from './types.js'
@@ -101,18 +103,18 @@ export const HERO: Record<HeroKind, HeroDefinition> = {
   vanguard: {
     name: 'Aldric Vowshield',
     speed: 4.1,
-    hp: 615,
-    attack: { damage: 18, range: 2.2, interval: 1.2, structure: .48 },
+    hp: 620,
+    attack: { damage: 18, range: 2.2, interval: 1.2, structure: 1.75 },
     skills: [
       {
         name: 'Shield Charge',
-        description: 'Dash up to 6 units and slam on landing for 24 unit damage, 40 hero damage, and a 0.6s hero stun.',
-        range: 6, cooldown: 10, dash: true, radius: 2.2, unitDamage: 24, heroDamage: 40, stun: .6,
+        description: 'Dash up to 6 units and slam on landing for 28 unit damage, 42 hero damage, and a 0.6s hero stun.',
+        range: 6, cooldown: 10, dash: true, radius: 2.2, unitDamage: 28, heroDamage: 42, stun: .6,
       },
       {
         name: 'Oathbreak Slam',
-        description: 'After 0.35s, slam the target area for 26 unit damage and 42 hero damage, slowing units for 1.6s and the enemy hero by 35% for 1.5s.',
-        range: 3, cooldown: 10, shape: 'circle', radius: 2.8, windup: .35, unitDamage: 26, heroDamage: 42, slow: 1.6, heroSlow: { seconds: 1.5, factor: .65 },
+        description: 'After 0.35s, slam the target area for 30 unit damage and 44 hero damage, slowing units for 1.6s and the enemy hero by 35% for 1.5s.',
+        range: 3, cooldown: 10, shape: 'circle', radius: 2.8, windup: .35, unitDamage: 30, heroDamage: 44, slow: 1.6, heroSlow: { seconds: 1.5, factor: .65 },
       },
       {
         name: "Guardian's Oath",
@@ -129,46 +131,46 @@ export const HERO: Record<HeroKind, HeroDefinition> = {
   ranger: {
     name: 'Mira Thornwake',
     speed: 4.4,
-    hp: 500,
-    attack: { damage: 14, range: 9.2, interval: 1.25, structure: .48 },
+    hp: 600,
+    attack: { damage: 20, range: 9.2, interval: 1.25, structure: 2.375 },
     skills: [
       {
         name: 'Piercing Arrow',
-        description: 'After 0.25s, fire a piercing arrow along a 13-unit line for 24 damage to up to 3 enemy units and 56 damage to the enemy hero.',
-        range: 13, cooldown: 10, shape: 'line', length: 13, width: 1.4, windup: .25, unitDamage: 24, heroDamage: 56,
+        description: 'After 0.25s, fire a piercing arrow along a 13-unit line for 30 damage to up to 3 enemy units, 76 damage to the enemy hero, and 75 structure damage.',
+        range: 13, cooldown: 9, shape: 'line', length: 13, width: 1.4, windup: .25, unitDamage: 30, heroDamage: 76, structureDamage: 75,
       },
       {
         name: 'Tumble',
-        description: 'Dash up to 4.5 units and empower your next basic attack within 3s to deal 60% bonus damage.',
-        range: 4.5, cooldown: 10, dash: true, empower: { seconds: 3, bonus: .6 },
+        description: 'Dash up to 4.5 units and empower your next basic attack within 3s to deal 85% bonus damage.',
+        range: 4.5, cooldown: 9, dash: true, empower: { seconds: 3, bonus: .85 },
       },
       {
         name: "Hunter's Snare",
-        description: 'Place a 6s snare zone (6 vision) that slows enemy units and stuns the first enemy hero entering for 1.2s.',
-        range: 10, cooldown: 14, radius: 2.2, zone: { seconds: 6, rootOnEnter: 1.2, slowUnits: true, vision: 6 },
+        description: 'Place a 6s snare zone (6 vision) that slows enemy units and stuns the first enemy hero entering for 1.5s.',
+        range: 10, cooldown: 12, radius: 2.2, zone: { seconds: 6, rootOnEnter: 1.5, slowUnits: true, vision: 6 },
       },
       {
         name: 'Rain of Arrows',
-        description: 'Ultimate: after 1s, rain arrows over a wide area for 36 unit damage and 72 hero damage, leaving a 3s zone that slows units and the enemy hero by 30%.',
-        range: 14, cooldown: 65, shape: 'circle', radius: 4.7, windup: 1, unitDamage: 36, heroDamage: 72, zone: { seconds: 3, slowUnits: true, heroSlow: { factor: .7 } },
+        description: 'Ultimate: after 1s, rain arrows over a wide area for 44 unit damage, 96 hero damage, and 125 structure damage, leaving a 3s zone that slows units and the enemy hero by 30%.',
+        range: 14, cooldown: 60, shape: 'circle', radius: 4.7, windup: 1, unitDamage: 44, heroDamage: 96, structureDamage: 125, zone: { seconds: 3, slowUnits: true, heroSlow: { factor: .7 } },
       },
     ],
   },
   arcanist: {
     name: 'Sera Nyx',
     speed: 4,
-    hp: 540,
-    attack: { damage: 18, range: 7.8, interval: 1.55, structure: .68 },
+    hp: 575,
+    attack: { damage: 18, range: 7.8, interval: 1.55, structure: 2.25 },
     skills: [
       {
         name: 'Ember Sigil',
-        description: 'After 0.6s, detonate an arcane sigil for 26 unit damage and 60 hero damage.',
-        range: 9, cooldown: 10, shape: 'circle', radius: 2.7, windup: .6, unitDamage: 26, heroDamage: 60,
+        description: 'After 0.6s, detonate an arcane sigil for 28 unit damage, 64 hero damage, and 120 structure damage.',
+        range: 9, cooldown: 10, shape: 'circle', radius: 2.7, windup: .6, unitDamage: 28, heroDamage: 64, structureDamage: 120,
       },
       {
         name: 'Null Lattice',
-        description: 'Create a 4s arcane lattice dealing 7 unit and 10 hero damage per second while slowing units and the enemy hero by 40%.',
-        range: 9.5, cooldown: 17, shape: 'circle', radius: 2.7, zone: { seconds: 4, pulse: { unitDamage: 7, heroDamage: 10 }, slowUnits: true, heroSlow: { factor: .6 } },
+        description: 'Create a 4s arcane lattice dealing 10 unit and 14 hero damage per second while slowing units and the enemy hero by 40%.',
+        range: 9.5, cooldown: 15, shape: 'circle', radius: 2.7, zone: { seconds: 4, pulse: { unitDamage: 10, heroDamage: 14 }, slowUnits: true, heroSlow: { factor: .6 } },
       },
       {
         name: 'Blink',
@@ -177,36 +179,36 @@ export const HERO: Record<HeroKind, HeroDefinition> = {
       },
       {
         name: 'Starfall',
-        description: 'Ultimate: after 1.2s, call down starfall for 48 unit damage, 96 hero damage, and a 1.2s hero stun.',
-        range: 12, cooldown: 65, shape: 'circle', radius: 4.4, windup: 1.2, unitDamage: 48, heroDamage: 96, stun: 1.2,
+        description: 'Ultimate: after 1.2s, call down starfall for 52 unit damage, 100 hero damage, 220 structure damage, and a 1.2s hero stun.',
+        range: 12, cooldown: 65, shape: 'circle', radius: 4.4, windup: 1.2, unitDamage: 52, heroDamage: 100, structureDamage: 220, stun: 1.2,
       },
     ],
   },
   engineer: {
     name: 'Brass Tessel',
     speed: 3.95,
-    hp: 645,
-    attack: { damage: 19, range: 7, interval: 1.35, structure: .78 },
+    hp: 535,
+    attack: { damage: 14, range: 7, interval: 1.35, structure: 1.55 },
     skills: [
       {
         name: 'Shrapnel Charge',
-        description: 'After 0.4s, detonate shrapnel for 28 unit damage, 44 hero damage, and 105 structure damage.',
-        range: 8, cooldown: 9, shape: 'circle', radius: 2.4, windup: .4, unitDamage: 28, heroDamage: 44, structureDamage: 105,
+        description: 'After 0.4s, detonate shrapnel for 22 unit damage, 34 hero damage, and 125 structure damage.',
+        range: 8, cooldown: 10, shape: 'circle', radius: 2.4, windup: .4, unitDamage: 22, heroDamage: 34, structureDamage: 125,
       },
       {
         name: 'Field Repair',
-        description: 'Heal allied units for 18 and repair allied turrets for 15 in the target area, while gaining a 115 self shield for 3s.',
-        range: 8, cooldown: 16, shape: 'circle', radius: 3.2, heal: 18, turretRepair: 15, shield: 115, shieldSeconds: 3,
+        description: 'Heal allied units for 12 and repair allied turrets for 8 in the target area, while gaining a 65 self shield for 3s.',
+        range: 8, cooldown: 16, shape: 'circle', radius: 3.2, heal: 12, turretRepair: 8, shield: 65, shieldSeconds: 3,
       },
       {
         name: 'Sentry Post',
-        description: 'Deploy an 8s sentry post (8 vision) that fires once per second at the nearest enemy within 6 units for 17 unit or 22 hero damage.',
-        range: 7, cooldown: 19, radius: 6, zone: { seconds: 8, pulse: { unitDamage: 17, heroDamage: 22 }, sentry: true, vision: 8 },
+        description: 'Deploy a 7s sentry post (8 vision) that fires once per second at the nearest enemy within 6 units for 10 unit or 13 hero damage.',
+        range: 7, cooldown: 20, radius: 6, zone: { seconds: 7, pulse: { unitDamage: 10, heroDamage: 13 }, sentry: true, vision: 8 },
       },
       {
         name: 'Fortbreaker',
-        description: 'Ultimate: after 0.8s, blast the target area for 240 structure damage, 50 unit damage, and 88 hero damage.',
-        range: 11, cooldown: 60, shape: 'circle', radius: 3.5, windup: .8, structureDamage: 240, unitDamage: 50, heroDamage: 88,
+        description: 'Ultimate: after 0.8s, blast the target area for 325 structure damage, 40 unit damage, and 72 hero damage.',
+        range: 9, cooldown: 65, shape: 'circle', radius: 3.5, windup: .8, structureDamage: 325, unitDamage: 40, heroDamage: 72,
       },
     ],
   },
@@ -433,8 +435,16 @@ function enemyStructures(state: GameState, side: Side) {
   return targets
 }
 
+/**
+ * Heroes keep their early siege pressure (1.0 before 6:00) and then grow along the unit
+ * ramp's shape, scaled so late hero sieges keep pace with the army ramp.
+ */
+export const HERO_STRUCTURE_RAMP_GAIN = 4
+export const heroStructureRamp = (tick: number) =>
+  1 + (unitStructureDamage(tick) - STRUCTURE_DAMAGE_START) * HERO_STRUCTURE_RAMP_GAIN
+
 function structureAmount(state: GameState, base: number, keep: boolean) {
-  return quantize(base * structuresMultiplier(state.tick) * (keep ? keepVulnerability(state.tick) : 1))
+  return quantize(base * heroStructureRamp(state.tick) * structuresMultiplier(state.tick) * (keep ? keepVulnerability(state.tick) : 1))
 }
 
 interface PendingHeroStatus {

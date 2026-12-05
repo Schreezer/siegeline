@@ -530,7 +530,7 @@ function findBestHealRepairTarget(
   }
   if (!candidates.length) return undefined
 
-  let bestRecovery = Math.min(20, Math.max(healAmount, repairAmount) * 0.75)
+  let bestRecovery = Math.min(20, Math.max(healAmount, repairAmount) * 0.5)
   let bestPoint: HeroPoint | undefined
   for (const candidate of candidates) {
     let recovery = 0
@@ -706,6 +706,9 @@ export function driveHero(
   const inEnemyTurretRange = field.turrets.some(
     t => t.hp > 0 && t.destroyedAt === null && Math.abs(hero.x - t.x) <= turretRange(t.kind, t.tier) + 0.5,
   )
+  const inStructureAttackRange = Boolean(nearestEnemyTurret
+    ? Math.abs(hero.x - nearestEnemyTurret.x) <= HERO[hero.kind].attack.range + 0.6
+    : field.keep && field.keep.hp > 0 && Math.abs(hero.x - field.keep.x) <= HERO[hero.kind].attack.range + 0.6)
   const inDamagingEnemyZone = enemyZones.some(
     zone => (zone.unitDamage || zone.heroDamage) && distance(hero, zone) <= zone.radius + 0.5,
   )
@@ -839,7 +842,11 @@ export function driveHero(
 
   const engaging = wantsEngage && state.tick - memory.engageSeenAt >= tuning.reactionDelay
 
-  if (engaging && enemyHero) {
+  // Stay on the objective when the hero can already hit a structure and is healthy enough
+  // to trade: chasing the enemy hero here is what stalls hero-mode pushes.
+  const holdSiege = inStructureAttackRange && hpRatio > .55 && enemyHpRatio > .3 && !recentlyHurt
+
+  if (engaging && enemyHero && !holdSiege) {
     let castDone = false
     if (!hero.pendingCast) {
       // Shield if actively taking heavy damage mid-duel.
@@ -927,10 +934,24 @@ export function driveHero(
       }
     }
 
-    // Focus attack the enemy hero during engage (unless self-rooted or holding walk-to-cast).
-    if (!isSelfRooted() && !hero.castIntent && hero.focus?.type !== 'hero') {
-      const targetPos = clampPoint({ x: enemyHero.x, z: enemyHero.z })
-      dispatch(state, side, { type: 'hero-attack', ...targetPos, sequence: hero.moveSequence + 1 })
+    // Hold the longest range the hero can safely attack from. A faster hero that out-ranges
+    // its opponent kites instead of standing still and trading blows.
+    const canKite = HERO[hero.kind].speed > HERO[enemyHero.kind].speed + .1
+      && HERO[hero.kind].attack.range > HERO[enemyHero.kind].attack.range + 1.2
+    const standoff = HERO[hero.kind].attack.range - .4
+    if (!isSelfRooted() && !hero.castIntent) {
+      if (canKite && enemyHeroDist < standoff - .2) {
+        const dx = hero.x - enemyHero.x
+        const dz = hero.z - enemyHero.z
+        const gap = Math.hypot(dx, dz) || 1
+        const kitePoint = clampPoint({ x: enemyHero.x + dx * standoff / gap, z: enemyHero.z + dz * standoff / gap })
+        if (hero.focus || distance(kitePoint, hero.destination) > .8) {
+          dispatch(state, side, { type: 'hero-move', ...kitePoint, sequence: hero.moveSequence + 1 })
+        }
+      } else if (hero.focus?.type !== 'hero') {
+        const targetPos = clampPoint({ x: enemyHero.x, z: enemyHero.z })
+        dispatch(state, side, { type: 'hero-attack', ...targetPos, sequence: hero.moveSequence + 1 })
+      }
     }
     return
   }
@@ -950,12 +971,12 @@ export function driveHero(
   if (siegeTarget) {
     const structProg = siegeTarget.x * dir
     tankingAllies = allies.filter(unit => structProg - unit.x * dir <= siegeTarget.range && structProg - unit.x * dir >= -2).length
-    if (tankingAllies >= 2) {
+    if (tankingAllies >= 1 || inStructureAttackRange) {
       const siegeStop = structProg - Math.max(1.4, attackRange - 0.8)
       goal = Math.max(goal, Math.min(siegeStop, structProg - 1.2))
     }
   }
-  if (nearestEnemyTurret && supportCount < 2 && tankingAllies < 2 && nearestEnemyTurret.x * dir - progress > -2) {
+  if (nearestEnemyTurret && supportCount < 2 && tankingAllies < 2 && !inStructureAttackRange && nearestEnemyTurret.x * dir - progress > -2) {
     goal = Math.min(goal, nearestEnemyTurret.x * dir - (turretRange(nearestEnemyTurret.kind, nearestEnemyTurret.tier) + 1.5))
   }
   if (enemyHero && enemyHeroDist <= 10 && !wantsEngage && hpRatio < enemyHpRatio - 0.1) {

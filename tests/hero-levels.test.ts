@@ -179,16 +179,17 @@ test('level-up raises maxHp and current hp by the same delta and scales basic, s
   assert.equal(engineer.maxHp, expectedMax)
   closeTo(engineer.hp, 300 + delta)
 
-  // Scaled heal, turret repair, and self shield (Field Repair: 18 heal, 15 turretRepair, 115 self shield).
+  // Scaled heal, turret repair, and self shield.
+  const repair = HERO.engineer.skills[1]
   const ally = addUnit(state, 0, 'shieldbearer', -18, { hp: 100 })
   const turret = state.turrets[0][0]
   turret.hp = turret.maxHp - 200
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 1, x: turret.x, z: 0 }).ok, true)
   state.tick++
   stepHeroes(state)
-  const expectedHeal = Math.round(18 * scale.skill * 100) / 100
-  const expectedRepair = Math.round(15 * scale.skill * 100) / 100
-  const expectedShield = Math.round(115 * scale.skill * 100) / 100
+  const expectedHeal = Math.round((repair.heal ?? 0) * scale.skill * 100) / 100
+  const expectedRepair = Math.round((repair.turretRepair ?? 0) * scale.skill * 100) / 100
+  const expectedShield = Math.round((repair.shield ?? 0) * scale.skill * 100) / 100
   closeTo(ally.hp, 100 + expectedHeal)
   closeTo(turret.hp, turret.maxHp - 200 + expectedRepair)
   closeTo(engineer.shield ?? 0, expectedShield)
@@ -203,7 +204,8 @@ test('level-up raises maxHp and current hp by the same delta and scales basic, s
   stepHeroes(state)
   closeTo(targetHero.hp, victimHp - Math.round(HERO.engineer.attack.damage * scale.attack * 100) / 100)
 
-  // Scaled skill unit & hero damage (Shrapnel Charge: 28 unit, 44 hero, 0.4s windup).
+  // Scaled skill unit & hero damage.
+  const shrapnel = HERO.engineer.skills[0]
   const enemyUnit = addUnit(state, 1, 'shieldbearer', 4, { nextAttack: 999 })
   const victimHp2 = targetHero.hp
   engineer.nextAttack = 999
@@ -213,8 +215,8 @@ test('level-up raises maxHp and current hp by the same delta and scales basic, s
     state.tick++
     stepHeroes(state)
   }
-  closeTo(enemyUnit.hp, enemyUnit.maxHp - Math.round(28 * scale.skill * 100) / 100)
-  closeTo(targetHero.hp, victimHp2 - Math.round(44 * scale.skill * 100) / 100)
+  closeTo(enemyUnit.hp, enemyUnit.maxHp - Math.round((shrapnel.unitDamage ?? 0) * scale.skill * 100) / 100)
+  closeTo(targetHero.hp, victimHp2 - Math.round((shrapnel.heroDamage ?? 0) * scale.skill * 100) / 100)
 })
 
 test('ultimate is locked before level 4 with exact message, unlocked at level 4, and skipped by AI hero before level 4', () => {

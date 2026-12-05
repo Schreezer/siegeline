@@ -98,7 +98,7 @@ test('windup resolves at resolveAt with area fixed at cast time, allowing dodge 
   state.tick = 16
   stepHeroes(state)
   assert.equal(arcanist.pendingCast, undefined)
-  closeTo(stationary.hp, stationary.maxHp - 26)
+  closeTo(stationary.hp, stationary.maxHp - (HERO.arcanist.skills[0].unitDamage ?? 0))
   assert.equal(ranger.hp, ranger.maxHp)
 
   // selfRoot prevents caster movement during Vanguard R (Bastion Challenge, 0.5s windup).
@@ -138,9 +138,9 @@ test('line shape hits units and hero inside the fixed rectangle only', () => {
   assert.equal(applyCommand(state, 0, { type: 'hero-move', x: 0, z: 5, sequence: 1 }).ok, true)
   stepTo(state, 10 + Math.round(.25 * TICK_RATE))
 
-  closeTo(insideMid.hp, insideMid.maxHp - 24)
-  closeTo(insideEnd.hp, insideEnd.maxHp - 24)
-  closeTo(enemyHero.hp, enemyHero.maxHp - 56)
+  closeTo(insideMid.hp, insideMid.maxHp - (HERO.ranger.skills[0].unitDamage ?? 0))
+  closeTo(insideEnd.hp, insideEnd.maxHp - (HERO.ranger.skills[0].unitDamage ?? 0))
+  closeTo(enemyHero.hp, enemyHero.maxHp - (HERO.ranger.skills[0].heroDamage ?? 0))
   assert.equal(tooWide.hp, tooWide.maxHp)
   assert.equal(tooFar.hp, tooFar.maxHp)
   assert.equal(behind.hp, behind.maxHp)
@@ -164,7 +164,7 @@ test('dash moves the hero instantly on resolve, clamps to range and bounds, neve
 
   stepTo(state, 11)
   assert.deepEqual({ x: vanguard.x, z: vanguard.z }, { x: 6, z: 0 })
-  closeTo(ranger.hp, ranger.maxHp - 40)
+  closeTo(ranger.hp, ranger.maxHp - (HERO.vanguard.skills[0].heroDamage ?? 0))
   assert.equal(ranger.stunUntil, 11 + Math.round(.6 * TICK_RATE))
 
   // Stunned Ranger cannot dash with Tumble (skill 1).
@@ -282,8 +282,8 @@ test('shield absorbs damage before hp, expires, and guard reduces incoming damag
   vanguard.nextAttack = 999
   arcanist.nextAttack = 999
 
-  // Guardian's Oath (E): 100 * heroScale(4).skill (1.09) = 109 shield for 4s.
-  const expectedShield = Math.round(100 * heroScale(vanguard).skill * 100) / 100
+  // Guardian's Oath (E) shield scales with hero level.
+  const expectedShield = Math.round((HERO.vanguard.skills[2].shield ?? 0) * heroScale(vanguard).skill * 100) / 100
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 2, x: 0, z: 0 }).ok, true)
   stepTo(state, 11)
   closeTo(vanguard.shield ?? 0, expectedShield)
@@ -355,29 +355,29 @@ test('empower boosts only the next basic attack within the window', () => {
   const enemy = placeHero(state, 1, 5, 0)
   enemy.nextAttack = 999
 
-  // Cast Tumble (W): dash + empower next basic +60% for 3s.
+  // Cast Tumble (W): dash + empower next basic for 3s.
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 1, x: 1, z: 0 }).ok, true)
   stepTo(state, 11)
-  assert.equal(ranger.empowerBonus, .6)
+  assert.equal(ranger.empowerBonus, HERO.ranger.skills[1].empower?.bonus)
   assert.equal(ranger.empowerUntil, 41)
 
-  // First basic attack deals 14 * 1.6 = 22.4 and consumes empower.
+  // First basic attack is empowered and consumes the buff.
   ranger.nextAttack = 12
   const hpBefore1 = enemy.hp
   stepTo(state, 12)
-  closeTo(enemy.hp, hpBefore1 - 14 * 1.6)
+  closeTo(enemy.hp, hpBefore1 - HERO.ranger.attack.damage * (1 + (HERO.ranger.skills[1].empower?.bonus ?? 0)))
   assert.equal(ranger.empowerUntil, undefined)
   assert.equal(ranger.empowerBonus, undefined)
 
-  // Second basic attack deals normal 14.
+  // Second basic attack deals normal damage.
   ranger.nextAttack = 13
   const hpBefore2 = enemy.hp
   stepTo(state, 13)
-  closeTo(enemy.hp, hpBefore2 - 14)
+  closeTo(enemy.hp, hpBefore2 - HERO.ranger.attack.damage)
 })
 
 test('zones pulse per second, slow, root-on-enter once, sentry hits single nearest, provide vision, and expire', () => {
-  // 1. Null Lattice: 4s zone, 4 pulses of 15 unit / 12 hero per second, slowUnits, heroSlow 0.6, expires at T+40.
+  // 1. Null Lattice: 4s zone, 4 pulses of 10 unit / 14 hero per second, slowUnits, heroSlow 0.6, expires at T+40.
   const state = heroGame('arcanist', 'vanguard')
   state.tick = 10
   silenceTurrets(state)
@@ -395,12 +395,13 @@ test('zones pulse per second, slow, root-on-enter once, sentry hits single neare
   assert.equal(unit.hp, unit.maxHp, 'no pulse before 1s elapses')
 
   // Pulse 1 at tick 21, Pulse 2 at 31, Pulse 3 at 41, Pulse 4 at 51 + expires at 51.
+  const lattice = HERO.arcanist.skills[1].zone?.pulse
   stepTo(state, 21)
-  closeTo(unit.hp, unit.maxHp - 7)
-  closeTo(vanguard.hp, vanguard.maxHp - 10)
+  closeTo(unit.hp, unit.maxHp - (lattice?.unitDamage ?? 0))
+  closeTo(vanguard.hp, vanguard.maxHp - (lattice?.heroDamage ?? 0))
   stepTo(state, 51)
-  closeTo(unit.hp, unit.maxHp - 28)
-  closeTo(vanguard.hp, vanguard.maxHp - 40)
+  closeTo(unit.hp, unit.maxHp - 4 * (lattice?.unitDamage ?? 0))
+  closeTo(vanguard.hp, vanguard.maxHp - 4 * (lattice?.heroDamage ?? 0))
   assert.equal(state.heroZones.length, 0, 'zone expires after 4s')
 
   // 2. Hunter's Snare: rootOnEnter stuns first enemy hero entering ONCE, provides vision radius 6, expires at 6s.
@@ -421,19 +422,19 @@ test('zones pulse per second, slow, root-on-enter once, sentry hits single neare
   assert.equal(inVision(vis, 29, 0), true, 'zone vision 6 reveals (29, 0)')
   assert.equal(inVision(vis, 31, 0), false, 'beyond zone vision 6 stays fogged')
 
-  // Enemy hero enters snare -> stunned once for 1.2s (12 ticks).
+  // Enemy hero enters snare -> stunned once for the snare's root duration.
   placeHero(snareState, 1, 24, 0)
   stepTo(snareState, 12)
-  assert.equal(foe.stunUntil, 24)
+  assert.equal(foe.stunUntil, 12 + Math.round((HERO.ranger.skills[2].zone?.rootOnEnter ?? 0) * TICK_RATE))
   assert.equal(snareState.heroZones[0].rooted, true)
 
   // Enemy hero leaves, stun ends, re-enters -> NOT stunned a second time!
   placeHero(snareState, 1, 35, 0)
-  stepTo(snareState, 25)
-  assert.equal(isHeroStunned(foe, 25), false)
+  stepTo(snareState, 28)
+  assert.equal(isHeroStunned(foe, 28), false)
   placeHero(snareState, 1, 24, 0)
-  stepTo(snareState, 26)
-  assert.equal(isHeroStunned(foe, 26), false, 'rootOnEnter triggers only once')
+  stepTo(snareState, 29)
+  assert.equal(isHeroStunned(foe, 29), false, 'rootOnEnter triggers only once')
 
   // Snare expires at tick 71 and vision disappears.
   stepTo(snareState, 71)
@@ -453,7 +454,7 @@ test('zones pulse per second, slow, root-on-enter once, sentry hits single neare
   assert.equal(applyCommand(sentryState, 0, { type: 'hero-skill', skill: 2, x: 4, z: 0 }).ok, true)
   stepTo(sentryState, 11) // Zone at (4, 0), radius 6, vision 8, until 91, nextPulseAt 21.
   stepTo(sentryState, 21)
-  const expectedSentry = Math.round(17 * heroScale(eng).skill * 100) / 100
+  const expectedSentry = Math.round((HERO.engineer.skills[2].zone?.pulse?.unitDamage ?? 0) * heroScale(eng).skill * 100) / 100
   closeTo(nearUnit.hp, nearUnit.maxHp - expectedSentry)
   assert.equal(farUnit.hp, farUnit.maxHp, 'sentry hits only the single nearest enemy')
   stepTo(sentryState, 91)
