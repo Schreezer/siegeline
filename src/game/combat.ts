@@ -17,7 +17,7 @@ import {
   turretRange,
   unitCost,
 } from './catalog.js'
-import { awardUnitDeathXp, grantHeroXp, heroBountyGold, heroKillXp, heroRespawnTicks } from './heroes.js'
+import { awardUnitDeathXp, clearHeroStatuses, grantHeroXp, heroBountyGold, heroKillXp, heroRespawnTicks, isHeroTaunting } from './heroes.js'
 import { finishGame } from './outcome.js'
 import type { GameState, Hero, Keep, Side, Turret, Unit } from './types.js'
 
@@ -263,8 +263,11 @@ function heroTargetForUnit(state: GameState, unit: Unit) {
 type UnitActionTarget = { type: 'unit'; unit: Unit } | { type: 'hero'; hero: Hero }
 
 function chooseUnitActionTarget(state: GameState, unit: Unit, enemies: Unit[]): UnitActionTarget | null {
-  const unitTarget = chooseUnitTarget(state, unit, enemies)
   const hero = heroTargetForUnit(state, unit)
+  if (hero && isHeroTaunting(hero, state.tick) && unitHeroDistance(unit, hero) <= (hero.tauntRadius ?? 0) + EPSILON) {
+    return { type: 'hero', hero }
+  }
+  const unitTarget = chooseUnitTarget(state, unit, enemies)
   if (!hero) return unitTarget ? { type: 'unit', unit: unitTarget } : null
   if (!unitTarget) return { type: 'hero', hero }
   const unitGap = pointDistance(unit.x, unit.z, unitTarget.x, unitTarget.z)
@@ -380,6 +383,7 @@ function chooseTurretTarget(state: GameState, turret: Turret, enemies: Unit[]): 
   const minRange = TURRET[turret.kind].minRange
   const gap = turretHeroDistance(turret, hero)
   if (gap > range + EPSILON || gap < minRange - EPSILON) return unitTarget ? { type: 'unit', unit: unitTarget } : null
+  if (isHeroTaunting(hero, state.tick)) return { type: 'hero', hero }
   const diveDepth = (turret.x - hero.x) * direction(turret.side)
   if (diveDepth > 1.2 || !unitTarget) return { type: 'hero', hero }
   return { type: 'unit', unit: unitTarget }
@@ -533,9 +537,21 @@ function resolveDamage(
     if (slowUntil !== undefined) unit.slowUntil = Math.max(unit.slowUntil, slowUntil)
   }
   for (const hero of state.heroes ?? []) {
-    const totalDamage = [...(damageByHero.get(hero)?.values() ?? [])].reduce((total, amount) => total + amount, 0)
+    let totalDamage = [...(damageByHero.get(hero)?.values() ?? [])].reduce((total, amount) => total + amount, 0)
     if (totalDamage > 0) {
-      hero.hp = quantize(Math.max(0, hero.hp - totalDamage))
+      if (hero.guardUntil !== undefined && hero.guardUntil > state.tick) {
+        totalDamage = quantize(totalDamage * (hero.guardFactor ?? 1))
+      }
+      if (hero.shield !== undefined && hero.shield > 0 && hero.shieldUntil !== undefined && hero.shieldUntil > state.tick) {
+        const absorbed = Math.min(hero.shield, totalDamage)
+        hero.shield = quantize(hero.shield - absorbed)
+        totalDamage = quantize(totalDamage - absorbed)
+        if (hero.shield <= EPSILON) {
+          delete hero.shield
+          delete hero.shieldUntil
+        }
+      }
+      if (totalDamage > 0) hero.hp = quantize(Math.max(0, hero.hp - totalDamage))
       hero.lastHurtAt = state.tick
       delete hero.recallUntil
       delete hero.hasteUntil
@@ -571,6 +587,7 @@ function resolveDamage(
     delete hero.focus
     delete hero.recallUntil
     delete hero.hasteUntil
+    clearHeroStatuses(hero)
     delete hero.strike
     emit(state, 'heroDown', `${heroTitle(hero)} falls`, hero.side, hero.x, hero.z)
   }

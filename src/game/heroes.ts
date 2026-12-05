@@ -12,7 +12,7 @@ import {
   unitCost,
 } from './catalog.js'
 import { applyHeroDamage, type HeroDamageIntent } from './combat.js'
-import type { Command, CommandResult, GameState, Hero, HeroKind, HeroPoint, HeroSkill, Keep, Side, Turret, Unit } from './types.js'
+import type { Command, CommandResult, GameState, Hero, HeroKind, HeroPendingCast, HeroPoint, HeroSkill, HeroZone, Keep, Side, Turret, Unit } from './types.js'
 import { inVision, visionFor, type Vision } from './vision.js'
 
 export { HERO_KINDS } from './types.js'
@@ -26,6 +26,8 @@ export const HERO_UNIT_XP_FACTOR = .25
 export const HERO_PASSIVE_XP_PER_SEC = 1
 export const HERO_RECALL_TICKS = Math.round(4 * TICK_RATE)
 export const HERO_HASTE_MULTIPLIER = 1.4
+export const SKILL_UNIT_LIMIT = 8
+export const ULT_UNIT_LIMIT = 14
 const HERO_HASTE_TICKS = Math.round(8 * TICK_RATE)
 const FOCUS_HERO_RADIUS = 2.2
 const FOCUS_UNIT_RADIUS = 1.8
@@ -33,7 +35,19 @@ const BASE_REGEN_DISTANCE = 16
 const BASE_REGEN_PER_SEC = .08
 const OOC_REGEN_DELAY = Math.round(5 * TICK_RATE)
 const OOC_REGEN_PER_SEC = .01
-const SKILL_UNIT_LIMIT = 5
+
+export interface HeroZoneSpec {
+  /** Seconds. */
+  seconds: number
+  pulse?: { unitDamage: number; heroDamage: number }
+  slowUnits?: boolean
+  heroSlow?: { factor: number }
+  /** Seconds to stun the first enemy hero entering, once. */
+  rootOnEnter?: number
+  vision?: number
+  /** Pulse hits only the single nearest enemy. */
+  sentry?: boolean
+}
 
 export interface HeroSkillSpec {
   name: string
@@ -41,7 +55,14 @@ export interface HeroSkillSpec {
   range: number
   /** Seconds. */
   cooldown: number
+  shape?: 'circle' | 'line'
   radius?: number
+  length?: number
+  width?: number
+  /** Seconds before cast resolves. */
+  windup?: number
+  selfRoot?: boolean
+  dash?: boolean
   unitDamage?: number
   heroDamage?: number
   structureDamage?: number
@@ -49,8 +70,15 @@ export interface HeroSkillSpec {
   turretRepair?: number
   /** Seconds that enemy units are slowed. */
   slow?: number
-  /** Seconds added before an enemy hero's next basic attack. */
-  attackDelay?: number
+  /** Seconds that enemy hero is stunned. */
+  stun?: number
+  heroSlow?: { seconds: number; factor: number }
+  shield?: number
+  shieldSeconds?: number
+  guard?: { seconds: number; factor: number }
+  taunt?: { seconds: number; radius: number }
+  empower?: { seconds: number; bonus: number }
+  zone?: HeroZoneSpec
 }
 export interface HeroAttackSpec {
   damage: number
@@ -77,24 +105,24 @@ export const HERO: Record<HeroKind, HeroDefinition> = {
     attack: { damage: 32, range: 2.2, interval: 1.1, structure: .28 },
     skills: [
       {
-        name: 'Oathbreak Slam',
-        description: 'Deal 52 damage to enemy units and 42 to the enemy hero in a small area, slowing units for 1.6 seconds.',
-        range: 5.5, cooldown: 8, radius: 2.6, unitDamage: 52, heroDamage: 42, slow: 1.6,
+        name: 'Shield Charge',
+        description: 'Dash up to 6 units and slam on landing for 50 unit damage, 40 hero damage, and a 0.6s hero stun.',
+        range: 6, cooldown: 10, dash: true, radius: 2.2, unitDamage: 50, heroDamage: 40, stun: .6,
       },
       {
-        name: 'Sentinel Arc',
-        description: 'Sweep a close area for 34 unit damage or 60 damage against the enemy hero.',
-        range: 6, cooldown: 11, radius: 2.2, unitDamage: 34, heroDamage: 60,
+        name: 'Oathbreak Slam',
+        description: 'After 0.35s, slam the target area for 55 unit damage and 45 hero damage, slowing units for 1.6s and the enemy hero by 35% for 1.5s.',
+        range: 3, cooldown: 8, shape: 'circle', radius: 2.8, windup: .35, unitDamage: 55, heroDamage: 45, slow: 1.6, heroSlow: { seconds: 1.5, factor: .65 },
       },
       {
         name: "Guardian's Oath",
-        description: 'Restore 48 health to Aldric and allied units in the target area.',
-        range: 5.5, cooldown: 18, radius: 3.2, heal: 48,
+        description: 'Gain a 160 self shield for 4s and heal nearby allied units for 40 health.',
+        range: 0, cooldown: 16, radius: 3.2, shield: 160, shieldSeconds: 4, heal: 40,
       },
       {
-        name: 'Bastion Quake',
-        description: 'Ultimate: deal 90 damage to enemy units and 80 to the enemy hero in a wide area, slowing units for 3 seconds.',
-        range: 8, cooldown: 55, radius: 4.2, unitDamage: 90, heroDamage: 80, slow: 3,
+        name: 'Bastion Challenge',
+        description: 'Ultimate: root for 0.5s then strike around Aldric for 80 unit damage, 70 hero damage, and a 1s hero stun, taunting nearby units and turrets for 3.5s while taking 40% less damage for 4s.',
+        range: 0, cooldown: 60, radius: 4.2, windup: .5, selfRoot: true, unitDamage: 80, heroDamage: 70, stun: 1, taunt: { seconds: 3.5, radius: 7 }, guard: { seconds: 4, factor: .6 },
       },
     ],
   },
@@ -105,24 +133,24 @@ export const HERO: Record<HeroKind, HeroDefinition> = {
     attack: { damage: 27, range: 9.2, interval: 1, structure: .22 },
     skills: [
       {
-        name: 'Piercing Volley',
-        description: 'Deal 58 damage to enemy units and 45 to the enemy hero in a narrow strike zone.',
-        range: 11, cooldown: 7, radius: 1.7, unitDamage: 58, heroDamage: 45,
+        name: 'Piercing Arrow',
+        description: 'After 0.25s, fire a piercing arrow along a 13-unit line for 60 damage to up to 8 enemy units and 70 damage to the enemy hero.',
+        range: 13, cooldown: 7, shape: 'line', length: 13, width: 1.4, windup: .25, unitDamage: 60, heroDamage: 70,
       },
       {
-        name: 'Skirmish Line',
-        description: 'Deal 44 damage to enemy units and 34 to the enemy hero across a broad line, slowing units for 1 second.',
-        range: 10, cooldown: 12, radius: 2.9, unitDamage: 44, heroDamage: 34, slow: 1,
+        name: 'Tumble',
+        description: 'Dash up to 4.5 units and empower your next basic attack within 3s to deal 60% bonus damage.',
+        range: 4.5, cooldown: 9, dash: true, empower: { seconds: 3, bonus: .6 },
       },
       {
         name: "Hunter's Snare",
-        description: 'Deal light damage, slow enemy units for 2.5 seconds, and delay the enemy hero\'s next attack by 0.8 seconds.',
-        range: 10, cooldown: 15, radius: 2.5, unitDamage: 25, heroDamage: 20, slow: 2.5, attackDelay: .8,
+        description: 'Place a 6s snare zone (6 vision) that slows enemy units and stuns the first enemy hero entering for 1.2s.',
+        range: 10, cooldown: 14, radius: 2.2, zone: { seconds: 6, rootOnEnter: 1.2, slowUnits: true, vision: 6 },
       },
       {
         name: 'Rain of Arrows',
-        description: 'Ultimate: deal 95 damage to enemy units and 75 to the enemy hero over a wide target area.',
-        range: 13, cooldown: 55, radius: 4.7, unitDamage: 95, heroDamage: 75,
+        description: 'Ultimate: after 1s, rain arrows over a wide area for 100 unit damage and 90 hero damage, leaving a 3s zone that slows units and the enemy hero by 30%.',
+        range: 14, cooldown: 55, shape: 'circle', radius: 4.7, windup: 1, unitDamage: 100, heroDamage: 90, zone: { seconds: 3, slowUnits: true, heroSlow: { factor: .7 } },
       },
     ],
   },
@@ -134,23 +162,23 @@ export const HERO: Record<HeroKind, HeroDefinition> = {
     skills: [
       {
         name: 'Ember Sigil',
-        description: 'Deal 64 damage to enemy units and 52 to the enemy hero in a focused burst.',
-        range: 9, cooldown: 8, radius: 2.7, unitDamage: 64, heroDamage: 52,
+        description: 'After 0.6s, detonate an arcane sigil for 70 unit damage and 65 hero damage.',
+        range: 9, cooldown: 7, shape: 'circle', radius: 2.7, windup: .6, unitDamage: 70, heroDamage: 65,
       },
       {
         name: 'Null Lattice',
-        description: 'Deal 35 unit damage and 30 hero damage, slowing units for 3 seconds and delaying the enemy hero\'s next attack by 1 second.',
-        range: 9.5, cooldown: 14, radius: 2.7, unitDamage: 35, heroDamage: 30, slow: 3, attackDelay: 1,
+        description: 'Create a 4s arcane lattice dealing 15 unit and 12 hero damage per second while slowing units and the enemy hero by 40%.',
+        range: 9.5, cooldown: 13, shape: 'circle', radius: 2.7, zone: { seconds: 4, pulse: { unitDamage: 15, heroDamage: 12 }, slowUnits: true, heroSlow: { factor: .6 } },
       },
       {
-        name: 'Rift Spike',
-        description: 'Deal 95 damage to the enemy hero or 45 damage to enemy units in a small area.',
-        range: 9, cooldown: 16, radius: 1.8, unitDamage: 45, heroDamage: 95,
+        name: 'Blink',
+        description: 'Blink instantly up to 6 units toward the target point.',
+        range: 6, cooldown: 14, dash: true,
       },
       {
         name: 'Starfall',
-        description: 'Ultimate: deal 110 damage to enemy units and 95 to the enemy hero, slowing units for 2 seconds.',
-        range: 11, cooldown: 55, radius: 4.2, unitDamage: 110, heroDamage: 95, slow: 2,
+        description: 'Ultimate: after 1.2s, call down starfall for 120 unit damage, 110 hero damage, and a 1.2s hero stun.',
+        range: 12, cooldown: 55, shape: 'circle', radius: 4.4, windup: 1.2, unitDamage: 120, heroDamage: 110, stun: 1.2,
       },
     ],
   },
@@ -162,23 +190,23 @@ export const HERO: Record<HeroKind, HeroDefinition> = {
     skills: [
       {
         name: 'Shrapnel Charge',
-        description: 'Deal 48 damage to enemy units, 38 to the enemy hero, and 52 to structures in a small area.',
-        range: 8, cooldown: 9, radius: 2.4, unitDamage: 48, heroDamage: 38, structureDamage: 52,
+        description: 'After 0.4s, detonate shrapnel for 48 unit damage, 38 hero damage, and 60 structure damage.',
+        range: 8, cooldown: 9, shape: 'circle', radius: 2.4, windup: .4, unitDamage: 48, heroDamage: 38, structureDamage: 60,
       },
       {
         name: 'Field Repair',
-        description: 'Restore 40 health to Brass and allied units and 60 health to intact allied turrets in the target area.',
-        range: 8, cooldown: 18, radius: 3.2, heal: 40, turretRepair: 60,
+        description: 'Heal allied units for 40 and repair allied turrets for 70 in the target area, while gaining an 80 self shield for 3s.',
+        range: 8, cooldown: 16, shape: 'circle', radius: 3.2, heal: 40, turretRepair: 70, shield: 80, shieldSeconds: 3,
       },
       {
-        name: 'Siege Bolt',
-        description: 'Deal 82 damage to structures and 30 to enemy units or the enemy hero in a compact area.',
-        range: 10, cooldown: 15, radius: 2, unitDamage: 30, heroDamage: 30, structureDamage: 82,
+        name: 'Sentry Post',
+        description: 'Deploy an 8s sentry post (8 vision) that fires once per second at the nearest enemy within 6 units for 22 damage.',
+        range: 7, cooldown: 18, radius: 6, zone: { seconds: 8, pulse: { unitDamage: 22, heroDamage: 22 }, sentry: true, vision: 8 },
       },
       {
         name: 'Fortbreaker',
-        description: 'Ultimate: deal 140 damage to structures and 85 to enemy units or the enemy hero in the target area.',
-        range: 10, cooldown: 65, radius: 3.5, unitDamage: 85, heroDamage: 85, structureDamage: 140,
+        description: 'Ultimate: after 0.8s, blast the target area for 150 structure damage, 90 unit damage, and 90 hero damage.',
+        range: 11, cooldown: 60, shape: 'circle', radius: 3.5, windup: .8, structureDamage: 150, unitDamage: 90, heroDamage: 90,
       },
     ],
   },
@@ -275,20 +303,122 @@ export function createHero(side: Side, kind: HeroKind): Hero {
   }
 }
 
+export function skillUnitLimit(skill: HeroSkill) {
+  return skill === 3 ? ULT_UNIT_LIMIT : SKILL_UNIT_LIMIT
+}
+
+export function isHeroStunned(hero: Pick<Hero, 'stunUntil'>, tick: number) {
+  return hero.stunUntil !== undefined && hero.stunUntil > tick
+}
+
+export function isHeroSlowed(hero: Pick<Hero, 'slowUntil'>, tick: number) {
+  return hero.slowUntil !== undefined && hero.slowUntil > tick
+}
+
+export function isHeroShielded(hero: Pick<Hero, 'shield' | 'shieldUntil'>, tick: number) {
+  return hero.shield !== undefined && hero.shield > EPSILON && hero.shieldUntil !== undefined && hero.shieldUntil > tick
+}
+
+export function isHeroTaunting(hero: Pick<Hero, 'hp' | 'tauntUntil'>, tick: number) {
+  return hero.hp > EPSILON && hero.tauntUntil !== undefined && hero.tauntUntil > tick
+}
+
+export function clearHeroStatuses(hero: Hero) {
+  delete hero.stunUntil
+  delete hero.slowUntil
+  delete hero.slowFactor
+  delete hero.shield
+  delete hero.shieldUntil
+  delete hero.guardUntil
+  delete hero.guardFactor
+  delete hero.tauntUntil
+  delete hero.tauntRadius
+  delete hero.empowerUntil
+  delete hero.empowerBonus
+}
+
+function applyHeroStun(hero: Hero, until: number) {
+  hero.stunUntil = Math.max(hero.stunUntil ?? 0, until)
+  delete hero.recallUntil
+  delete hero.castIntent
+  delete hero.focus
+  hero.destination = { x: hero.x, z: hero.z }
+}
+
+function applyHeroSlow(hero: Hero, tick: number, until: number, factor: number) {
+  if (hero.slowUntil !== undefined && hero.slowUntil > tick) {
+    hero.slowUntil = Math.max(hero.slowUntil, until)
+    hero.slowFactor = Math.min(hero.slowFactor ?? 1, factor)
+  } else {
+    hero.slowUntil = until
+    hero.slowFactor = factor
+  }
+}
+
+export function lineDirection(origin: HeroPoint, target: HeroPoint, side: Side) {
+  const dx = target.x - origin.x
+  const dz = target.z - origin.z
+  const dist = Math.hypot(dx, dz)
+  if (dist <= EPSILON) return { ux: direction(side), uz: 0 }
+  return { ux: dx / dist, uz: dz / dist }
+}
+
+export function pointInLine(origin: HeroPoint, target: HeroPoint, side: Side, length: number, width: number, point: HeroPoint) {
+  const { ux, uz } = lineDirection(origin, target, side)
+  const vx = point.x - origin.x
+  const vz = point.z - origin.z
+  const along = vx * ux + vz * uz
+  const perp = Math.abs(-vx * uz + vz * ux)
+  const hit = along >= -EPSILON && along <= length + EPSILON && perp <= width / 2 + EPSILON
+  return { hit, along, perp }
+}
+
+export function clampDashTarget(origin: HeroPoint, target: HeroPoint, range: number): HeroPoint {
+  const dx = target.x - origin.x
+  const dz = target.z - origin.z
+  const dist = Math.hypot(dx, dz)
+  let x = target.x
+  let z = target.z
+  if (dist > range && dist > EPSILON) {
+    x = origin.x + dx * (range / dist)
+    z = origin.z + dz * (range / dist)
+  }
+  return {
+    x: clamp(quantize(x), -KEEP_X, KEEP_X),
+    z: clamp(quantize(z), -HERO_DEPTH, HERO_DEPTH),
+  }
+}
+
 function validPoint(x: number, z: number) {
   return Number.isFinite(x) && Number.isFinite(z) && Math.abs(x) <= KEEP_X + EPSILON && Math.abs(z) <= HERO_DEPTH + EPSILON
 }
 
-function enemyUnitsInRadius(state: GameState, side: Side, point: HeroPoint, radius: number) {
+function enemyUnitsInRadius(state: GameState, side: Side, point: HeroPoint, radius: number, limit: number) {
   return state.units
     .filter(unit => unit.side !== side && unit.hp > 0 && pointDistance(unit, point) <= radius + EPSILON)
     .sort((a, b) => pointDistance(a, point) - pointDistance(b, point) || a.id - b.id)
-    .slice(0, SKILL_UNIT_LIMIT)
+    .slice(0, limit)
+}
+
+function enemyUnitsInLine(state: GameState, side: Side, origin: HeroPoint, target: HeroPoint, length: number, width: number, limit: number) {
+  return state.units
+    .filter(unit => unit.side !== side && unit.hp > 0)
+    .map(unit => ({ unit, ...pointInLine(origin, target, side, length, width, unit) }))
+    .filter(entry => entry.hit)
+    .sort((a, b) => a.along - b.along || a.perp - b.perp || a.unit.id - b.unit.id)
+    .slice(0, limit)
+    .map(entry => entry.unit)
 }
 
 function enemyHeroInRadius(state: GameState, side: Side, point: HeroPoint, radius: number) {
   const hero = state.heroes?.[otherSide(side)]
   return hero && hero.hp > 0 && pointDistance(hero, point) <= radius + EPSILON ? hero : null
+}
+
+function enemyHeroInLine(state: GameState, side: Side, origin: HeroPoint, target: HeroPoint, length: number, width: number) {
+  const hero = state.heroes?.[otherSide(side)]
+  if (!hero || hero.hp <= 0) return null
+  return pointInLine(origin, target, side, length, width, hero).hit ? hero : null
 }
 
 function enemyStructures(state: GameState, side: Side) {
@@ -307,14 +437,46 @@ function structureAmount(state: GameState, base: number, keep: boolean) {
   return quantize(base * structuresMultiplier(state.tick) * (keep ? keepVulnerability(state.tick) : 1))
 }
 
-function castSkill(state: GameState, hero: Hero, skill: HeroSkill, x: number, z: number, damage: HeroDamageIntent[]) {
+interface PendingHeroStatus {
+  hero: Hero
+  stunUntil?: number
+  slowUntil?: number
+  slowFactor?: number
+}
+
+function applyPendingStatuses(state: GameState, statuses: PendingHeroStatus[]) {
+  for (const status of statuses) {
+    if (status.hero.hp <= EPSILON) continue
+    if (status.stunUntil !== undefined) applyHeroStun(status.hero, status.stunUntil)
+    if (status.slowUntil !== undefined && status.slowFactor !== undefined) {
+      applyHeroSlow(status.hero, state.tick, status.slowUntil, status.slowFactor)
+    }
+  }
+}
+
+function castSkill(
+  state: GameState,
+  hero: Hero,
+  pending: HeroPendingCast,
+  damage: HeroDamageIntent[],
+  statuses: PendingHeroStatus[],
+) {
+  const { skill } = pending
   const spec = HERO[hero.kind].skills[skill]
   const scale = heroScale(hero).skill
   const radius = spec.radius ?? 0
-  const point = { x, z }
+  const point = { x: pending.x, z: pending.z }
+  const origin = { x: pending.originX, z: pending.originZ }
+  const isLine = spec.shape === 'line'
+  const lineLength = spec.length ?? spec.range
+  const lineWidth = spec.width ?? 1.4
+  const limit = skillUnitLimit(skill)
 
   if (spec.unitDamage !== undefined || spec.slow !== undefined) {
-    for (const unit of enemyUnitsInRadius(state, hero.side, point, radius)) {
+    const units = isLine
+      ? enemyUnitsInLine(state, hero.side, origin, point, lineLength, lineWidth, limit)
+      : enemyUnitsInRadius(state, hero.side, point, radius, limit)
+    for (const unit of units) {
       const amount = quantize((spec.unitDamage ?? 0) * scale)
       if (amount <= 0 && spec.slow === undefined) continue
       damage.push({
@@ -326,20 +488,32 @@ function castSkill(state: GameState, hero: Hero, skill: HeroSkill, x: number, z:
     }
   }
 
-  const enemyHero = enemyHeroInRadius(state, hero.side, point, radius)
+  const enemyHero = isLine
+    ? enemyHeroInLine(state, hero.side, origin, point, lineLength, lineWidth)
+    : radius > 0 ? enemyHeroInRadius(state, hero.side, point, radius) : null
   if (enemyHero) {
     if (spec.heroDamage !== undefined) {
       const amount = quantize(spec.heroDamage * scale)
       if (amount > 0) damage.push({ target: { type: 'hero', hero: enemyHero }, amount, sourceSide: hero.side })
     }
-    if (spec.attackDelay !== undefined) {
-      enemyHero.nextAttack = Math.max(enemyHero.nextAttack, state.tick + Math.max(1, Math.round(spec.attackDelay * TICK_RATE)))
+    if (spec.stun !== undefined) {
+      statuses.push({ hero: enemyHero, stunUntil: state.tick + Math.max(1, Math.round(spec.stun * TICK_RATE)) })
+    }
+    if (spec.heroSlow !== undefined) {
+      statuses.push({
+        hero: enemyHero,
+        slowUntil: state.tick + Math.max(1, Math.round(spec.heroSlow.seconds * TICK_RATE)),
+        slowFactor: spec.heroSlow.factor,
+      })
     }
   }
 
   if (spec.structureDamage !== undefined) {
     for (const target of enemyStructures(state, hero.side)) {
-      if (pointDistance({ x: target.x, z: 0 }, point) > radius + EPSILON) continue
+      const hit = isLine
+        ? pointInLine(origin, point, hero.side, lineLength, lineWidth, { x: target.x, z: 0 }).hit
+        : pointDistance({ x: target.x, z: 0 }, point) <= radius + EPSILON
+      if (!hit) continue
       const amount = structureAmount(state, spec.structureDamage * scale, target.type === 'keep')
       if (amount > 0) damage.push({ target, amount, sourceSide: hero.side })
     }
@@ -351,7 +525,6 @@ function castSkill(state: GameState, hero: Hero, skill: HeroSkill, x: number, z:
       .filter(unit => unit.side === hero.side && unit.hp > 0 && pointDistance(unit, point) <= radius + EPSILON)
       .sort((a, b) => a.id - b.id)
     for (const unit of allies) unit.hp = quantize(Math.min(unit.maxHp, unit.hp + healAmount))
-    if (pointDistance(hero, point) <= radius + EPSILON) hero.hp = quantize(Math.min(hero.maxHp, hero.hp + healAmount))
   }
 
   if (spec.turretRepair !== undefined) {
@@ -361,6 +534,117 @@ function castSkill(state: GameState, hero: Hero, skill: HeroSkill, x: number, z:
       turret.hp = quantize(Math.min(turret.maxHp, turret.hp + repairAmount))
     }
   }
+
+  if (spec.shield !== undefined) {
+    const shieldAmount = quantize(spec.shield * scale)
+    const until = state.tick + Math.max(1, Math.round((spec.shieldSeconds ?? 4) * TICK_RATE))
+    hero.shield = Math.max(hero.shield ?? 0, shieldAmount)
+    hero.shieldUntil = Math.max(hero.shieldUntil ?? 0, until)
+  }
+
+  if (spec.guard !== undefined) {
+    const until = state.tick + Math.max(1, Math.round(spec.guard.seconds * TICK_RATE))
+    hero.guardUntil = Math.max(hero.guardUntil ?? 0, until)
+    hero.guardFactor = Math.min(hero.guardFactor ?? 1, spec.guard.factor)
+  }
+
+  if (spec.taunt !== undefined) {
+    const until = state.tick + Math.max(1, Math.round(spec.taunt.seconds * TICK_RATE))
+    hero.tauntUntil = Math.max(hero.tauntUntil ?? 0, until)
+    hero.tauntRadius = Math.max(hero.tauntRadius ?? 0, spec.taunt.radius)
+  }
+
+  if (spec.empower !== undefined) {
+    const until = state.tick + Math.max(1, Math.round(spec.empower.seconds * TICK_RATE))
+    hero.empowerUntil = Math.max(hero.empowerUntil ?? 0, until)
+    hero.empowerBonus = Math.max(hero.empowerBonus ?? 0, spec.empower.bonus)
+  }
+
+  if (spec.zone !== undefined) {
+    const zSpec = spec.zone
+    const duration = Math.max(1, Math.round(zSpec.seconds * TICK_RATE))
+    const zone: HeroZone = {
+      id: state.nextId++,
+      side: hero.side,
+      kind: hero.kind,
+      skill,
+      x: pending.x,
+      z: pending.z,
+      radius,
+      until: state.tick + duration,
+      nextPulseAt: state.tick + TICK_RATE,
+      ...(zSpec.pulse ? {
+        unitDamage: quantize(zSpec.pulse.unitDamage * scale),
+        heroDamage: quantize(zSpec.pulse.heroDamage * scale),
+      } : {}),
+      ...(zSpec.slowUnits ? { slowUnits: true } : {}),
+      ...(zSpec.heroSlow ? { heroSlow: { factor: zSpec.heroSlow.factor } } : {}),
+      ...(zSpec.rootOnEnter !== undefined ? { rootOnEnter: zSpec.rootOnEnter } : {}),
+      ...(zSpec.vision !== undefined ? { vision: zSpec.vision } : {}),
+      ...(zSpec.sentry ? { sentry: true } : {}),
+    }
+    state.heroZones.push(zone)
+  }
+}
+
+function stepHeroZones(state: GameState) {
+  if (!state.heroZones.length) return
+  const damage: HeroDamageIntent[] = []
+  const statuses: PendingHeroStatus[] = []
+  for (const zone of state.heroZones) {
+    const point = { x: zone.x, z: zone.z }
+    const limit = skillUnitLimit(zone.skill)
+    if (state.tick < zone.until) {
+      if (zone.slowUnits) {
+        for (const unit of enemyUnitsInRadius(state, zone.side, point, zone.radius, limit)) {
+          unit.slowUntil = Math.max(unit.slowUntil, state.tick + 2)
+        }
+      }
+      const enemyHero = enemyHeroInRadius(state, zone.side, point, zone.radius)
+      if (enemyHero) {
+        if (zone.heroSlow) {
+          statuses.push({ hero: enemyHero, slowUntil: state.tick + 2, slowFactor: zone.heroSlow.factor })
+        }
+        if (zone.rootOnEnter !== undefined && !zone.rooted) {
+          zone.rooted = true
+          statuses.push({ hero: enemyHero, stunUntil: state.tick + Math.max(1, Math.round(zone.rootOnEnter * TICK_RATE)) })
+        }
+      }
+    }
+    if (state.tick >= zone.nextPulseAt && state.tick <= zone.until && (zone.unitDamage || zone.heroDamage)) {
+      zone.nextPulseAt += TICK_RATE
+      if (zone.sentry) {
+        const nearestUnit = enemyUnitsInRadius(state, zone.side, point, zone.radius, 1)[0] ?? null
+        const enemyHero = enemyHeroInRadius(state, zone.side, point, zone.radius)
+        const unitGap = nearestUnit ? pointDistance(nearestUnit, point) : Infinity
+        const heroGap = enemyHero ? pointDistance(enemyHero, point) : Infinity
+        if (enemyHero && (!nearestUnit || heroGap <= unitGap + EPSILON)) {
+          if (zone.heroDamage) damage.push({ target: { type: 'hero', hero: enemyHero }, amount: zone.heroDamage, sourceSide: zone.side })
+        } else if (nearestUnit && zone.unitDamage) {
+          damage.push({ target: { type: 'unit', unit: nearestUnit }, amount: zone.unitDamage, sourceSide: zone.side })
+        }
+      } else {
+        if (zone.unitDamage) {
+          for (const unit of enemyUnitsInRadius(state, zone.side, point, zone.radius, limit)) {
+            damage.push({ target: { type: 'unit', unit }, amount: zone.unitDamage, sourceSide: zone.side })
+          }
+        }
+        if (zone.heroDamage) {
+          const enemyHero = enemyHeroInRadius(state, zone.side, point, zone.radius)
+          if (enemyHero) damage.push({ target: { type: 'hero', hero: enemyHero }, amount: zone.heroDamage, sourceSide: zone.side })
+        }
+      }
+    }
+  }
+  applyHeroDamage(state, damage)
+  applyPendingStatuses(state, statuses)
+  state.heroZones = state.heroZones.filter(zone => zone.until > state.tick)
+}
+
+function makePendingCast(state: GameState, hero: Hero, skill: HeroSkill, x: number, z: number): HeroPendingCast {
+  const spec = HERO[hero.kind].skills[skill]
+  const delay = !spec.dash && spec.windup ? Math.max(1, Math.round(spec.windup * TICK_RATE)) : 1
+  return { skill, x, z, originX: hero.x, originZ: hero.z, resolveAt: state.tick + delay }
 }
 
 type FocusTarget =
@@ -400,6 +684,7 @@ export function applyHeroCommand(
   if (state.winner !== null) return reject('The match is over.')
   const hero = state.heroes[side]
   if (hero.hp <= 0) return reject('Your hero is respawning.')
+  if (isHeroStunned(hero, state.tick)) return reject('Stunned.')
   if (command.type === 'hero-move' || command.type === 'hero-stop') {
     const destination = command.type === 'hero-stop' ? hero : command
     if (!validPoint(destination.x, destination.z)) return reject('Target is outside the field.')
@@ -449,6 +734,20 @@ export function applyHeroCommand(
   if (hero.cooldowns[command.skill] > state.tick) return reject(`${spec.name} is on cooldown.`)
   delete hero.focus
   delete hero.recallUntil
+  if (spec.range === 0) {
+    delete hero.castIntent
+    hero.cooldowns[command.skill] = state.tick + Math.max(1, Math.round(spec.cooldown * TICK_RATE))
+    hero.pendingCast = makePendingCast(state, hero, command.skill, hero.x, hero.z)
+    if (spec.selfRoot) hero.destination = { x: hero.x, z: hero.z }
+    return ok
+  }
+  if (spec.dash) {
+    const landing = clampDashTarget(hero, { x, z }, spec.range)
+    delete hero.castIntent
+    hero.cooldowns[command.skill] = state.tick + Math.max(1, Math.round(spec.cooldown * TICK_RATE))
+    hero.pendingCast = makePendingCast(state, hero, command.skill, landing.x, landing.z)
+    return ok
+  }
   if (pointDistance(hero, { x, z }) > spec.range + EPSILON) {
     hero.castIntent = { skill: command.skill, x, z }
     hero.destination = { x, z }
@@ -456,13 +755,15 @@ export function applyHeroCommand(
   }
   delete hero.castIntent
   hero.cooldowns[command.skill] = state.tick + Math.max(1, Math.round(spec.cooldown * TICK_RATE))
-  hero.pendingCast = { skill: command.skill, x, z }
+  hero.pendingCast = makePendingCast(state, hero, command.skill, x, z)
+  if (spec.selfRoot) hero.destination = { x: hero.x, z: hero.z }
   return ok
 }
 
 function moveHero(state: GameState, hero: Hero) {
   const haste = hero.hasteUntil !== undefined && hero.hasteUntil > state.tick ? HERO_HASTE_MULTIPLIER : 1
-  const step = HERO[hero.kind].speed * haste / TICK_RATE
+  const slow = isHeroSlowed(hero, state.tick) ? (hero.slowFactor ?? 1) : 1
+  const step = HERO[hero.kind].speed * haste * slow / TICK_RATE
   const dx = hero.destination.x - hero.x
   const dz = hero.destination.z - hero.z
   const distance = Math.hypot(dx, dz)
@@ -504,7 +805,8 @@ function chooseBasicTarget(state: GameState, hero: Hero): BasicTarget | null {
 
 function basicDamage(state: GameState, hero: Hero, target: BasicTarget) {
   const attack = HERO[hero.kind].attack
-  const scaled = attack.damage * heroScale(hero).attack
+  const empower = hero.empowerUntil !== undefined && hero.empowerUntil > state.tick ? 1 + (hero.empowerBonus ?? 0) : 1
+  const scaled = attack.damage * heroScale(hero).attack * empower
   if (target.type === 'unit' || target.type === 'hero') return scaled
   return structureAmount(state, scaled * attack.structure, target.type === 'keep')
 }
@@ -520,34 +822,70 @@ function respawnHero(state: GameState, hero: Hero) {
   delete hero.focus
   delete hero.castIntent
   delete hero.recallUntil
+  clearHeroStatuses(hero)
   hero.nextAttack = state.tick + TICK_RATE
   emit(state, 'heroRespawn', `${HERO[hero.kind].name} returns to the field`, hero.side, spawn.x, spawn.z)
+}
+
+function expireHeroBuffs(state: GameState, hero: Hero) {
+  if (hero.hasteUntil !== undefined && state.tick >= hero.hasteUntil) delete hero.hasteUntil
+  if (hero.stunUntil !== undefined && state.tick >= hero.stunUntil) delete hero.stunUntil
+  if (hero.slowUntil !== undefined && state.tick >= hero.slowUntil) {
+    delete hero.slowUntil
+    delete hero.slowFactor
+  }
+  if (hero.shieldUntil !== undefined && state.tick >= hero.shieldUntil) {
+    delete hero.shield
+    delete hero.shieldUntil
+  }
+  if (hero.guardUntil !== undefined && state.tick >= hero.guardUntil) {
+    delete hero.guardUntil
+    delete hero.guardFactor
+  }
+  if (hero.tauntUntil !== undefined && state.tick >= hero.tauntUntil) {
+    delete hero.tauntUntil
+    delete hero.tauntRadius
+  }
+  if (hero.empowerUntil !== undefined && state.tick >= hero.empowerUntil) {
+    delete hero.empowerUntil
+    delete hero.empowerBonus
+  }
 }
 
 export function stepHeroes(state: GameState): void {
   if (state.winner !== null || !state.heroes) return
   for (const hero of state.heroes) {
     if (hero.hp <= 0 && hero.respawnAt > 0 && state.tick >= hero.respawnAt) respawnHero(state, hero)
+    if (hero.hp > 0) expireHeroBuffs(state, hero)
   }
 
   const skillDamage: HeroDamageIntent[] = []
+  const skillStatuses: PendingHeroStatus[] = []
   for (const side of SIDES) {
     const hero = state.heroes[side]
     const pending = hero.pendingCast
-    if (!pending) continue
+    if (!pending || state.tick < pending.resolveAt) continue
     delete hero.pendingCast
     if (hero.hp <= 0) continue
     const spec = HERO[hero.kind].skills[pending.skill]
+    if (spec.dash) {
+      hero.x = pending.x
+      hero.z = pending.z
+      hero.destination = { x: pending.x, z: pending.z }
+    }
     hero.strike = { x: pending.x, z: pending.z, tick: state.tick }
     emit(state, 'heroSkill', `${HERO[hero.kind].name} casts ${spec.name}`, side, pending.x, pending.z)
-    castSkill(state, hero, pending.skill, pending.x, pending.z, skillDamage)
+    castSkill(state, hero, pending, skillDamage, skillStatuses)
   }
   applyHeroDamage(state, skillDamage)
+  applyPendingStatuses(state, skillStatuses)
+  if (state.winner !== null) return
+
+  stepHeroZones(state)
   if (state.winner !== null) return
 
   for (const hero of state.heroes) {
-    if (hero.hp <= 0) continue
-    if (hero.hasteUntil !== undefined && state.tick >= hero.hasteUntil) delete hero.hasteUntil
+    if (hero.hp <= 0 || isHeroStunned(hero, state.tick)) continue
     if (hero.recallUntil !== undefined && state.tick >= hero.recallUntil) {
       const spawn = heroSpawn(hero.side)
       hero.x = spawn.x
@@ -562,7 +900,8 @@ export function stepHeroes(state: GameState): void {
   }
 
   for (const hero of state.heroes) {
-    if (hero.hp <= 0 || hero.recallUntil !== undefined) continue
+    if (hero.hp <= 0 || hero.recallUntil !== undefined || isHeroStunned(hero, state.tick)) continue
+    const rooted = Boolean(hero.pendingCast && HERO[hero.kind].skills[hero.pendingCast.skill].selfRoot)
     const attackRange = HERO[hero.kind].attack.range
     let focused: FocusTarget | null = null
     if (hero.focus) {
@@ -576,7 +915,7 @@ export function stepHeroes(state: GameState): void {
         hero.destination = { x: hero.x, z: hero.z }
       }
     }
-    moveHero(state, hero)
+    if (!rooted) moveHero(state, hero)
     if (focused && pointDistance(hero, focused) <= attackRange + EPSILON) {
       hero.destination = { x: hero.x, z: hero.z }
     }
@@ -587,7 +926,7 @@ export function stepHeroes(state: GameState): void {
         delete hero.castIntent
       } else if (pointDistance(hero, intent) <= spec.range + EPSILON) {
         hero.cooldowns[intent.skill] = state.tick + Math.max(1, Math.round(spec.cooldown * TICK_RATE))
-        hero.pendingCast = { skill: intent.skill, x: intent.x, z: intent.z }
+        hero.pendingCast = makePendingCast(state, hero, intent.skill, intent.x, intent.z)
         hero.destination = { x: hero.x, z: hero.z }
         delete hero.castIntent
       }
@@ -597,7 +936,14 @@ export function stepHeroes(state: GameState): void {
   const damage: HeroDamageIntent[] = []
   for (const side of SIDES) {
     const hero = state.heroes[side]
-    if (hero.hp <= 0 || hero.recallUntil !== undefined || hero.nextAttack > state.tick || hero.strike?.tick === state.tick) continue
+    if (
+      hero.hp <= 0
+      || hero.recallUntil !== undefined
+      || isHeroStunned(hero, state.tick)
+      || hero.pendingCast
+      || hero.nextAttack > state.tick
+      || hero.strike?.tick === state.tick
+    ) continue
     let target: BasicTarget | null = null
     if (hero.focus) {
       const focused = resolveFocusTarget(state, hero, visionFor(state, side))
@@ -619,6 +965,10 @@ export function stepHeroes(state: GameState): void {
     }
     if (!target) continue
     const amount = quantize(basicDamage(state, hero, target))
+    if (hero.empowerUntil !== undefined && hero.empowerUntil > state.tick) {
+      delete hero.empowerUntil
+      delete hero.empowerBonus
+    }
     if (amount > 0) {
       if (target.type === 'unit') damage.push({ target: { type: 'unit', unit: target.unit }, amount, sourceSide: side })
       else if (target.type === 'hero') damage.push({ target: { type: 'hero', hero: target.hero }, amount, sourceSide: side })

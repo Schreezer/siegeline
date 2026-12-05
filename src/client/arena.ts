@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { KEEP_X, TURRET_NAMES, UNIT, direction as sideDirection } from '../game/catalog.js'
-import { HERO, HERO_DEPTH } from '../game/heroes.js'
+import { HERO, HERO_DEPTH, lineDirection } from '../game/heroes.js'
 import type { HeroView, MatchView } from '../game/protocol.js'
 import type { GameEvent, HeroPoint, Side, Strike, TurretSlot, Unit } from '../game/types.js'
 import type { DecorationName } from './asset-manifest.js'
@@ -452,6 +452,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     syncBombards(view)
     fieldFog.update(view.visibility, inMatch && view.winner === null)
     syncHeroes(view, reset)
+    heroEffects.overlays(view)
     dirty = true
     if (inMatch && (view.units.length || view.heroes)) animatedUntil = performance.now() + 280
     latest = view
@@ -587,7 +588,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     const aimTarget = heroAim
       ? (hovered && { x: clamp(hovered.x, -KEEP_X, KEEP_X), z: clamp(hovered.z, -HERO_DEPTH, HERO_DEPTH) })
       : ownIntent
-    heroEffects.aim(preview, local?.motion.pose, aimTarget, Boolean(ownIntent))
+    heroEffects.aim(preview, local?.motion.pose, aimTarget, Boolean(ownIntent), latest?.side ?? 0)
     heroEffects.markers(focusPoint, recalling, time)
     const easing = 1 - Math.exp(-delta / 55)
     for (const { figure, group, model, health, targetX, targetZ, unit, hit } of units.values()) {
@@ -798,6 +799,43 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
       const size = UNIT[unit.kind].slots + 3
       ctx.fillRect(position.x - size / 2, position.y, size, size)
     }
+    function lineRect(origin: HeroPoint, to: HeroPoint, side: Side, length: number, width: number) {
+      const { ux, uz } = lineDirection(origin, to, side)
+      const px = -uz * (width / 2)
+      const pz = ux * (width / 2)
+      const corners = [
+        screen(origin.x + px, origin.z + pz),
+        screen(origin.x + ux * length + px, origin.z + uz * length + pz),
+        screen(origin.x + ux * length - px, origin.z + uz * length - pz),
+        screen(origin.x - px, origin.z - pz),
+      ]
+      ctx!.beginPath()
+      ctx!.moveTo(corners[0].x, corners[0].y)
+      for (let i = 1; i < 4; i++) ctx!.lineTo(corners[i].x, corners[i].y)
+      ctx!.closePath()
+    }
+    for (const zone of view.heroZones) {
+      ctx.beginPath()
+      circle(zone.x, zone.z, zone.radius)
+      ctx.fillStyle = zone.side === view.side ? 'rgba(132, 212, 181, 0.18)' : 'rgba(255, 107, 87, 0.18)'
+      ctx.fill()
+      ctx.strokeStyle = zone.side === view.side ? 'rgba(132, 212, 181, 0.7)' : 'rgba(255, 107, 87, 0.7)'
+      ctx.stroke()
+    }
+    for (const side of [0, 1] as const) {
+      const windup = view.heroes?.[side]?.windup
+      if (!windup) continue
+      if (windup.shape === 'line' && windup.originX !== undefined && windup.originZ !== undefined) {
+        lineRect({ x: windup.originX, z: windup.originZ }, windup, side, windup.length ?? 10, windup.width ?? 1.4)
+      } else {
+        ctx.beginPath()
+        circle(windup.x, windup.z, windup.radius ?? 1)
+      }
+      ctx.fillStyle = side === view.side ? 'rgba(240, 209, 150, 0.25)' : 'rgba(255, 107, 87, 0.28)'
+      ctx.fill()
+      ctx.strokeStyle = side === view.side ? '#f0d196' : '#ff6b57'
+      ctx.stroke()
+    }
     const ownHero = view.heroes?.[view.side]
     if (ownHero?.focusPoint) {
       ctx.beginPath()
@@ -808,11 +846,20 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
     const intent = !heroAim && ownHero && ownHero.hp > 0 ? ownHero.castIntent : undefined
     const preview = heroAim ?? (intent && ownHero ? heroAimPreview(ownHero.kind, HERO[ownHero.kind].skills[intent.skill]) : null)
     if (preview && local) {
-      ctx.beginPath()
-      circle(local.pose.x, local.pose.z, preview.range)
-      ctx.strokeStyle = '#f0d196'
-      ctx.stroke()
-      if (intent) {
+      if (preview.range > 0) {
+        ctx.beginPath()
+        circle(local.pose.x, local.pose.z, preview.range)
+        ctx.strokeStyle = '#f0d196'
+        ctx.stroke()
+      }
+      const aimPoint = heroAim ? hovered : intent
+      if (preview.shape === 'line' && aimPoint) {
+        lineRect(local.pose, aimPoint, view.side, preview.length ?? preview.range, preview.width ?? 1.4)
+        ctx.fillStyle = 'rgba(240, 209, 150, 0.22)'
+        ctx.fill()
+        ctx.strokeStyle = '#f0d196'
+        ctx.stroke()
+      } else if (intent) {
         ctx.beginPath()
         circle(intent.x, intent.z, preview.radius)
         ctx.strokeStyle = '#f0d196'

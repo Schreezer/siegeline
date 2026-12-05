@@ -15,6 +15,29 @@ export type HeroKind = typeof HERO_KINDS[number]
 export type HeroSkill = 0 | 1 | 2 | 3
 export interface HeroPoint { x: number; z: number }
 export type HeroFocus = { type: 'hero' } | { type: 'unit'; id: number }
+export interface HeroPendingCast extends HeroPoint {
+  skill: HeroSkill
+  originX: number
+  originZ: number
+  resolveAt: number
+}
+export interface HeroZone extends HeroPoint {
+  id: number
+  side: Side
+  kind: HeroKind
+  skill: HeroSkill
+  radius: number
+  until: number
+  nextPulseAt: number
+  unitDamage?: number
+  heroDamage?: number
+  slowUnits?: boolean
+  heroSlow?: { factor: number }
+  rootOnEnter?: number
+  rooted?: boolean
+  vision?: number
+  sentry?: boolean
+}
 export interface Hero extends HeroPoint {
   side: Side
   kind: HeroKind
@@ -26,12 +49,23 @@ export interface Hero extends HeroPoint {
   moveSequence: number
   respawnAt: number
   cooldowns: [number, number, number, number]
-  pendingCast?: HeroPoint & { skill: HeroSkill }
+  pendingCast?: HeroPendingCast
   castIntent?: HeroPoint & { skill: HeroSkill }
   focus?: HeroFocus
   lastHurtAt: number
   recallUntil?: number
   hasteUntil?: number
+  stunUntil?: number
+  slowUntil?: number
+  slowFactor?: number
+  shield?: number
+  shieldUntil?: number
+  guardUntil?: number
+  guardFactor?: number
+  tauntUntil?: number
+  tauntRadius?: number
+  empowerUntil?: number
+  empowerBonus?: number
   nextAttack: number
   strike?: Strike
 }
@@ -155,6 +189,7 @@ export interface GameState {
   keeps: Pair<Keep>
   turrets: Pair<[Turret, Turret, Turret]>
   heroes: Pair<Hero> | null
+  heroZones: HeroZone[]
   units: Unit[]
   events: GameEvent[]
   effects: PendingAbility[]

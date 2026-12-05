@@ -51,12 +51,12 @@ test('walk-to-cast walks toward target, converts to pendingCast in range, and st
   const vanguard = placeHero(state, 0, 0, 0)
   placeHero(state, 1, 55, 0)
 
-  // Skill 0 range is 5.5; target is at x = 8 (2.5 units out of range).
-  assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 0, x: 8, z: 0 }).ok, true)
-  assert.deepEqual(vanguard.castIntent, { skill: 0, x: 8, z: 0 })
-  assert.deepEqual(vanguard.destination, { x: 8, z: 0 })
+  // Skill 1 (Oathbreak Slam) range is 3; target is at x = 6 (3 units out of range).
+  assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 1, x: 6, z: 0 }).ok, true)
+  assert.deepEqual(vanguard.castIntent, { skill: 1, x: 6, z: 0 })
+  assert.deepEqual(vanguard.destination, { x: 6, z: 0 })
   assert.equal(vanguard.pendingCast, undefined)
-  assert.equal(vanguard.cooldowns[0], 0)
+  assert.equal(vanguard.cooldowns[1], 0)
 
   // Walk until in range; cooldown must remain 0 until conversion tick.
   let convertedAt = 0
@@ -67,63 +67,70 @@ test('walk-to-cast walks toward target, converts to pendingCast in range, and st
       convertedAt = state.tick
       break
     }
-    assert.equal(vanguard.cooldowns[0], 0)
+    assert.equal(vanguard.cooldowns[1], 0)
     assert.ok(vanguard.castIntent)
   }
   assert.ok(convertedAt > 10)
   assert.equal(vanguard.castIntent, undefined)
-  assert.deepEqual(vanguard.pendingCast, { skill: 0, x: 8, z: 0 })
-  assert.equal(vanguard.cooldowns[0], convertedAt + HERO.vanguard.skills[0].cooldown * TICK_RATE)
+  const pending = hero(state, 0).pendingCast
+  assert.ok(pending)
+  assert.equal(pending.skill, 1)
+  assert.equal(pending.x, 6)
+  assert.equal(pending.z, 0)
+  assert.equal(vanguard.cooldowns[1], convertedAt + HERO.vanguard.skills[1].cooldown * TICK_RATE)
   assert.deepEqual(vanguard.destination, { x: vanguard.x, z: vanguard.z })
 
-  // Next tick resolves the pendingCast.
-  state.tick++
-  stepHeroes(state)
+  // Step through windup until resolveAt.
+  const resolveAt = pending.resolveAt
+  while (state.tick < resolveAt) {
+    state.tick++
+    stepHeroes(state)
+  }
   assert.equal(vanguard.pendingCast, undefined)
-  assert.ok(state.events.some(event => event.kind === 'heroSkill' && event.side === 0 && event.x === 8))
+  assert.ok(state.events.some(event => event.kind === 'heroSkill' && event.side === 0 && event.x === 6))
 })
 
 test('castIntent is cancelled by move, stop, attack, recall, another skill, or death', () => {
-  const state = heroGame('vanguard')
+  const state = heroGame('arcanist')
   state.tick = 5
   silenceTurrets(state)
-  const vanguard = placeHero(state, 0, 0, 0)
+  const arcanist = placeHero(state, 0, 0, 0)
   placeHero(state, 1, 55, 0)
 
   const arm = () => {
     assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 0, x: 15, z: 0 }).ok, true)
-    assert.ok(vanguard.castIntent)
+    assert.ok(arcanist.castIntent)
   }
 
   arm()
   assert.equal(applyCommand(state, 0, { type: 'hero-move', x: -5, z: 0, sequence: 1 }).ok, true)
-  assert.equal(vanguard.castIntent, undefined)
+  assert.equal(arcanist.castIntent, undefined)
 
   arm()
   // Stale move sequence must not cancel intent.
   assert.equal(applyCommand(state, 0, { type: 'hero-move', x: -5, z: 0, sequence: 1 }).ok, true)
-  assert.ok(vanguard.castIntent)
+  assert.ok(arcanist.castIntent)
   assert.equal(applyCommand(state, 0, { type: 'hero-stop', sequence: 2 }).ok, true)
-  assert.equal(vanguard.castIntent, undefined)
+  assert.equal(arcanist.castIntent, undefined)
 
   arm()
   assert.equal(applyCommand(state, 0, { type: 'hero-attack', x: 10, z: 0, sequence: 3 }).ok, true)
-  assert.equal(vanguard.castIntent, undefined)
+  assert.equal(arcanist.castIntent, undefined)
 
   arm()
   assert.equal(applyCommand(state, 0, { type: 'hero-recall' }).ok, true)
-  assert.equal(vanguard.castIntent, undefined)
+  assert.equal(arcanist.castIntent, undefined)
 
   arm()
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 1, x: 20, z: 0 }).ok, true)
-  assert.deepEqual(vanguard.castIntent, { skill: 1, x: 20, z: 0 })
+  assert.deepEqual(arcanist.castIntent, { skill: 1, x: 20, z: 0 })
 
   // Death cancels castIntent.
-  vanguard.hp = 10
+  arcanist.hp = 10
   addUnit(state, 1, 'footman', 1)
   stepCombat(state)
-  assert.equal(vanguard.hp, 0)
-  assert.equal(vanguard.castIntent, undefined)
+  assert.equal(arcanist.hp, 0)
+  assert.equal(arcanist.castIntent, undefined)
 })
 
 test('hero-attack picks visible enemy hero or unit, ignores fogged targets, chases, focuses over closer units, and clears on death', () => {
@@ -326,8 +333,8 @@ test('matchView exposes focusPoint/castIntent only to owner and recalling to vie
 
   // Left focuses visible enemy unit and right starts recalling + has castIntent/cooldowns.
   assert.equal(applyCommand(state, 0, { type: 'hero-attack', x: 6, z: 1, sequence: 1 }).ok, true)
-  assert.equal(applyCommand(state, 1, { type: 'hero-skill', skill: 0, x: -40, z: 0 }).ok, true)
-  right.cooldowns[1] = 99
+  assert.equal(applyCommand(state, 1, { type: 'hero-skill', skill: 1, x: -40, z: 0 }).ok, true)
+  right.cooldowns[0] = 99
   right.recallUntil = state.tick + 20
 
   const leftView = matchView(state, 0)
@@ -348,7 +355,7 @@ test('matchView exposes focusPoint/castIntent only to owner and recalling to vie
   // Right view sees own castIntent, does not see left's focus/castIntent.
   left.castIntent = { skill: 2, x: 25, z: 0 }
   const rightView = matchView(state, 1)
-  assert.deepEqual(rightView.heroes?.[1]?.castIntent, { skill: 0, x: -40, z: 0 })
+  assert.deepEqual(rightView.heroes?.[1]?.castIntent, { skill: 1, x: -40, z: 0 })
   assert.equal(rightView.heroes?.[0]?.castIntent, undefined)
   assert.equal(rightView.heroes?.[0]?.focusPoint, undefined)
   assert.equal(rightView.heroes?.[0]?.recalling, undefined)

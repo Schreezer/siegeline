@@ -2,10 +2,10 @@ import { writeFileSync } from 'node:fs'
 import { createBot } from '../src/game/bot.js'
 import { DIFFICULTIES, type Difficulty } from '../src/game/difficulty.js'
 import { MAX_TICKS, PHASE_NAMES, SIDES, TICK_RATE, otherSide } from '../src/game/catalog.js'
-import { HERO, heroBountyGold, heroScale } from '../src/game/heroes.js'
+import { HERO, heroBountyGold, heroScale, pointInLine } from '../src/game/heroes.js'
 import { keepDamageDealt } from '../src/game/outcome.js'
 import { createGame, stepGame } from '../src/game/sim.js'
-import { HERO_KINDS, type HeroKind, type HeroPoint, type HeroSkill, type MatchEnd, type Pair, type Phase, type Side } from '../src/game/types.js'
+import { HERO_KINDS, type HeroKind, type HeroPendingCast, type HeroPoint, type MatchEnd, type Pair, type Phase, type Side } from '../src/game/types.js'
 
 const EPSILON = .0001
 const LEVEL_CHECK_5M = 5 * 60 * TICK_RATE
@@ -177,14 +177,21 @@ function runMatch(
       ? [{ x: state.heroes[0].x, z: state.heroes[0].z }, { x: state.heroes[1].x, z: state.heroes[1].z }]
       : [{ x: 0, z: 0 }, { x: 0, z: 0 }]
     const prevNextAttack: [number, number] = state.heroes ? [state.heroes[0].nextAttack, state.heroes[1].nextAttack] : [0, 0]
-    const pending: [({ skill: HeroSkill } & HeroPoint) | null, ({ skill: HeroSkill } & HeroPoint) | null] = state.heroes
+    const prevEmpower: [number, number] = state.heroes
       ? [
-          prevAlive[0] && state.heroes[0].pendingCast ? { ...state.heroes[0].pendingCast } : null,
-          prevAlive[1] && state.heroes[1].pendingCast ? { ...state.heroes[1].pendingCast } : null,
+          state.heroes[0].empowerUntil && state.heroes[0].empowerUntil > before ? (state.heroes[0].empowerBonus ?? 0) : 0,
+          state.heroes[1].empowerUntil && state.heroes[1].empowerUntil > before ? (state.heroes[1].empowerBonus ?? 0) : 0,
+        ]
+      : [0, 0]
+    const nextTick = before + 1
+    const resolving: [HeroPendingCast | null, HeroPendingCast | null] = state.heroes
+      ? [
+          prevAlive[0] && state.heroes[0].pendingCast && state.heroes[0].pendingCast.resolveAt <= nextTick ? { ...state.heroes[0].pendingCast } : null,
+          prevAlive[1] && state.heroes[1].pendingCast && state.heroes[1].pendingCast.resolveAt <= nextTick ? { ...state.heroes[1].pendingCast } : null,
         ]
       : [null, null]
     if (state.heroes) {
-      for (const side of SIDES) if (pending[side]) casts[side]++
+      for (const side of SIDES) if (resolving[side]) casts[side]++
     }
     stepGame(state)
     const elapsed = Math.max(1, state.tick - before)
@@ -196,13 +203,10 @@ function runMatch(
       const didBasicAttack: [boolean, boolean] = [false, false]
       for (const side of SIDES) {
         const hero = state.heroes[side]
-        const other = otherSide(side)
         const interval = Math.max(1, Math.round(HERO[hero.kind].attack.interval * TICK_RATE))
-        const otherCast = pending[other]
-        const delayedByOther = Boolean(otherCast && HERO[state.heroes[other].kind].skills[otherCast.skill].attackDelay !== undefined)
-        const attacked = !pending[side] && (
+        const attacked = !resolving[side] && (
           (hero.hp > 0 && hero.strike?.tick === tick) ||
-          (prevAlive[side] && hero.hp <= 0 && prevNextAttack[side] <= tick && hero.nextAttack === tick + interval && !delayedByOther)
+          (prevAlive[side] && hero.hp <= 0 && prevNextAttack[side] <= tick && hero.nextAttack === tick + interval)
         )
         if (attacked) {
           didBasicAttack[side] = true
@@ -216,28 +220,22 @@ function runMatch(
         const other = otherSide(side)
         deaths[side]++
         bountyGold[other] += heroBountyGold(prevLevel[side])
-        let effectiveHp = prevHp[side]
-        const selfCast = pending[side]
-        if (selfCast) {
-          const selfSpec = HERO[hero.kind].skills[selfCast.skill]
-          if (selfSpec.heal !== undefined && Math.hypot(prevPos[side].x - selfCast.x, prevPos[side].z - selfCast.z) <= (selfSpec.radius ?? 0) + EPSILON) {
-            effectiveHp = Math.min(hero.maxHp, effectiveHp + selfSpec.heal * heroScale({ level: prevLevel[side] }).skill)
-          }
-        }
+        const effectiveHp = prevHp[side]
         const killer = state.heroes[other]
-        const killerCast = pending[other]
+        const killerCast = resolving[other]
         let killedByHero = false
         if (killerCast) {
           const spec = HERO[killer.kind].skills[killerCast.skill]
           const scaledDamage = spec.heroDamage !== undefined ? spec.heroDamage * heroScale({ level: prevLevel[other] }).skill : 0
-          if (scaledDamage > 0
-            && Math.hypot(prevPos[side].x - killerCast.x, prevPos[side].z - killerCast.z) <= (spec.radius ?? 0) + EPSILON
-            && effectiveHp <= scaledDamage + EPSILON) {
+          const hit = spec.shape === 'line'
+            ? pointInLine({ x: killerCast.originX, z: killerCast.originZ }, killerCast, other, spec.length ?? spec.range, spec.width ?? 1.4, prevPos[side]).hit
+            : Math.hypot(prevPos[side].x - killerCast.x, prevPos[side].z - killerCast.z) <= (spec.radius ?? 0) + EPSILON
+          if (scaledDamage > 0 && hit && effectiveHp <= scaledDamage + EPSILON) {
             killedByHero = true
           }
         } else if (didBasicAttack[other]) {
           const atk = HERO[killer.kind].attack
-          const scaledAttack = atk.damage * heroScale({ level: prevLevel[other] }).attack
+          const scaledAttack = atk.damage * heroScale({ level: prevLevel[other] }).attack * (1 + prevEmpower[other])
           const hitVictim = killer.hp > 0
             ? killer.strike?.tick === tick && Math.abs(killer.strike.x - hero.x) <= EPSILON && Math.abs(killer.strike.z - hero.z) <= EPSILON
             : Math.hypot(killer.x - hero.x, killer.z - hero.z) <= atk.range + EPSILON

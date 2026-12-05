@@ -1,12 +1,27 @@
 import { otherSide } from './catalog.js'
 import type { Difficulty } from './difficulty.js'
-import type { Command, GameState, GeneralReply, Hero, HeroKind, HeroPoint, Keep, Pair, Personality, Player, Side, Strike, Turret } from './types.js'
+import { HERO, isHeroShielded, isHeroSlowed, isHeroStunned, lineDirection } from './heroes.js'
+import type { Command, GameState, GeneralReply, Hero, HeroKind, HeroPendingCast, HeroPoint, HeroSkill, Keep, Pair, Personality, Player, Side, Strike, Turret } from './types.js'
 import { inVision, visionFor, type Vision } from './vision.js'
 
 export type PublicPlayer = Partial<Pick<Player, 'keep' | 'doctrine' | 'stats'>>
+export interface HeroWindupView extends HeroPoint {
+  skill: HeroSkill
+  originX?: number
+  originZ?: number
+  resolveAt: number
+  shape: 'circle' | 'line'
+  radius?: number
+  length?: number
+  width?: number
+}
 export interface HeroView extends Omit<Hero, 'pendingCast' | 'focus'> {
   focusPoint?: HeroPoint
   recalling?: boolean
+  windup?: HeroWindupView
+  stunned?: boolean
+  slowed?: boolean
+  shielded?: boolean
 }
 export interface MatchView extends Omit<GameState, 'players' | 'nextId' | 'nextVisibleEventId' | 'heroes' | 'keeps' | 'turrets'> {
   side: Side
@@ -82,28 +97,77 @@ export function matchView(state: GameState, side: Side): MatchView {
     const target = state.units.find(item => item.id === id && item.side !== unit.side && item.hp > 0)
     return target && sees(target.x, target.z) ? { x: target.x, z: target.z } : undefined
   }
+  const buildWindup = (unit: Hero, own: boolean): HeroWindupView | undefined => {
+    const pending: HeroPendingCast | undefined = unit.pendingCast
+    if (!pending) return undefined
+    const spec = HERO[unit.kind].skills[pending.skill]
+    if (spec.dash || !(spec.windup && spec.windup > 0)) return undefined
+    const shape = spec.shape ?? 'circle'
+    if (!own) {
+      if (shape === 'line') {
+        const length = spec.length ?? spec.range
+        const { ux, uz } = lineDirection({ x: pending.originX, z: pending.originZ }, pending, unit.side)
+        const steps = Math.max(1, Math.ceil(length))
+        let visible = false
+        for (let i = 0; i <= steps; i++) {
+          const d = (length * i) / steps
+          if (sees(pending.originX + ux * d, pending.originZ + uz * d)) {
+            visible = true
+            break
+          }
+        }
+        if (!visible) return undefined
+      } else if (!sees(pending.x, pending.z)) {
+        return undefined
+      }
+    }
+    return {
+      skill: pending.skill,
+      x: pending.x,
+      z: pending.z,
+      ...(shape === 'line' ? { originX: pending.originX, originZ: pending.originZ } : {}),
+      resolveAt: pending.resolveAt,
+      shape,
+      ...(shape === 'line'
+        ? { length: spec.length ?? spec.range, width: spec.width ?? 1.4 }
+        : { radius: spec.radius ?? 0 }),
+    }
+  }
   const hero = (id: Side): HeroView | null => {
     const unit = state.heroes?.[id]
     if (!unit) return null
     const recalling = unit.recallUntil !== undefined && unit.recallUntil > state.tick
+    const stunned = isHeroStunned(unit, state.tick)
+    const slowed = isHeroSlowed(unit, state.tick)
+    const shielded = isHeroShielded(unit, state.tick)
     if (id === side) {
       const { pendingCast: _pendingCast, focus: _focus, ...ownHero } = unit
       const fp = focusPoint(unit)
+      const windup = buildWindup(unit, true)
       return {
         ...ownHero,
         strike: safeStrike(unit.strike),
         ...(fp ? { focusPoint: fp } : {}),
         ...(recalling ? { recalling: true } : {}),
+        ...(windup ? { windup } : {}),
+        ...(stunned ? { stunned: true } : {}),
+        ...(slowed ? { slowed: true } : {}),
+        ...(shielded ? { shielded: true } : {}),
       }
     }
     if (!sees(unit.x, unit.z)) return null
     if (unit.hp <= 0 && !state.events.some(event => event.kind === 'heroDown' && event.side === id
       && state.tick - event.tick <= 15 && Boolean(event.visibleIds?.[side]))) return null
+    const windup = buildWindup(unit, false)
     return {
       x: unit.x, z: unit.z, side: id, kind: unit.kind, level: unit.level, xp: 0, hp: unit.hp, maxHp: unit.maxHp,
       destination: { x: unit.x, z: unit.z }, moveSequence: 0, cooldowns: [0, 0, 0, 0] as Hero['cooldowns'],
       nextAttack: 0, respawnAt: 0, lastHurtAt: 0, strike: safeStrike(unit.strike),
       ...(recalling ? { recalling: true } : {}),
+      ...(windup ? { windup } : {}),
+      ...(stunned ? { stunned: true } : {}),
+      ...(slowed ? { slowed: true } : {}),
+      ...(shielded ? { shielded: true } : {}),
     }
   }
   const publicPlayer = (id: Side): PublicPlayer => {
@@ -118,6 +182,9 @@ export function matchView(state: GameState, side: Side): MatchView {
     players: [publicPlayer(0), publicPlayer(1)],
     keeps: [keep(0), keep(1)], turrets: [turrets(0), turrets(1)],
     heroes: state.heroes ? [hero(0), hero(1)] : null,
+    heroZones: state.heroZones
+      .filter(zone => zone.side === side || sees(zone.x, zone.z))
+      .map(zone => ({ ...zone, id: publicId(zone.id) })),
     visibility,
     units: state.units.filter(unit => unit.side === side || sees(unit.x, unit.z)).map(unit => ({
       ...unit, id: publicId(unit.id), nextAttack: unit.side === side ? unit.nextAttack : 0, strike: safeStrike(unit.strike),

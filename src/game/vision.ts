@@ -1,8 +1,8 @@
-import type { GameState, HeroPoint, Side } from './types.js'
+import type { GameState, HeroPoint, HeroZone, Side } from './types.js'
 
 export interface VisionSource extends HeroPoint { radius: number }
 export interface Vision { sources: VisionSource[] }
-type Field = Pick<GameState, 'units' | 'keeps' | 'turrets' | 'heroes'>
+type Field = Pick<GameState, 'units' | 'keeps' | 'turrets' | 'heroes'> & { heroZones?: HeroZone[] }
 
 export function visionFor(state: Field, side: Side): Vision {
   const sources: VisionSource[] = [{ x: state.keeps[side].x, z: 0, radius: 25 }]
@@ -14,6 +14,11 @@ export function visionFor(state: Field, side: Side): Vision {
   }
   const hero = state.heroes?.[side]
   if (hero && hero.hp > 0) sources.push({ x: hero.x, z: hero.z, radius: 19 })
+  for (const zone of state.heroZones ?? []) {
+    if (zone.side === side && zone.vision && zone.vision > 0) {
+      sources.push({ x: zone.x, z: zone.z, radius: zone.vision })
+    }
+  }
   return { sources }
 }
 

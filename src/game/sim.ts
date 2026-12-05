@@ -34,13 +34,20 @@ export function createGame(settings: { heroes?: boolean; heroClasses?: Pair<Hero
     keeps: [{ x: -KEEP_X, hp: keepHp, maxHp: keepHp }, { x: KEEP_X, hp: keepHp, maxHp: keepHp }],
     turrets: [[createTurret(0, 0), createTurret(0, 1), createTurret(0, 2)], [createTurret(1, 0), createTurret(1, 1), createTurret(1, 2)]],
     heroes: settings.heroes ? [createHero(0, heroClasses[0]), createHero(1, heroClasses[1])] : null,
+    heroZones: [],
     units: [], events: [], effects: [], nextId: 1, nextVisibleEventId: [1, 1],
   }
 }
 export function normalizeGame(state: GameState): GameState {
+  if (!Array.isArray(state.heroZones)) state.heroZones = []
   if (state.heroes) {
     for (const hero of state.heroes) {
       if (typeof hero.lastHurtAt !== 'number' || !Number.isFinite(hero.lastHurtAt)) hero.lastHurtAt = 0
+      if (hero.pendingCast) {
+        if (typeof hero.pendingCast.originX !== 'number' || !Number.isFinite(hero.pendingCast.originX)) hero.pendingCast.originX = hero.x
+        if (typeof hero.pendingCast.originZ !== 'number' || !Number.isFinite(hero.pendingCast.originZ)) hero.pendingCast.originZ = hero.z
+        if (typeof hero.pendingCast.resolveAt !== 'number' || !Number.isFinite(hero.pendingCast.resolveAt)) hero.pendingCast.resolveAt = state.tick
+      }
       if (typeof hero.level !== 'number' || !Number.isInteger(hero.level) || hero.level < 1 || hero.level > HERO_MAX_LEVEL) {
         hero.level = 1
       }

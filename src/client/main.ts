@@ -315,6 +315,11 @@ function selectHeroSkill(skill: HeroSkill) {
     return
   }
   if (hero.cooldowns[skill] > activeView.tick) return
+  if (HERO[hero.kind].skills[skill].range === 0) {
+    if (aim !== null || heroAim !== null) setAim(null)
+    send({ type: 'hero-skill', ...fieldPoint(hero), skill })
+    return
+  }
   aim = null
   heroAim = heroAim === skill ? null : skill
   refreshAim()
@@ -448,6 +453,11 @@ function quickCastHero(skill: HeroSkill) {
     return
   }
   if (hero.cooldowns[skill] > activeView.tick) return
+  if (HERO[hero.kind].skills[skill].range === 0) {
+    if (aim !== null || heroAim !== null) setAim(null)
+    send({ type: 'hero-skill', ...fieldPoint(hero), skill })
+    return
+  }
   const point = arena.hoveredPoint()
   if (!point) {
     selectHeroSkill(skill)

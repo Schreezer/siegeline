@@ -27,21 +27,22 @@ export function createHeroMotion(initial: HeroView) {
     sync(hero: HeroView, tick = remoteTick) {
       receivedAt = performance.now()
       remoteTick = tick
-      if ((hero.hp > 0 && remote.hp <= 0) || Math.hypot(hero.x - remote.x, hero.z - remote.z) > 6) {
+      if ((hero.hp > 0 && remote.hp <= 0) || Math.hypot(hero.x - remote.x, hero.z - remote.z) > 3) {
         pose.x = hero.x
         pose.z = hero.z
         pending = null
       }
-      if (hero.hp <= 0 || hero.recalling || (pending && hero.moveSequence >= pending.sequence)) pending = null
+      if (hero.hp <= 0 || hero.recalling || hero.stunned || (pending && hero.moveSequence >= pending.sequence)) pending = null
       remote = hero
     },
     update(delta: number, time: number, local: boolean, live: boolean) {
       const from = { ...pose }
-      if (local && remote.hp > 0 && live) {
+      if (local && remote.hp > 0 && !remote.stunned && live) {
         if (pending && time - pending.at > 1400) pending = null
         const target = pending?.destination ?? remote.destination
         const haste = remote.hasteUntil !== undefined && remote.hasteUntil > remoteTick ? HERO_HASTE_MULTIPLIER : 1
-        const speed = HERO[remote.kind].speed * haste
+        const slow = remote.slowUntil !== undefined && remote.slowUntil > remoteTick ? (remote.slowFactor ?? 1) : 1
+        const speed = HERO[remote.kind].speed * haste * slow
         advance(pose, target, speed * delta)
         if (!pending) {
           const reference = { x: remote.x, z: remote.z }

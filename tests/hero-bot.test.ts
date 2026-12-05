@@ -58,8 +58,9 @@ test('AI hero casts a ready skill on an enemy unit in range via driveHero and cr
 
   driveHero(state, 0, observeField(state, 0), 1)
 
-  assert.deepEqual(ranger.pendingCast, { skill: 0, x: 5, z: 1.5 })
-  const command = { type: 'hero-skill', ...ranger.pendingCast }
+  assert.equal(ranger.pendingCast?.skill, 0)
+  assert.deepEqual({ x: ranger.pendingCast?.x, z: ranger.pendingCast?.z }, { x: 5, z: 1.5 })
+  const command = { type: 'hero-skill', skill: ranger.pendingCast!.skill, x: ranger.pendingCast!.x, z: ranger.pendingCast!.z }
   assert.equal(isCommand(command), true)
   assert.deepEqual(Object.keys(command).sort(), ['skill', 'type', 'x', 'z'])
 
@@ -72,8 +73,9 @@ test('AI hero casts a ready skill on an enemy unit in range via driveHero and cr
   const bot = createBot('marshal', 1)
   bot(botState, 0)
 
-  assert.deepEqual(arcanist.pendingCast, { skill: 0, x: 6, z: -1 })
-  assert.equal(isCommand({ type: 'hero-skill', ...arcanist.pendingCast }), true)
+  assert.equal(arcanist.pendingCast?.skill, 0)
+  assert.deepEqual({ x: arcanist.pendingCast?.x, z: arcanist.pendingCast?.z }, { x: 6, z: -1 })
+  assert.equal(isCommand({ type: 'hero-skill', skill: arcanist.pendingCast!.skill, x: arcanist.pendingCast!.x, z: arcanist.pendingCast!.z }), true)
 })
 
 test('AI hero casts on an observed enemy hero and issues a valid isCommand payload', () => {
@@ -84,8 +86,9 @@ test('AI hero casts on an observed enemy hero and issues a valid isCommand paylo
 
   driveHero(state, 0, observeField(state, 0), 1)
 
-  assert.deepEqual(ranger.pendingCast, { skill: 0, x: 6, z: 2 })
-  const command = { type: 'hero-skill', ...ranger.pendingCast }
+  assert.equal(ranger.pendingCast?.skill, 0)
+  assert.deepEqual({ x: ranger.pendingCast?.x, z: ranger.pendingCast?.z }, { x: 6, z: 2 })
+  const command = { type: 'hero-skill', skill: ranger.pendingCast!.skill, x: ranger.pendingCast!.x, z: ranger.pendingCast!.z }
   assert.equal(isCommand(command), true)
   assert.deepEqual(Object.keys(command).sort(), ['skill', 'type', 'x', 'z'])
 
@@ -99,27 +102,29 @@ test('vanguard casts Guardian Oath (skill 2) when injured or near injured allies
   const vanguard = placeHero(state, 0, 0, 0)
   placeHero(state, 1, 55, 0)
   vanguard.hp = 200
+  vanguard.cooldowns = [100, 100, 0, 100]
   addUnit(state, 1, 'footman', 3)
   addUnit(state, 1, 'footman', 4)
 
   driveHero(state, 0, observeField(state, 0), 1)
 
-  assert.deepEqual(vanguard.pendingCast, { skill: 2, x: 0, z: 0 })
-  const retreatCommand = { type: 'hero-skill', ...vanguard.pendingCast }
+  assert.equal(vanguard.pendingCast?.skill, 2)
+  assert.deepEqual({ x: vanguard.pendingCast?.x, z: vanguard.pendingCast?.z }, { x: 0, z: 0 })
+  const retreatCommand = { type: 'hero-skill', skill: vanguard.pendingCast!.skill, x: vanguard.pendingCast!.x, z: vanguard.pendingCast!.z }
   assert.equal(isCommand(retreatCommand), true)
-  assert.deepEqual(Object.keys(retreatCommand).sort(), ['skill', 'type', 'x', 'z'])
 
   const allyState = heroGame('vanguard', 'ranger')
   allyState.tick = 20
   const healthyVanguard = placeHero(allyState, 0, 0, 0)
   placeHero(allyState, 1, 55, 0)
   healthyVanguard.cooldowns = [100, 100, 0, 100]
-  addUnit(allyState, 0, 'shieldbearer', 3, { hp: 150, z: 1 })
+  addUnit(allyState, 0, 'shieldbearer', 2, { hp: 150, z: 1 })
 
   driveHero(allyState, 0, observeField(allyState, 0), 1)
 
-  assert.deepEqual(healthyVanguard.pendingCast, { skill: 2, x: 3, z: 1 })
-  assert.equal(isCommand({ type: 'hero-skill', ...healthyVanguard.pendingCast }), true)
+  assert.equal(healthyVanguard.pendingCast?.skill, 2)
+  assert.deepEqual({ x: healthyVanguard.pendingCast?.x, z: healthyVanguard.pendingCast?.z }, { x: 0, z: 0 })
+  assert.equal(isCommand({ type: 'hero-skill', skill: healthyVanguard.pendingCast!.skill, x: healthyVanguard.pendingCast!.x, z: healthyVanguard.pendingCast!.z }), true)
 })
 
 test('engineer casts Field Repair (skill 1) on injured self/allies and damaged allied turrets', () => {
@@ -132,10 +137,10 @@ test('engineer casts Field Repair (skill 1) on injured self/allies and damaged a
 
   driveHero(state, 0, observeField(state, 0), 1)
 
-  assert.deepEqual(engineer.pendingCast, { skill: 1, x: turret.x, z: 0 })
-  const turretCommand = { type: 'hero-skill', ...engineer.pendingCast }
+  assert.equal(engineer.pendingCast?.skill, 1)
+  assert.deepEqual({ x: engineer.pendingCast?.x, z: engineer.pendingCast?.z }, { x: turret.x, z: 0 })
+  const turretCommand = { type: 'hero-skill', skill: engineer.pendingCast!.skill, x: engineer.pendingCast!.x, z: engineer.pendingCast!.z }
   assert.equal(isCommand(turretCommand), true)
-  assert.deepEqual(Object.keys(turretCommand).sort(), ['skill', 'type', 'x', 'z'])
 
   const healState = heroGame('engineer', 'vanguard')
   healState.tick = 20
@@ -147,6 +152,7 @@ test('engineer casts Field Repair (skill 1) on injured self/allies and damaged a
 
   driveHero(healState, 0, observeField(healState, 0), 1)
 
-  assert.deepEqual(hurtEngineer.pendingCast, { skill: 1, x: 0, z: 0 })
-  assert.equal(isCommand({ type: 'hero-skill', ...hurtEngineer.pendingCast }), true)
+  assert.equal(hurtEngineer.pendingCast?.skill, 1)
+  assert.deepEqual({ x: hurtEngineer.pendingCast?.x, z: hurtEngineer.pendingCast?.z }, { x: 0, z: 0 })
+  assert.equal(isCommand({ type: 'hero-skill', skill: hurtEngineer.pendingCast!.skill, x: hurtEngineer.pendingCast!.x, z: hurtEngineer.pendingCast!.z }), true)
 })

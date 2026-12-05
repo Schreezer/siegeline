@@ -42,9 +42,13 @@ function closeTo(actual: number, expected: number, epsilon = .011) {
   assert.ok(Math.abs(actual - expected) <= epsilon, `expected ${actual} to be within ${epsilon} of ${expected}`)
 }
 
-function resolveCast(state: GameState) {
-  state.tick++
-  stepHeroes(state)
+function resolveCast(state: GameState, side: Side = 0) {
+  const caster = hero(state, side)
+  const resolveAt = caster.pendingCast?.resolveAt ?? state.tick + 1
+  while (state.tick < resolveAt) {
+    state.tick++
+    stepHeroes(state)
+  }
 }
 
 test('hero catalog exposes four distinct heroes with three skills and a longer-cooldown ultimate', () => {
@@ -55,7 +59,7 @@ test('hero catalog exposes four distinct heroes with three skills and a longer-c
     assert.ok(definition.hp >= 500)
     assert.ok(definition.speed > 0)
     assert.ok(definition.attack.damage > 0)
-    assert.ok(definition.skills.every(skill => skill.name && skill.description && skill.range > 0 && skill.cooldown > 0 && (skill.radius ?? 0) > 0))
+    assert.ok(definition.skills.every(skill => skill.name && skill.description && skill.range >= 0 && skill.cooldown > 0))
     assert.ok(definition.skills[3].cooldown > Math.max(...definition.skills.slice(0, 3).map(skill => skill.cooldown)))
   }
 
@@ -70,7 +74,7 @@ test('hero catalog exposes four distinct heroes with three skills and a longer-c
   assert.equal(left.moveSequence, 0)
 })
 
-test('every hero skill is a usable ground-targeted cast', () => {
+test('every hero skill is a usable cast that resolves and emits heroSkill', () => {
   for (const kind of HERO_KINDS) {
     for (const skill of [0, 1, 2, 3] as const) {
       const state = heroGame(kind)
@@ -81,7 +85,7 @@ test('every hero skill is a usable ground-targeted cast', () => {
       const result = applyCommand(state, 0, { type: 'hero-skill', skill: skill as HeroSkill, x: 0, z: 0 })
       assert.equal(result.ok, true, `${kind} skill ${skill}: ${result.ok ? '' : result.reason}`)
       assert.equal(hero(state, 0).cooldowns[skill], 4 + HERO[kind].skills[skill].cooldown * TICK_RATE)
-      assert.deepEqual(hero(state, 0).pendingCast, { skill, x: 0, z: 0 })
+      assert.equal(hero(state, 0).pendingCast?.skill, skill)
       resolveCast(state)
       assert.equal(hero(state, 0).pendingCast, undefined)
       assert.ok(state.events.some(event => event.kind === 'heroSkill' && event.z === 0))
@@ -158,68 +162,68 @@ test('skills respect range and cooldowns and empty ground casts are still valid'
   if (!whileCasting.ok) assert.match(whileCasting.reason, /already casting/)
 
   resolveCast(state)
-  assert.deepEqual(ranger.strike, { ...target, tick: 8 })
+  assert.deepEqual(ranger.strike, { ...target, tick: 7 + Math.round(.25 * TICK_RATE) })
   const again = applyCommand(state, 0, { type: 'hero-skill', skill: 0, ...target })
   assert.equal(again.ok, false)
   if (!again.ok) assert.match(again.reason, /cooldown/)
 
-  const outOfRange = applyCommand(state, 1, { type: 'hero-skill', skill: 0, x: -20, z: 0 })
+  const outOfRange = applyCommand(state, 1, { type: 'hero-skill', skill: 1, x: -20, z: 0 })
   assert.equal(outOfRange.ok, true)
-  assert.deepEqual(hero(state, 1).castIntent, { skill: 0, x: -20, z: 0 })
-  assert.equal(hero(state, 1).cooldowns[0], 0)
+  assert.deepEqual(hero(state, 1).castIntent, { skill: 1, x: -20, z: 0 })
+  assert.equal(hero(state, 1).cooldowns[1], 0)
   assert.equal(hero(state, 1).pendingCast, undefined)
 })
 
-test('ranger volley uses authoritative targets and damages units in the ground area', () => {
+test('ranger piercing arrow uses authoritative targets and damages units in the line', () => {
   const state = heroGame('ranger')
   state.tick = 3
   placeHero(state, 0, 0).nextAttack = 999
   placeHero(state, 1, 55)
   const archer = addUnit(state, 1, 'archer', 5)
-  const outside = addUnit(state, 1, 'archer', 8.1)
+  const outside = addUnit(state, 1, 'archer', 5, { z: 2 })
 
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 0, x: 5, z: 0 }).ok, true)
   assert.equal(archer.hp, archer.maxHp)
   resolveCast(state)
 
-  closeTo(archer.hp, archer.maxHp - 58)
+  closeTo(archer.hp, archer.maxHp - 60)
   assert.equal(outside.hp, outside.maxHp)
 })
 
-test('vanguard slam damages and slows while Guardian oath heals the hero and nearby units', () => {
+test('vanguard slam damages and slows while Guardian oath shields the hero and heals nearby allied units', () => {
   const state = heroGame('vanguard', 'ranger')
   state.tick = 2
   const vanguard = placeHero(state, 0, 0)
   vanguard.nextAttack = 999
   placeHero(state, 1, 55)
   const enemy = addUnit(state, 1, 'footman', 2)
-  assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 0, x: 2, z: 0 }).ok, true)
+  assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 1, x: 2, z: 0 }).ok, true)
   resolveCast(state)
-  closeTo(enemy.hp, enemy.maxHp - 52)
-  assert.equal(enemy.slowUntil, 3 + Math.round(1.6 * TICK_RATE))
+  closeTo(enemy.hp, enemy.maxHp - 55)
+  assert.equal(enemy.slowUntil, state.tick + Math.round(1.6 * TICK_RATE))
 
   vanguard.hp = 700
   const ally = addUnit(state, 0, 'footman', -1, { hp: 50 })
-  assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 2, x: 0, z: 0 }).ok, true)
+  assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 2, x: 25, z: 5 }).ok, true)
   resolveCast(state)
-  assert.equal(vanguard.hp, 748)
-  assert.equal(ally.hp, 98)
+  assert.equal(vanguard.shield, 160)
+  assert.equal(ally.hp, 90)
 })
 
-test('ranger snare delays the enemy hero attack in addition to slowing units', () => {
+test('ranger snare creates a trap zone that slows units and stuns the first enemy hero entering', () => {
   const state = heroGame('ranger', 'arcanist')
   state.tick = 1
   placeHero(state, 0, 0).nextAttack = 999
   const arcanist = placeHero(state, 1, 1)
-  arcanist.nextAttack = 0
+  arcanist.nextAttack = 999
   const enemy = addUnit(state, 1, 'footman', 1.5)
 
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 2, x: 1, z: 0 }).ok, true)
   resolveCast(state)
 
-  closeTo(arcanist.hp, arcanist.maxHp - 20)
-  assert.equal(arcanist.nextAttack, 2 + 8)
-  assert.equal(enemy.slowUntil, 2 + 25)
+  assert.equal(state.heroZones.length, 1)
+  assert.equal(arcanist.stunUntil, state.tick + Math.round(1.2 * TICK_RATE))
+  assert.ok(enemy.slowUntil > state.tick)
 })
 
 test('engineer repairs allied turrets and deals bounded siege damage to enemy structures', () => {
@@ -230,13 +234,13 @@ test('engineer repairs allied turrets and deals bounded siege damage to enemy st
   ownTurret.hp = ownTurret.maxHp - 100
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 1, x: ownTurret.x, z: 0 }).ok, true)
   resolveCast(state)
-  closeTo(ownTurret.hp, ownTurret.maxHp - 40)
+  closeTo(ownTurret.hp, ownTurret.maxHp - 30)
 
   const enemyTurret = state.turrets[1][0]
   placeHero(state, 0, 25)
-  assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 2, x: enemyTurret.x, z: 0 }).ok, true)
+  assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 0, x: enemyTurret.x, z: 0 }).ok, true)
   resolveCast(state)
-  closeTo(enemyTurret.hp, enemyTurret.maxHp - 82)
+  closeTo(enemyTurret.hp, enemyTurret.maxHp - 60)
 })
 
 test('hero basic attacks use deterministic closest targets and credit unit defeats', () => {
@@ -344,7 +348,7 @@ test('engineer structure damage uses combat resolution and can end the game thro
 
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 3, x: 65, z: 0 }).ok, true)
   assert.equal(state.keeps[1].hp, .5)
-  stepHeroes(state)
+  resolveCast(state)
   assert.equal(state.keeps[1].hp, .5, 'the gate protects the Keep from hero damage')
   gate.hp = 0
   gate.destroyedAt = state.tick

@@ -179,19 +179,19 @@ test('level-up raises maxHp and current hp by the same delta and scales basic, s
   assert.equal(engineer.maxHp, expectedMax)
   closeTo(engineer.hp, 300 + delta)
 
-  // Scaled heal and turret repair (Field Repair: 40 heal, 60 turretRepair).
+  // Scaled heal, turret repair, and self shield (Field Repair: 40 heal, 70 turretRepair, 80 self shield).
   const ally = addUnit(state, 0, 'shieldbearer', -18, { hp: 100 })
   const turret = state.turrets[0][0]
   turret.hp = turret.maxHp - 200
-  const hpBeforeHeal = engineer.hp
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 1, x: turret.x, z: 0 }).ok, true)
   state.tick++
   stepHeroes(state)
   const expectedHeal = Math.round(40 * scale.skill * 100) / 100
-  const expectedRepair = Math.round(60 * scale.skill * 100) / 100
+  const expectedRepair = Math.round(70 * scale.skill * 100) / 100
+  const expectedShield = Math.round(80 * scale.skill * 100) / 100
   closeTo(ally.hp, 100 + expectedHeal)
   closeTo(turret.hp, turret.maxHp - 200 + expectedRepair)
-  closeTo(engineer.hp, Math.min(engineer.maxHp, hpBeforeHeal + expectedHeal))
+  closeTo(engineer.shield ?? 0, expectedShield)
 
   // Scaled basic attack damage.
   placeHero(state, 0, 0, 0)
@@ -203,13 +203,16 @@ test('level-up raises maxHp and current hp by the same delta and scales basic, s
   stepHeroes(state)
   closeTo(targetHero.hp, victimHp - Math.round(HERO.engineer.attack.damage * scale.attack * 100) / 100)
 
-  // Scaled skill unit & hero damage (Shrapnel Charge: 48 unit, 38 hero).
+  // Scaled skill unit & hero damage (Shrapnel Charge: 48 unit, 38 hero, 0.4s windup).
   const enemyUnit = addUnit(state, 1, 'shieldbearer', 4, { nextAttack: 999 })
   const victimHp2 = targetHero.hp
   engineer.nextAttack = 999
   assert.equal(applyCommand(state, 0, { type: 'hero-skill', skill: 0, x: 4, z: 0 }).ok, true)
-  state.tick++
-  stepHeroes(state)
+  const resolveAt = engineer.pendingCast!.resolveAt
+  while (state.tick < resolveAt) {
+    state.tick++
+    stepHeroes(state)
+  }
   closeTo(enemyUnit.hp, enemyUnit.maxHp - Math.round(48 * scale.skill * 100) / 100)
   closeTo(targetHero.hp, victimHp2 - Math.round(38 * scale.skill * 100) / 100)
 })
