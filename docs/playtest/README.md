@@ -38,3 +38,11 @@ Each mode used seeds 1–6 over all five difficulties. Both runs included 180 va
 | Heroes | 21:38 | 180 | 84 | 82 | 14 | 94 |
 
 Every varied match finished decisively, all 30 identical-strategy controls ended with both Keeps falling in sudden death, and neither run reached the 30-minute damage tiebreak. Across varied hero matches, class win rates were Vanguard 53.3%, Ranger 51.1%, Arcanist 48.9%, and Engineer 46.7%, and disabling the opposing hero gave a 78% equal-difficulty win rate (70 of 90).
+
+## Review pass: pacing, hero classes and the general
+
+Structure damage now ramps from 6:00 to 12:00 and Keep vulnerability from 8:00 to 15:00, replacing the 12-minute cliff. With seeds 1–4, army-only varied matches went from a 22:16 median (42 of 120 before 20:00) to 17:09 (64 of 120), with mirror symmetry 1.000 and left/right wins at 50%.
+
+`scripts/balance.ts` ties hero pairings to difficulty pairings, so its class win rates move with the seed count. `npx tsx scripts/hero-matrix.ts --seeds=6` plays every class pairing at equal difficulty (captain, marshal, warlord) on both sides. After tuning, 216 games gave Vanguard 51.4%, Ranger 51.9%, Arcanist 49.1% and Engineer 47.7%. Equal-difficulty hero matches still run long (21:33 median), because evenly matched bots tend to reach sudden death.
+
+A live check of the OpenAI general found the Decisions questionnaire rejected ordinary orders such as "Upgrade the mine", "Push with more footmen" and "what are they doing?". The default OpenAI path now uses Responses structured output with the same rules, validation and repair as the Anthropic path. Clear orders and vague intents ("be aggressive", "counter their archers") are answered without a model call.
