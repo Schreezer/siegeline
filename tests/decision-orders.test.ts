@@ -139,3 +139,42 @@ test('blank order text needs no model call', async () => {
   const transport: typeof fetch = async () => assert.fail('Blank order made a model call')
   assert.equal((await dispatchDecisionOrder(request('  '), 'test', 'gpt-6-luna', transport)).intent, 'clarify')
 })
+
+test('vague intents bypass the questionnaire with a concrete plan', async () => {
+  const transport: typeof fetch = async () => assert.fail('A vague intent made a model call')
+  for (const text of ['Be aggressive.', 'Turtle up and eco.', 'Counter their archers.', 'Siege their towers.', 'Save gold.']) {
+    const reply = await dispatchDecisionOrder(request(text, 2), 'test', 'gpt-6-luna', transport)
+    assert.equal(reply.intent, 'order', text)
+    if (reply.intent === 'order') assert.ok(reply.orders.composition, text)
+  }
+})
+
+test('explicit clears become orders without a model call', async () => {
+  const transport: typeof fetch = async () => assert.fail('A clear made a model call')
+  assert.deepEqual(await dispatchDecisionOrder(request('Clear the queue.'), 'test', 'gpt-6-luna', transport), {
+    intent: 'order', orders: { buyQueue: [] },
+  })
+  assert.deepEqual(await dispatchDecisionOrder(request('Drop all rules.'), 'test', 'gpt-6-luna', transport), {
+    intent: 'order', orders: { conditions: [] },
+  })
+  const cancel = await dispatchDecisionOrder(request('Cancel orders.'), 'test', 'gpt-6-luna', transport)
+  assert.equal(cancel.intent, 'order')
+  if (cancel.intent === 'order') assert.deepEqual(cancel.clear, ['releaseAt', 'buyQueue', 'conditions', 'rebuild'])
+})
+
+test('multiple conditions and more than three purchases use the deterministic candidate path', async () => {
+  const { transport } = mockDecisions(accepting)
+  const conditions = await dispatchDecisionOrder(request(
+    'If they have at least 3 mages, field 2 cavalry and 2 archers, and if they have at least 5 archers, field 3 shieldbearers.',
+    2,
+  ), 'test', 'gpt-6-luna', transport)
+  assert.equal(conditions.intent, 'order')
+  if (conditions.intent === 'order') assert.equal(conditions.orders.conditions?.length, 2)
+
+  const queue = await dispatchDecisionOrder(request(
+    'Queue one mine upgrade, then one weapons upgrade, then one armor upgrade, then one keep upgrade.',
+    2,
+  ), 'test', 'gpt-6-luna', transport)
+  assert.equal(queue.intent, 'order')
+  if (queue.intent === 'order') assert.equal(queue.orders.buyQueue?.length, 4)
+})

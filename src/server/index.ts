@@ -586,6 +586,7 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
     if (!message) throw new Error('The general returned an unreadable response.')
     const reply: GeneralReply = { message }
     if (value.orders !== undefined) reply.orders = value.orders as GeneralReply['orders']
+    if (value.clear !== undefined) reply.clear = value.clear as GeneralReply['clear']
     return reply
   }
 
@@ -633,7 +634,7 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
       if (!liveState) return
       const reply = sanitizeReply(value)
       if (kind === 'general' && reply.orders !== undefined) {
-        const result = applyCommand(liveState, seat.side, { type: 'orders', orders: reply.orders })
+        const result = applyCommand(liveState, seat.side, { type: 'orders', orders: reply.orders, ...(reply.clear ? { clear: reply.clear } : {}) })
         if (!result.ok) {
           sendError(connection, `The general's order was rejected: ${result.reason}`, 'general')
           return

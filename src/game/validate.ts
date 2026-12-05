@@ -1,6 +1,7 @@
 import { ABILITIES, DOCTRINES, KEEP_X, SLOTS, TURRET_KINDS, UNIT_KINDS, UPGRADES } from './catalog.js'
 import { HERO_DEPTH } from './heroes.js'
-import type { Command, Composition, Purchase, StandingOrders } from './types.js'
+import { ORDER_CLEARS } from './orders.js'
+import type { Command, Composition, OrderClear, Purchase, StandingOrders } from './types.js'
 import { HERO_KINDS } from './types.js'
 
 export function object(value: unknown): value is Record<string, unknown> {
@@ -55,7 +56,9 @@ export function isCommand(value: unknown): value is Command {
     case 'ability': return keys(value, ['type', 'ability', 'x', 'slot']) && member(ABILITIES, value.ability)
       && (value.x === undefined || (typeof value.x === 'number' && Number.isFinite(value.x) && Math.abs(value.x) <= 65))
       && (value.slot === undefined || member(SLOTS, value.slot))
-    case 'orders': return keys(value, ['type', 'orders']) && isStandingOrders(value.orders)
+    case 'orders': return keys(value, ['type', 'orders', 'clear']) && isStandingOrders(value.orders)
+      && (value.clear === undefined || (Array.isArray(value.clear) && value.clear.length <= ORDER_CLEARS.length
+        && new Set(value.clear).size === value.clear.length && value.clear.every(scope => member(ORDER_CLEARS, scope as OrderClear))))
     case 'undo':
     case 'release': return keys(value, ['type'])
     default: return false

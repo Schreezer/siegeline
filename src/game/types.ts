@@ -85,13 +85,14 @@ export interface StandingOrders {
   conditions?: Condition[]
   rebuild?: TurretSlot[]
 }
+export type OrderClear = 'composition' | 'posture' | 'releaseAt' | 'buyQueue' | 'conditions' | 'rebuild'
 export type Command =
   | { type: 'composition'; composition: Composition }
   | { type: 'posture'; posture: 'march' | 'hold' }
   | { type: 'release' }
   | { type: 'purchase'; purchase: Purchase }
   | { type: 'ability'; ability: Ability; x?: number; slot?: TurretSlot }
-  | { type: 'orders'; orders: StandingOrders }
+  | { type: 'orders'; orders: StandingOrders; clear?: OrderClear[] }
   | { type: 'undo' }
   | { type: 'hero-move'; x: number; z: number; sequence: number }
   | { type: 'hero-stop'; sequence: number }
@@ -152,6 +153,7 @@ export interface Player {
   pendingOrders: StandingOrders | null
   // Prior orders and manual settings saved so undo works across the wave boundary.
   undoOrders: OrderUndo | null
+  undoStack: OrderUndo[]
   stats: { kills: number; turretKills: number; spawned: number }
 }
 export interface OrderUndo {
@@ -200,4 +202,5 @@ export interface GameState {
 export interface GeneralReply {
   message: string
   orders?: StandingOrders
+  clear?: OrderClear[]
 }

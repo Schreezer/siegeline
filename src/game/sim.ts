@@ -6,6 +6,7 @@ import {
 } from './catalog.js'
 import { stepCombat } from './combat.js'
 import { HERO_MAX_LEVEL, HERO_XP_THRESHOLDS, applyHeroCommand, createHero, heroMaxHp, stepHeroes } from './heroes.js'
+import { mergePendingOrders, pushUndo, restoreUndo, snapshotOrders } from './orders.js'
 import { finishByDamage } from './outcome.js'
 import type { Ability, CommandResult, Composition, GameState, HeroKind, Pair, Player, Purchase, Side, Tier, Turret, TurretSlot, UnitKind } from './types.js'
 import { isCommand } from './validate.js'
@@ -18,7 +19,7 @@ const createPlayer = (): Player => ({
   gold: 300, keep: 1, mine: 0, weapons: 0, armor: 0, doctrine: null, composition: { ...START_COMPOSITION },
   posture: 'march', lastRamAt: null, rallyUntil: 0, rallyWave: null,
   cooldowns: { rally: 0, bombard: 0, repair: 0, recall: 0 },
-  orders: {}, pendingOrders: null, undoOrders: null, stats: { kills: 0, turretKills: 0, spawned: 0 },
+  orders: {}, pendingOrders: null, undoOrders: null, undoStack: [], stats: { kills: 0, turretKills: 0, spawned: 0 },
 })
 function createTurret(side: Side, slot: TurretSlot): Turret {
   const kind = slot === 1 ? 'mortar' : 'arrow'
@@ -40,6 +41,10 @@ export function createGame(settings: { heroes?: boolean; heroClasses?: Pair<Hero
 }
 export function normalizeGame(state: GameState): GameState {
   if (!Array.isArray(state.heroZones)) state.heroZones = []
+  for (const player of state.players) {
+    if (!Array.isArray(player.undoStack)) player.undoStack = player.undoOrders ? [player.undoOrders] : []
+    player.undoOrders = player.undoStack[player.undoStack.length - 1] ?? null
+  }
   if (state.heroes) {
     for (const hero of state.heroes) {
       if (typeof hero.lastHurtAt !== 'number' || !Number.isFinite(hero.lastHurtAt)) hero.lastHurtAt = 0
@@ -231,6 +236,7 @@ export function applyCommand(state: GameState, side: Side, command: unknown): Co
         delete player.pendingOrders.conditions
       }
       player.undoOrders = null
+      player.undoStack = []
       return ok
     }
     case 'posture':
@@ -239,12 +245,13 @@ export function applyCommand(state: GameState, side: Side, command: unknown): Co
       delete player.orders.releaseAt
       if (player.pendingOrders) delete player.pendingOrders.releaseAt
       player.undoOrders = null
+      player.undoStack = []
       return ok
     case 'release': return release(state, side)
     case 'purchase': return buy(state, side, command.purchase)
     case 'ability': return ability(state, side, command.ability, command.x, command.slot)
     case 'orders': {
-      if (!Object.keys(command.orders).length) return reject('The standing order is empty.')
+      if (!Object.keys(command.orders).length && !command.clear?.length) return reject('The standing order is empty.')
       if (isEndgame(state.phase) && (command.orders.rebuild?.length || command.orders.buyQueue?.some(item => item.kind === 'rebuild'))) {
         return reject('Rebuilding ends when overtime starts.')
       }
@@ -252,24 +259,18 @@ export function applyCommand(state: GameState, side: Side, command: unknown): Co
         const error = composition && compositionError(player, composition)
         if (error) return reject(error)
       }
-      player.undoOrders = {
-        orders: structuredClone(player.orders),
-        pendingOrders: structuredClone(player.pendingOrders),
-        composition: { ...player.composition },
-        posture: player.posture,
-      }
-      player.pendingOrders = structuredClone(command.orders)
+      player.undoStack = pushUndo(player.undoStack, snapshotOrders(player))
+      player.undoOrders = player.undoStack[player.undoStack.length - 1]
+      player.pendingOrders = mergePendingOrders(player, command.orders, command.clear)
       emit(state, 'orders', 'Standing orders queued for the next wave', side)
       return ok
     }
     case 'undo': {
-      const previous = player.undoOrders
+      const previous = player.undoStack[player.undoStack.length - 1]
       if (!previous) return reject('No standing order to undo.')
-      player.orders = previous.orders
-      player.pendingOrders = previous.pendingOrders
-      player.composition = previous.composition
-      player.posture = previous.posture
-      player.undoOrders = null
+      player.undoStack = player.undoStack.slice(0, -1)
+      restoreUndo(player, previous)
+      player.undoOrders = player.undoStack[player.undoStack.length - 1] ?? null
       emit(state, 'orders', 'Standing orders restored', side)
       return ok
     }

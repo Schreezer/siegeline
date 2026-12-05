@@ -313,7 +313,7 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
         : await generalScout(snapshot, side, this.env)
       if (!current()) return
       if (message.type === 'general' && reply.orders) {
-        const result = applyCommand(game, side, { type: 'orders', orders: reply.orders })
+        const result = applyCommand(game, side, { type: 'orders', orders: reply.orders, ...(reply.clear ? { clear: reply.clear } : {}) })
         if (!result.ok) throw new Error(result.reason)
         this.ctx.waitUntil(this.persist())
       }

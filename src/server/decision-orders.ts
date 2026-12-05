@@ -18,6 +18,7 @@ import { isStandingOrders, object } from '../game/validate.js'
 import type {
   Composition,
   Doctrine,
+  OrderClear,
   Personality,
   Purchase,
   StandingOrders,
@@ -31,6 +32,7 @@ import { compositionError } from '../game/sim.js'
 import type { ScoutFocus } from '../game/scout.js'
 import { openAiDecisions, type DecisionQuestion } from './openai.js'
 import { candidateOrder, normalizeOrder, type OrderField } from './order-candidates.js'
+import { intentOrder } from './order-intents.js'
 import { readback } from './order-readback.js'
 
 const MIN_SELECTED_PROBABILITY = 0.55
@@ -47,7 +49,7 @@ interface OrderInput {
 }
 
 type DecisionOrder =
-  | { intent: 'order'; orders: StandingOrders }
+  | { intent: 'order'; orders: StandingOrders; clear?: OrderClear[] }
   | { intent: 'scout'; scoutFocus: ScoutFocus }
   | { intent: 'clarify'; message: string }
 
@@ -424,6 +426,13 @@ function decodeAnswers(input: OrderInput, answers: ChoiceAnswers, legalUnits: re
   return { intent: 'order', orders }
 }
 
+function intentReply(input: OrderInput): DecisionOrder | undefined {
+  const intent = intentOrder(input.text, input.field, input.personality)
+  if (!intent) return
+  validatePlan(intent.orders, input.field)
+  return { intent: 'order', orders: intent.orders, ...(intent.clear ? { clear: intent.clear } : {}) }
+}
+
 export async function dispatchDecisionOrder(
   input: OrderInput,
   apiKey: string,
@@ -454,12 +463,24 @@ export async function dispatchDecisionOrder(
       return { intent: 'order', orders: candidate }
     }
 
+    const known = intentReply(input)
+    if (known) return known
+
     const { questions, legalUnits, lockedUnits, capacity } = buildQuestions(input.field.own)
     const state = buildState(input, legalUnits, lockedUnits, capacity)
     const answers = await openAiDecisions(apiKey, model, state, questions, transport)
     return decodeAnswers(input, choiceAnswers(answers, questions), legalUnits)
   } catch (error) {
-    if (error instanceof ClarificationNeeded) return { intent: 'clarify', message: error.message }
+    if (error instanceof ClarificationNeeded) {
+      try {
+        const known = intentReply(input)
+        if (known) return known
+      } catch (fallback) {
+        if (fallback instanceof ClarificationNeeded) return { intent: 'clarify', message: fallback.message }
+        throw fallback
+      }
+      return { intent: 'clarify', message: error.message }
+    }
     throw error
   }
 }

@@ -1,6 +1,7 @@
-import { UNIT, UNIT_KINDS, otherSide } from './catalog.js'
+import { DOCTRINE, TURRET_NAMES, UNIT, UNIT_KINDS, otherSide } from './catalog.js'
+import { counterReason, counterUnit } from './counters.js'
 import { matchView, type MatchView } from './protocol.js'
-import type { GameState, Side } from './types.js'
+import type { GameState, Side, UnitKind } from './types.js'
 
 export type ScoutField = GameState | MatchView
 export const scoutingView = (state: ScoutField, side: Side) => 'visibility' in state ? state : matchView(state, side)
@@ -8,17 +9,68 @@ export const scoutingView = (state: ScoutField, side: Side) => 'visibility' in s
 export function fieldCounts(state: Pick<GameState, 'units'>, side: Side) {
   return Object.fromEntries(UNIT_KINDS.map(kind => [kind, state.units.filter(unit => unit.side === side && unit.kind === kind).length]))
 }
+
+const PLURALS: Partial<Record<UnitKind, string>> = { footman: 'footmen', cavalry: 'cavalry' }
+function unitLabel(kind: UnitKind, count: number) {
+  const name = UNIT[kind].name.toLowerCase()
+  return count === 1 ? name : PLURALS[kind] ?? `${name}s`
+}
+function suggestedCounter(leaders: readonly UnitKind[], counts: Record<UnitKind, number>, keep: number) {
+  const dominant = leaders[0]
+  if (!dominant) return
+  const counter = counterUnit(dominant, keep as 1 | 2 | 3)
+  const count = Math.max(1, Math.min(3, Math.ceil(counts[dominant] / 3)))
+  return `${count} ${unitLabel(counter, count)} to ${counterReason(dominant, counter)}`
+}
+
 export function scoutReport(state: ScoutField, side: Side) {
   const field = scoutingView(state, side)
   const enemy = otherSide(side)
   const troops = field.units.filter(unit => unit.side === enemy)
-  const hero = field.heroes?.[enemy]
-  if (!troops.length) return hero ? `Enemy hero in sight near ${Math.abs(hero.x) < 15 ? 'midfield' : 'the defenses'}.` : 'No enemy troops in sight.'
-  const counts = fieldCounts(field, enemy)
-  const leaders = UNIT_KINDS.filter(kind => counts[kind] > 0).sort((a, b) => counts[b] - counts[a])
-  const description = leaders.slice(0, 2).map(kind => `${counts[kind]} ${UNIT[kind].name.toLowerCase()}`).join(' / ')
-  const held = troops.filter(unit => unit.stance !== 'march').length
-  return `Scouts see ${troops.length} enemy troops (${description})${held ? `, with ${held} holding` : ''}${hero ? ' and the enemy hero' : ''}.`
+  const counts = fieldCounts(field, enemy) as Record<UnitKind, number>
+  const leaders = UNIT_KINDS.filter(kind => counts[kind] > 0)
+    .sort((a, b) => counts[b] - counts[a] || UNIT_KINDS.indexOf(a) - UNIT_KINDS.indexOf(b))
+  const first: string[] = []
+
+  if (!troops.length) first.push('No enemy troops are in sight')
+  else {
+    const description = leaders.map(kind => `${counts[kind]} ${UNIT[kind].name.toLowerCase()}`).join(', ')
+    const held = troops.filter(unit => unit.stance !== 'march')
+    const midfieldHeld = held.filter(unit => Math.abs(unit.x) <= 8).length
+    let line = `Scouts see ${troops.length} enemy troops (${description})`
+    if (midfieldHeld) line += `, with a ${midfieldHeld}-strong stack holding midfield`
+    else if (held.length) line += `, with ${held.length} holding`
+    first.push(line)
+  }
+
+  const turrets = field.turrets[enemy].filter(turret => turret.visible)
+  const down = turrets.filter(turret => turret.hp <= 0)
+  const damaged = turrets.filter(turret => turret.hp > 0 && turret.hp < turret.maxHp)
+  if (down.length || damaged.length) {
+    const facts = [
+      ...(down.length ? [`${down.map(turret => TURRET_NAMES[turret.slot]).join(', ')} down`] : []),
+      ...(damaged.length ? [`${damaged.map(turret => `${TURRET_NAMES[turret.slot]} at ${Math.ceil(turret.hp / turret.maxHp * 100)}%`).join(', ')}`] : []),
+    ]
+    first.push(`their ${facts.join(' and ')}`)
+  }
+
+  const second: string[] = []
+  const keep = field.keeps[enemy]
+  const keepLevel = field.players[enemy].keep
+  const doctrine = field.players[enemy].doctrine
+  if (keep.visible && (keepLevel !== undefined || doctrine)) {
+    const facts = [
+      ...(keepLevel !== undefined ? [`Keep ${keepLevel}`] : []),
+      ...(doctrine ? [`${DOCTRINE[doctrine].name} doctrine`] : []),
+    ]
+    second.push(`They are on ${facts.join(' with ')}`)
+  }
+  const counter = suggestedCounter(leaders, counts, field.players[side].keep ?? 1)
+  if (counter) second.push(second.length ? `counter with ${counter}` : `Suggested counter: ${counter}`)
+  return [
+    ...(first.length ? [`${first.join('; ')}.`] : []),
+    ...(second.length ? [`${second.join('; ')}.`] : []),
+  ].join(' ')
 }
 
 export type ScoutFocus = 'units' | 'midfield' | 'turrets' | 'keep' | 'hero'

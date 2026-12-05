@@ -1,10 +1,19 @@
-import { TURRET_NAMES, UPGRADES } from '../game/catalog.js'
-import type { Composition, Phase, Player, StandingOrders, TurretSlot, UnitKind, Upgrade } from '../game/types.js'
+import { DOCTRINES, TURRET_KINDS, TURRET_NAMES, UPGRADES } from '../game/catalog.js'
+import type { Composition, Condition, Doctrine, Phase, Player, Purchase, StandingOrders, TurretKind, TurretSlot, UnitKind, Upgrade } from '../game/types.js'
 
 export type OrderField = {
   phase: Phase
   waveSeconds: number
+  secondsUntilWave?: number
   own: Pick<Player, 'composition' | 'keep' | 'posture'>
+    & Partial<Pick<Player, 'gold' | 'doctrine' | 'mine' | 'weapons' | 'armor' | 'orders' | 'pendingOrders'>>
+  enemy?: {
+    keep?: number | null
+    units?: Partial<Record<UnitKind, number>>
+    held?: number
+    midfieldUnits?: number
+    doctrine?: Doctrine | null
+  }
 }
 
 const unitNames: Record<string, UnitKind> = {
@@ -35,6 +44,30 @@ function formation(text: string): Composition | undefined {
     composition[troop[0]] = troop[1]
   }
   return composition
+}
+
+function conditionClause(text: string): Condition | undefined {
+  const counter = /^if (?:there are |they have )?at least (.+?), (?:field|deploy|send) (.+?)(?:\. otherwise keep the (?:normal|current) (?:draft|formation))?$/.exec(text)
+  if (!counter) return
+  const target = troopCount(counter[1].replace(/^(\d+) (?:visible )?enemy /, '$1 '))
+  const composition = formation(counter[2])
+  if (target && composition) return { unit: target[0], atLeast: target[1], composition }
+}
+
+function purchaseItem(text: string): Purchase | undefined {
+  const upgrade = /^(?:1 )?([a-z]+) upgrade$/.exec(text)?.[1]
+  if (upgrade && (UPGRADES as readonly string[]).includes(upgrade)) return { kind: 'upgrade', upgrade: upgrade as Upgrade }
+  const doctrine = /^(?:adopt |choose |pick )?(?:the )?(swarm|siege|fortress) doctrine$/.exec(text)?.[1]
+  if (doctrine && (DOCTRINES as readonly string[]).includes(doctrine)) return { kind: 'doctrine', doctrine: doctrine as Doctrine }
+  const slotName = /^(?:upgrade |rebuild )?(?:the |our )?(outer|inner|gate)(?: turret)?(?: upgrade)?$/.exec(text)?.[1]
+  if (slotName) {
+    const slot = TURRET_NAMES.findIndex(name => name.toLowerCase() === slotName) as TurretSlot
+    return text.startsWith('rebuild') ? { kind: 'rebuild', slot } : { kind: 'turret-upgrade', slot }
+  }
+  const swap = /^(?:refit|swap) (?:the |our )?(outer|inner|gate)(?: turret)? (?:to|with) (arrow|mortar|frost)$/.exec(text)
+  if (swap && (TURRET_KINDS as readonly string[]).includes(swap[2])) {
+    return { kind: 'swap', slot: TURRET_NAMES.findIndex(name => name.toLowerCase() === swap[1]) as TurretSlot, turret: swap[2] as TurretKind }
+  }
 }
 
 function postureOrder(text: string): StandingOrders | undefined {
@@ -68,22 +101,22 @@ export function candidateOrder(text: string, field: OrderField): StandingOrders 
     return { composition }
   }
 
-  const counter = /^if (?:there are |they have )?at least (.+?), (?:field|deploy|send) (.+?)(?:\. otherwise keep the (?:normal|current) (?:draft|formation))?$/.exec(request)
-  if (counter) {
-    const target = troopCount(counter[1].replace(/^(\d+) (?:visible )?enemy /, '$1 '))
-    const composition = formation(counter[2])
-    if (target && composition) return { conditions: [{ unit: target[0], atLeast: target[1], composition }] }
+  const clauses = request.split(/[,;]\s*(?:and\s+)?(?=if\b)/)
+  if (clauses.length > 1) {
+    if (clauses.length > 4) return
+    const conditions = clauses.map(conditionClause)
+    if (conditions.every((rule): rule is Condition => rule !== undefined)) return { conditions }
     return
   }
+  const condition = conditionClause(request)
+  if (condition) return { conditions: [condition] }
 
   const queue = /^queue (.+)$/.exec(request)
   if (queue) {
     const items = queue[1].split(/,?\s+then\s+/)
-    if (items.length > 3) return
-    const upgrades = items.map(item => /^(?:1 )?([a-z]+) upgrade$/.exec(item)?.[1])
-    if (upgrades.every((upgrade): upgrade is Upgrade => UPGRADES.some(kind => kind === upgrade))) {
-      return { buyQueue: upgrades.map(upgrade => ({ kind: 'upgrade', upgrade })) }
-    }
+    if (items.length > 8) return
+    const purchases = items.map(purchaseItem)
+    if (purchases.every((purchase): purchase is Purchase => purchase !== undefined)) return { buyQueue: purchases }
     return
   }
 
