@@ -60,9 +60,9 @@ export function driveHero(state: GameState, side: Side, field: Sightings, adapta
           best = candidate
         }
       }
-      return best
+      return best ? { x: best.x, z: best.z } : undefined
     }
-    if (spec.range === 0) return opponents.length >= (skill === 3 ? 3 : 2) ? hero : undefined
+    if (spec.range === 0) return opponents.length >= (skill === 3 ? 3 : 2) ? { x: hero.x, z: hero.z } : undefined
     const structures = spec.structureDamage && support.length > 1
       ? [...field.turrets.filter(item => item.hp > 0), ...(field.keep && field.keep.hp > 0 ? [field.keep] : [])].map(item => ({ x: item.x, z: 0 }))
       : []
@@ -77,12 +77,13 @@ export function driveHero(state: GameState, side: Side, field: Sightings, adapta
         point = candidate
       }
     }
-    return point
+    return point ? { x: point.x, z: point.z } : undefined
   }
   for (const skill of SKILLS) {
-    if (retreat && !('heal' in HERO[hero.kind].skills[skill])) continue
+    const spec = HERO[hero.kind].skills[skill]
+    if (retreat && !(spec.heal !== undefined || spec.turretRepair !== undefined)) continue
     if (hero.cooldowns[skill] > state.tick) continue
     const point = skillTarget(skill)
-    if (point && applyCommand(state, side, { type: 'hero-skill', ...point, skill }).ok) break
+    if (point && applyCommand(state, side, { type: 'hero-skill', x: point.x, z: point.z, skill }).ok) break
   }
 }

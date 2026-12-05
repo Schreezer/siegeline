@@ -1,12 +1,44 @@
 import { writeFileSync } from 'node:fs'
 import { createBot } from '../src/game/bot.js'
 import { DIFFICULTIES, type Difficulty } from '../src/game/difficulty.js'
-import { MAX_TICKS, PHASE_NAMES, TICK_RATE } from '../src/game/catalog.js'
+import { MAX_TICKS, PHASE_NAMES, SIDES, TICK_RATE, otherSide } from '../src/game/catalog.js'
+import { HERO } from '../src/game/heroes.js'
 import { keepDamageDealt } from '../src/game/outcome.js'
 import { createGame, stepGame } from '../src/game/sim.js'
-import { HERO_KINDS, type HeroKind, type MatchEnd, type Pair, type Phase, type Side } from '../src/game/types.js'
+import { HERO_KINDS, type HeroKind, type HeroPoint, type HeroSkill, type MatchEnd, type Pair, type Phase, type Side } from '../src/game/types.js'
+
+const HERO_BOUNTY_GOLD = 36
+const EPSILON = .0001
 
 type MatchWinner = 'left' | 'right' | 'draw'
+type HeroControl = 'none' | 'idle' | null
+
+interface HeroMatchMetrics {
+  casts: [number, number]
+  basicAttacks: [number, number]
+  deaths: [number, number]
+  deadPercent: [number, number]
+  heroKills: [number, number]
+  bountyGold: [number, number]
+}
+
+interface HeroSideSummary {
+  castsPerMin: number
+  basicAttacksPerMin: number
+  deathsPerGame: number
+  deadPercent: number
+  heroKillsPerGame: number
+  bountyGoldPerGame: number
+}
+
+interface HeroSummary {
+  overall: HeroSideSummary
+  left: HeroSideSummary
+  right: HeroSideSummary
+  byClass: Record<HeroKind, HeroSideSummary & { games: number }>
+  sideWins: { left: number; right: number; draws: number }
+}
+
 interface MatchResult {
   pairing: string
   seed: number
@@ -27,6 +59,7 @@ interface MatchResult {
   spawned: [number, number]
   mirrorSymmetry: number | null
   heroes: Pair<HeroKind> | null
+  heroMetrics?: HeroMatchMetrics
 }
 
 interface SeriesSummary {
@@ -50,16 +83,21 @@ interface Options {
   jsonPath: string | null
   help: boolean
   heroes: boolean
+  heroControl: HeroControl
 }
 
 const zeroPhases = (): Record<Phase, number> => ({ opening: 0, mid: 0, late: 0, overtime: 0, sudden: 0 })
 
 function parseOptions(argv: string[]): Options {
-  const options: Options = { seeds: 3, seedStart: 1, json: false, jsonPath: null, help: false, heroes: false }
+  const options: Options = { seeds: 3, seedStart: 1, json: false, jsonPath: null, help: false, heroes: false, heroControl: null }
   for (const arg of argv) {
     if (arg === '--help' || arg === '-h') options.help = true
     else if (arg === '--heroes') options.heroes = true
-    else if (arg === '--json') options.json = true
+    else if (arg.startsWith('--hero-control=')) {
+      const value = arg.slice('--hero-control='.length)
+      if (value !== 'none' && value !== 'idle') throw new Error(`Invalid --hero-control value: ${value} (expected none or idle)`)
+      options.heroControl = value
+    } else if (arg === '--json') options.json = true
     else if (arg.startsWith('--json=')) {
       options.json = true
       options.jsonPath = arg.slice('--json='.length)
@@ -72,11 +110,12 @@ function parseOptions(argv: string[]): Options {
 }
 
 function usage() {
-  console.log(`Usage: npm run balance -- [--seeds=3] [--seed-start=1] [--heroes] [--json[=path]]
+  console.log(`Usage: npm run balance -- [--seeds=3] [--seed-start=1] [--heroes] [--hero-control=none|idle] [--json[=path]]
 
 Runs deterministic bot-vs-bot round robins with distinct strategy seeds in both
 orientations. Same-difficulty mirror controls also run with identical seeds.
 --heroes rotates classes across seeds and keeps both classes identical in mirror controls.
+--hero-control=none|idle disables the right-side hero in hero mode to measure hero value.
 --json prints machine-readable output, while --json=path also writes it to a file.`)
 }
 
@@ -84,23 +123,115 @@ function phaseTicksAfterStep(phaseTicks: Record<Phase, number>, phase: Phase, el
   phaseTicks[phase] += elapsed
 }
 
-function runMatch(left: Difficulty, right: Difficulty, seed: number, heroes: boolean, reversed = false, mirrored = false): MatchResult {
+function runMatch(
+  left: Difficulty,
+  right: Difficulty,
+  seed: number,
+  heroes: boolean,
+  heroControl: HeroControl = null,
+  reversed = false,
+  mirrored = false,
+): MatchResult {
   const heroA = HERO_KINDS[(seed >>> 0) % HERO_KINDS.length]
   const heroB = mirrored ? heroA : HERO_KINDS[((seed + Math.floor(seed / 4) + 1) >>> 0) % HERO_KINDS.length]
   const heroClasses: Pair<HeroKind> = reversed ? [heroB, heroA] : [heroA, heroB]
   const state = createGame({ heroes, heroClasses })
+  const rightSpawn: HeroPoint | null = state.heroes ? { x: state.heroes[1].x, z: state.heroes[1].z } : null
+  if (state.heroes && heroControl === 'none') {
+    state.heroes[1].hp = 0
+    state.heroes[1].respawnAt = 0
+  }
   const seedA = Math.imul(seed, 15731)
   const seedB = mirrored ? seedA : Math.imul(seed + 4, 789221)
   const leftBot = createBot(left, reversed ? seedB : seedA)
   const rightBot = createBot(right, reversed ? seedA : seedB)
   const phaseTicks = zeroPhases()
+  const casts: [number, number] = [0, 0]
+  const basicAttacks: [number, number] = [0, 0]
+  const deaths: [number, number] = [0, 0]
+  const deadTicks: [number, number] = [0, 0]
+  const heroKills: [number, number] = [0, 0]
+  const bountyGold: [number, number] = [0, 0]
   let steps = 0
   while (state.winner === null && steps < MAX_TICKS + 20) {
     const before = state.tick
     leftBot(state, 0)
     rightBot(state, 1)
+    if (state.heroes && heroControl === 'idle' && rightSpawn) {
+      delete state.heroes[1].pendingCast
+      state.heroes[1].destination = { ...rightSpawn }
+    }
+    const prevAlive: [boolean, boolean] = state.heroes ? [state.heroes[0].hp > 0, state.heroes[1].hp > 0] : [false, false]
+    const prevHp: [number, number] = state.heroes ? [state.heroes[0].hp, state.heroes[1].hp] : [0, 0]
+    const prevPos: [HeroPoint, HeroPoint] = state.heroes
+      ? [{ x: state.heroes[0].x, z: state.heroes[0].z }, { x: state.heroes[1].x, z: state.heroes[1].z }]
+      : [{ x: 0, z: 0 }, { x: 0, z: 0 }]
+    const prevNextAttack: [number, number] = state.heroes ? [state.heroes[0].nextAttack, state.heroes[1].nextAttack] : [0, 0]
+    const pending: [({ skill: HeroSkill } & HeroPoint) | null, ({ skill: HeroSkill } & HeroPoint) | null] = state.heroes
+      ? [
+          prevAlive[0] && state.heroes[0].pendingCast ? { ...state.heroes[0].pendingCast } : null,
+          prevAlive[1] && state.heroes[1].pendingCast ? { ...state.heroes[1].pendingCast } : null,
+        ]
+      : [null, null]
+    if (state.heroes) {
+      for (const side of SIDES) if (pending[side]) casts[side]++
+    }
     stepGame(state)
-    phaseTicksAfterStep(phaseTicks, state.phase, Math.max(1, state.tick - before))
+    const elapsed = Math.max(1, state.tick - before)
+    phaseTicksAfterStep(phaseTicks, state.phase, elapsed)
+    if (state.heroes) {
+      const tick = state.tick
+      const didBasicAttack: [boolean, boolean] = [false, false]
+      for (const side of SIDES) {
+        const hero = state.heroes[side]
+        const other = otherSide(side)
+        const interval = Math.max(1, Math.round(HERO[hero.kind].attack.interval * TICK_RATE))
+        const otherCast = pending[other]
+        const delayedByOther = Boolean(otherCast && HERO[state.heroes[other].kind].skills[otherCast.skill].attackDelay !== undefined)
+        const attacked = !pending[side] && (
+          (hero.hp > 0 && hero.strike?.tick === tick) ||
+          (prevAlive[side] && hero.hp <= 0 && prevNextAttack[side] <= tick && hero.nextAttack === tick + interval && !delayedByOther)
+        )
+        if (attacked) {
+          didBasicAttack[side] = true
+          basicAttacks[side]++
+        }
+        if (hero.hp <= 0) deadTicks[side] += elapsed
+      }
+      for (const side of SIDES) {
+        const hero = state.heroes[side]
+        if (!prevAlive[side] || hero.hp > 0) continue
+        const other = otherSide(side)
+        deaths[side]++
+        bountyGold[other] += HERO_BOUNTY_GOLD
+        let effectiveHp = prevHp[side]
+        const selfCast = pending[side]
+        if (selfCast) {
+          const selfSpec = HERO[hero.kind].skills[selfCast.skill]
+          if (selfSpec.heal !== undefined && Math.hypot(prevPos[side].x - selfCast.x, prevPos[side].z - selfCast.z) <= (selfSpec.radius ?? 0) + EPSILON) {
+            effectiveHp = Math.min(hero.maxHp, effectiveHp + selfSpec.heal)
+          }
+        }
+        const killer = state.heroes[other]
+        const killerCast = pending[other]
+        let killedByHero = false
+        if (killerCast) {
+          const spec = HERO[killer.kind].skills[killerCast.skill]
+          if (spec.heroDamage !== undefined && spec.heroDamage > 0
+            && Math.hypot(prevPos[side].x - killerCast.x, prevPos[side].z - killerCast.z) <= (spec.radius ?? 0) + EPSILON
+            && effectiveHp <= spec.heroDamage + EPSILON) {
+            killedByHero = true
+          }
+        } else if (didBasicAttack[other]) {
+          const atk = HERO[killer.kind].attack
+          const hitVictim = killer.hp > 0
+            ? killer.strike?.tick === tick && Math.abs(killer.strike.x - hero.x) <= EPSILON && Math.abs(killer.strike.z - hero.z) <= EPSILON
+            : Math.hypot(killer.x - hero.x, killer.z - hero.z) <= atk.range + EPSILON
+          if (hitVictim && effectiveHp <= atk.damage + EPSILON) killedByHero = true
+        }
+        if (killedByHero) heroKills[other]++
+      }
+    }
     steps++
   }
   if (state.winner === null || !state.endReason) throw new Error(`Unfinished match for seed ${seed}`)
@@ -113,10 +244,22 @@ function runMatch(left: Difficulty, right: Difficulty, seed: number, heroes: boo
   const turretKills: [number, number] = [state.players[0].stats.turretKills, state.players[1].stats.turretKills]
   const hpSymmetry = 1 - Math.abs(keepFraction[0] - keepFraction[1])
   const killSymmetry = 1 - Math.min(1, Math.abs(turretKills[0] - turretKills[1]) / 3)
+  const heroMetrics: HeroMatchMetrics | undefined = heroes ? {
+    casts,
+    basicAttacks,
+    deaths,
+    deadPercent: [
+      Math.round(deadTicks[0] * 10000 / Math.max(1, state.tick)) / 100,
+      Math.round(deadTicks[1] * 10000 / Math.max(1, state.tick)) / 100,
+    ],
+    heroKills,
+    bountyGold,
+  } : undefined
   return {
     pairing: pairName(left, right),
     seed,
     heroes: heroes ? heroClasses : null,
+    ...(heroMetrics ? { heroMetrics } : {}),
     layout: mirrored ? 'mirrored' : 'varied',
     left,
     right,
@@ -140,7 +283,7 @@ function pairName(a: Difficulty, b: Difficulty) {
   return DIFFICULTIES.indexOf(a) <= DIFFICULTIES.indexOf(b) ? `${a} vs ${b}` : `${b} vs ${a}`
 }
 
-function roundRobin({ seeds, seedStart, heroes }: Options) {
+function roundRobin({ seeds, seedStart, heroes, heroControl }: Options) {
   const matches: MatchResult[] = []
   for (let leftIndex = 0; leftIndex < DIFFICULTIES.length; leftIndex++) {
     const left = DIFFICULTIES[leftIndex]
@@ -148,8 +291,8 @@ function roundRobin({ seeds, seedStart, heroes }: Options) {
       const right = DIFFICULTIES[rightIndex]
       for (let index = 0; index < seeds; index++) {
         const seed = seedStart + index
-        matches.push(runMatch(left, right, seed, heroes), runMatch(right, left, seed, heroes, true))
-        if (left === right) matches.push(runMatch(left, right, seed, heroes, false, true))
+        matches.push(runMatch(left, right, seed, heroes, heroControl), runMatch(right, left, seed, heroes, heroControl, true))
+        if (left === right) matches.push(runMatch(left, right, seed, heroes, heroControl, false, true))
       }
     }
   }
@@ -215,7 +358,63 @@ function matchEndings(matches: MatchResult[]) {
   return `${beforeOvertime} before 20:00 · ${overtime} in overtime · ${suddenDeath} in sudden death · ${tiebreak.length} by tiebreak (${tiebreak.filter(match => match.winner === 'draw').length} exact ties)`
 }
 
-function printText(summaries: SeriesSummary[], matches: MatchResult[], options: Options) {
+function averageHeroGroup(entries: Array<{ match: MatchResult; side: Side }>): HeroSideSummary {
+  const games = entries.length
+  if (!games) return { castsPerMin: 0, basicAttacksPerMin: 0, deathsPerGame: 0, deadPercent: 0, heroKillsPerGame: 0, bountyGoldPerGame: 0 }
+  let totalMinutes = 0
+  let casts = 0
+  let basicAttacks = 0
+  let deaths = 0
+  let deadPercent = 0
+  let heroKills = 0
+  let bountyGold = 0
+  for (const { match, side } of entries) {
+    const metrics = match.heroMetrics
+    if (!metrics) continue
+    totalMinutes += match.durationSeconds / 60
+    casts += metrics.casts[side]
+    basicAttacks += metrics.basicAttacks[side]
+    deaths += metrics.deaths[side]
+    deadPercent += metrics.deadPercent[side]
+    heroKills += metrics.heroKills[side]
+    bountyGold += metrics.bountyGold[side]
+  }
+  const round2 = (value: number) => Math.round(value * 100) / 100
+  return {
+    castsPerMin: totalMinutes ? round2(casts / totalMinutes) : 0,
+    basicAttacksPerMin: totalMinutes ? round2(basicAttacks / totalMinutes) : 0,
+    deathsPerGame: round2(deaths / games),
+    deadPercent: round2(deadPercent / games),
+    heroKillsPerGame: round2(heroKills / games),
+    bountyGoldPerGame: round2(bountyGold / games),
+  }
+}
+
+function summarizeHeroes(matches: MatchResult[]): HeroSummary | null {
+  const heroMatches = matches.filter(match => match.heroes && match.heroMetrics)
+  if (!heroMatches.length) return null
+  const leftEntries = heroMatches.map(match => ({ match, side: 0 as Side }))
+  const rightEntries = heroMatches.map(match => ({ match, side: 1 as Side }))
+  const allEntries = [...leftEntries, ...rightEntries]
+  const byClass = Object.fromEntries(HERO_KINDS.map(kind => {
+    const entries = allEntries.filter(({ match, side }) => match.heroes?.[side] === kind)
+    return [kind, { games: entries.length, ...averageHeroGroup(entries) }]
+  })) as Record<HeroKind, HeroSideSummary & { games: number }>
+  const sideWins = {
+    left: heroMatches.filter(match => match.winner === 'left').length,
+    right: heroMatches.filter(match => match.winner === 'right').length,
+    draws: heroMatches.filter(match => match.winner === 'draw').length,
+  }
+  return {
+    overall: averageHeroGroup(allEntries),
+    left: averageHeroGroup(leftEntries),
+    right: averageHeroGroup(rightEntries),
+    byClass,
+    sideWins,
+  }
+}
+
+function printText(summaries: SeriesSummary[], matches: MatchResult[], options: Options, heroSummary: HeroSummary | null) {
   const orientedGames = matches.length
   console.log(`Siegeline scripted-bot balance · seeds ${options.seedStart}..${options.seedStart + options.seeds - 1} · ${orientedGames} oriented matches`)
   for (const summary of summaries) {
@@ -247,6 +446,20 @@ function printText(summaries: SeriesSummary[], matches: MatchResult[], options: 
   const controls = matches.filter(match => match.layout === 'mirrored')
   console.log(`Identical-strategy controls: ${controls.length} matches · ${matchEndings(controls)}`)
   console.log(`Overall side symmetry: left/side-0 won ${percent(side0, decisive.length)} of decisive matches; mean mirror similarity ${meanMirror === null ? 'n/a' : meanMirror.toFixed(3)}`)
+  if (heroSummary) {
+    console.log(`\nHero summary (${matches.length} matches${options.heroControl ? ` · right hero control: ${options.heroControl}` : ''}):`)
+    console.log(`  ${'group'.padEnd(10)} ${'casts/m'.padStart(8)} ${'atks/m'.padStart(8)} ${'deaths/g'.padStart(9)} ${'% dead'.padStart(7)} ${'heroK/g'.padStart(8)} ${'bounty/g'.padStart(9)}`)
+    const row = (label: string, stats: HeroSideSummary) =>
+      `  ${label.padEnd(10)} ${stats.castsPerMin.toFixed(2).padStart(8)} ${stats.basicAttacksPerMin.toFixed(2).padStart(8)} ${stats.deathsPerGame.toFixed(2).padStart(9)} ${(stats.deadPercent.toFixed(1) + '%').padStart(7)} ${stats.heroKillsPerGame.toFixed(2).padStart(8)} ${stats.bountyGoldPerGame.toFixed(1).padStart(9)}`
+    console.log(row('all', heroSummary.overall))
+    console.log(row('left', heroSummary.left))
+    console.log(row('right', heroSummary.right))
+    for (const kind of HERO_KINDS) console.log(row(kind, heroSummary.byClass[kind]))
+    if (options.heroControl) {
+      const { left, right, draws } = heroSummary.sideWins
+      console.log(`Hero control (${options.heroControl}, right disabled): left wins ${left} · right wins ${right} · draws ${draws} (left ${percent(left, left + right)} of decisive)`)
+    }
+  }
 }
 
 function main() {
@@ -257,14 +470,21 @@ function main() {
   }
   const matches = roundRobin(options)
   const summaries = summarize(matches)
+  const heroSummary = options.heroes ? summarizeHeroes(matches) : null
   const payload = {
-    options: { seeds: options.seeds, seedStart: options.seedStart, heroes: options.heroes },
+    options: {
+      seeds: options.seeds,
+      seedStart: options.seedStart,
+      heroes: options.heroes,
+      ...(options.heroControl ? { heroControl: options.heroControl } : {}),
+    },
     matches,
     series: summaries.map(({ matches: _matches, ...summary }) => summary),
+    ...(heroSummary ? { heroSummary } : {}),
   }
   if (options.jsonPath) writeFileSync(options.jsonPath, `${JSON.stringify(payload, null, 2)}\n`)
   if (options.json && !options.jsonPath) console.log(JSON.stringify(payload, null, 2))
-  else printText(summaries, matches, options)
+  else printText(summaries, matches, options, heroSummary)
   if (options.jsonPath) console.log(`\nJSON written to ${options.jsonPath}`)
 }
 
