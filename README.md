@@ -26,12 +26,14 @@ Open the app using the host computer's LAN address on port **8787**. Select **In
 
 ## Command
 
+Your first match against the AI opens a four-step guide, and the battle waits while it is open. Replay it from the Field guide.
+
 - **Army** changes the draft for the next wave. The first wave leaves at eight seconds, with a new wave every 15 seconds after that. Each unit occupies slots and costs gold at deployment.
 - **Hold at midfield** stages your formations. **Release** sends them together. Each formation held at midfield reduces passive income by 10%.
 - **Keep** upgrades open troops and slots. Base income is 9 gold per second, rising to 11, 13, and 16 with mine upgrades. At Keep II, choose one doctrine: Swarm, Siege (cheaper sappers with bonus structure damage, and faster rams), or Fortress.
 - **Defenses** lets you refit, upgrade, and rebuild turrets. Rebuilds require a safe area, restore 65% health, and end when overtime starts. Destroying a turret pays the attacker about half of what it cost to build and upgrade. Abilities include Rally, Bombard, Repair, and Recall.
 - **Scout** reports current sightings. Allied soldiers, standing turrets, the Keep, and your living hero reveal nearby enemies. The minimap shows known landmarks and current sightings. In free camera, drag the battlefield or pan at the edge. In army-only mode, the arrow keys also pan. Alt-drag and middle-drag always pan. Scroll to zoom or click the minimap to jump across the lane.
-- **Late pressure.** Troops deal steadily more damage to structures from 6:00, reaching full effect at 12:00. Keeps are immune to bonus damage until 8:00, reach normal vulnerability at 10:00, and full vulnerability at 15:00. The early game stays safe: a Keep cannot realistically fall before 10:00.
+- **Late pressure.** Troops deal steadily more damage to structures from 6:00, reaching full effect at 12:00. Keeps take 8% of incoming damage until 8:00, 25% at 10:00, and full damage from 15:00. The early game stays safe: a Keep cannot realistically fall before 10:00.
 - **20:00 · Overtime.** Waves launch every 10 seconds and all troops move 12% faster for five minutes. Prices per unit drop to about two-thirds and passive gold per minute stays fixed. Bombard is stronger against structures and recharges faster, while Repair restores less.
 - **25:00 · Sudden death.** Keeps take 2.5× damage from lost armor, rising by another 0.25× every 10 seconds on top of the structure damage escalation. Waves stay at 10 seconds.
 - **30:00 · Damage tiebreak.** If both Keeps stand, whoever dealt more damage to the enemy Keep wins. The result shows both totals and awards a tie only if the scores are equal.
@@ -55,7 +57,7 @@ Use `.env.example` as the template for `.env` and restart the server after chang
 
 The server answers explicit candidate orders and vague intents without a model call, then sends the remaining requests to the selected provider with the live field and validates the returned standing order. The game generates its own confirmation from the validated plan. A missing key for the selected provider leaves manual play available.
 
-Try “Field four archers and one shieldbearer, hold at midfield, and release once two waves are there.” The console displays the validated readback. Standing orders begin on the next wave. Undo restores the preceding standing order and draft settings. Purchases already completed, deployed units, and released formations retain their battlefield effect.
+Try “Field four archers and one shieldbearer, hold at midfield, and release once two waves are there.” The console displays the validated readback. Standing orders begin on the next wave. A new order only changes what it names: rules are added to the standing ones, and "clear the queue", "drop all rules" or "cancel orders" remove them. Undo steps back through the last five orders and their draft settings. Purchases already completed, deployed units, and released formations retain their battlefield effect.
 
 Optionally set `ANTHROPIC_RIVAL_MODEL` with `ANTHROPIC_API_KEY`, or `OPENAI_RIVAL_MODEL` with `OPENAI_API_KEY`, for a rival that adjusts its standing plan and comments on the fight periodically. Anthropic takes precedence when both are configured, and the setting is independent of the player provider. The selected scripted difficulty handles tactics and provides a fallback on API failure.
 
