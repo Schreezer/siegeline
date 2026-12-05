@@ -6,7 +6,7 @@ import { applyCommand, compositionError, heldWaveCount } from './sim.js'
 import type { Difficulty } from './difficulty.js'
 import type { Composition, Doctrine, GameState, Phase, Player, Purchase, Side, Turret, TurretKind, TurretSlot, UnitKind } from './types.js'
 import { inVision, visibleEnemies, visionFor } from './vision.js'
-import { driveHero } from './hero-bot.js'
+import { createHeroBotMemory, driveHero, observeHeroField, type HeroBotMemory, type HeroCommandDispatcher } from './hero-bot.js'
 
 type Archetype = 'swarm' | 'siege' | 'fortress'
 type Counts = Record<UnitKind, number>
@@ -30,10 +30,15 @@ interface Tuning {
   rallyUnits: number
   swapDelay: number
   defense: number
+  heroThinkInterval: number
+  heroReactionDelay: number
+  heroAimError: number
+  heroDodgeChance: number
 }
 
 interface Memory {
   seed: number
+  hero: HeroBotMemory
   archetype: Archetype
   aggression: number
   economy: number
@@ -57,26 +62,31 @@ const TUNING: Record<Difficulty, Tuning> = {
     thinkInterval: 55, adaptation: .18, anticipation: .1, variationWaves: 3, draftFill: .78,
     noise: .58, reserve: 115, tech: -.42, openingUpgradeDelay: 5, hold: .15, minCompWaves: 4,
     repairAt: .25, bombardScore: 155, rallyUnits: 10, swapDelay: 140 * TICK_RATE, defense: .24,
+    heroThinkInterval: 6, heroReactionDelay: 6, heroAimError: 2.0, heroDodgeChance: .15,
   },
   scout: {
     thinkInterval: 34, adaptation: .42, anticipation: .25, variationWaves: 2, draftFill: 1,
     noise: .44, reserve: 72, tech: -.15, openingUpgradeDelay: 2, hold: .35, minCompWaves: 3,
     repairAt: .42, bombardScore: 93, rallyUnits: 8, swapDelay: 80 * TICK_RATE, defense: .45,
+    heroThinkInterval: 5, heroReactionDelay: 4, heroAimError: 1.25, heroDodgeChance: .35,
   },
   captain: {
     thinkInterval: 20, adaptation: .72, anticipation: .55, variationWaves: 2, draftFill: 1,
     noise: .25, reserve: 42, tech: 0, openingUpgradeDelay: 0, hold: .65, minCompWaves: 2,
     repairAt: .62, bombardScore: 63, rallyUnits: 6, swapDelay: 50 * TICK_RATE, defense: .72,
+    heroThinkInterval: 4, heroReactionDelay: 2, heroAimError: .65, heroDodgeChance: .6,
   },
   marshal: {
     thinkInterval: 10, adaptation: 1, anticipation: .8, variationWaves: 1, draftFill: 1,
     noise: .12, reserve: 22, tech: .18, openingUpgradeDelay: 0, hold: .9, minCompWaves: 1,
     repairAt: .76, bombardScore: 43, rallyUnits: 5, swapDelay: 32 * TICK_RATE, defense: 1,
+    heroThinkInterval: 3, heroReactionDelay: 1, heroAimError: .25, heroDodgeChance: .85,
   },
   warlord: {
     thinkInterval: 5, adaptation: 1.28, anticipation: 1, variationWaves: 1, draftFill: 1,
     noise: .03, reserve: 12, tech: .4, openingUpgradeDelay: -1, economyFloor: .58, hold: .88, minCompWaves: 1,
     repairAt: .84, bombardScore: 34, supportSieges: true, rallyUnits: 4, swapDelay: 20 * TICK_RATE, defense: 1.15,
+    heroThinkInterval: 2, heroReactionDelay: 0, heroAimError: .05, heroDodgeChance: .98,
   },
 }
 
@@ -149,14 +159,13 @@ function ownUnits(state: GameState, side: Side) {
 function observe(state: GameState, side: Side) {
   const vision = visionFor(state, side)
   const enemy = otherSide(side)
-  const enemyHero = state.heroes?.[enemy]
-  return {
-    tick: state.tick, units: visibleEnemies(state, side, vision),
+  const base = {
+    units: visibleEnemies(state, side, vision),
     turrets: state.turrets[enemy].filter(turret => inVision(vision, turret.x)).map(turret => ({ ...turret })),
     keep: inVision(vision, state.keeps[enemy].x) ? { ...state.keeps[enemy] } : undefined,
-    hero: enemyHero && enemyHero.hp > 0 && inVision(vision, enemyHero.x, enemyHero.z)
-      ? { x: enemyHero.x, z: enemyHero.z, kind: enemyHero.kind, hp: enemyHero.hp, maxHp: enemyHero.maxHp } : undefined,
   }
+  const heroField = observeHeroField(state, side, vision, base)
+  return { tick: state.tick, ...base, hero: heroField.hero, heroField }
 }
 
 const observations = new WeakMap<GameState, [ReturnType<typeof observe>, ReturnType<typeof observe>]>()
@@ -576,11 +585,13 @@ export function createBot(
   difficulty: Difficulty,
   seed: number,
   externalOrdersActive: (state: GameState) => boolean = () => false,
+  heroDispatch?: HeroCommandDispatcher,
 ): (state: GameState, side: Side) => void {
   const tuning = TUNING[difficulty]
   const archetypes: Archetype[] = ['swarm', 'siege', 'fortress']
   const memory: Memory = {
     seed: seed >>> 0,
+    hero: createHeroBotMemory(seed),
     archetype: archetypes[Math.floor(hash01(seed, 'archetype') * archetypes.length)] ?? 'swarm',
     aggression: hash01(seed, 'aggression'),
     economy: Math.max(tuning.economyFloor ?? 0, hash01(seed, 'economy')),
@@ -601,8 +612,17 @@ export function createBot(
 
   return (state, side) => {
     if (state.winner !== null) return
-    if (state.heroes && state.tick % Math.max(3, Math.round(tuning.thinkInterval * .4)) === 0) {
-      driveHero(state, side, observation(state, side), tuning.adaptation)
+    if (state.heroes && state.tick % tuning.heroThinkInterval === 0) {
+      driveHero(state, side, observation(state, side).heroField, {
+        tuning: {
+          adaptation: tuning.adaptation,
+          reactionDelay: tuning.heroReactionDelay,
+          aimError: tuning.heroAimError,
+          dodgeChance: tuning.heroDodgeChance,
+        },
+        memory: memory.hero,
+        dispatch: heroDispatch,
+      })
     }
     observeFormation(state, side, memory)
     const externallyDirected = externalOrdersActive(state)
