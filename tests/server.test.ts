@@ -159,7 +159,7 @@ test('invite rooms stay unstarted with one player, then start for two and enforc
     const firstSeat = await first.wait('seat')
     const waiting = await first.wait('status')
     assert.equal(waiting.status, 'waiting')
-    assert.match(waiting.message ?? '', /Invite code/)
+    assert.match(waiting.message ?? '', /Room code/)
     await delay(150)
     assert.equal(first.seen('state'), false, 'a one-player invite must not start the simulation')
 

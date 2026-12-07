@@ -16,15 +16,27 @@ async function route(request: Request, env: WorkerEnv) {
 
   const secret = configuredCode(env.SIEGE_INVITE_CODE)
   const access = await accessFor(sessionToken(request), secret)
-  if (path === '/api/access' && request.method === 'GET') return json({ inviteRequired: true, unlocked: Boolean(access) })
+  if (path === '/api/access' && request.method === 'GET') {
+    return json({ inviteRequired: true, unlocked: Boolean(access && !access.room), room: access?.room ?? null })
+  }
   if (path === '/api/access' && request.method === 'POST') {
     if (!secret) return reject(503, 'Arena access is not configured.')
     const ip = request.headers.get('cf-connecting-ip') ?? 'local'
     if (!await arenaLobby(env).allow('invite:' + ip, 12)) return reject(429, 'Too many attempts. Try again in a minute.')
     let value: unknown
     try { value = JSON.parse(await readText(request, 512)) } catch { return reject(400, 'Enter an invite code.') }
-    if (!object(value) || typeof value.code !== 'string' || !await checkCode(value.code.trim(), secret)) return reject(401, 'That invite code is incorrect.')
-    return json({ inviteRequired: true, unlocked: true }, 200, { 'set-cookie': await inviteCookie(request, secret) })
+    if (!object(value)) return reject(400, 'Enter an invite code.')
+    // A friend's invite link admits its holder to that one room without the arena code.
+    if (typeof value.room === 'string' && value.code === undefined) {
+      const room = value.room.trim().toUpperCase()
+      const invite = validRoom(room) ? await matchRoom(env, room).invitable() : null
+      if (!invite) return reject(404, 'That room is not open. Ask your friend for a new code.')
+      // A full pass already covers every room, so keep it rather than narrowing it.
+      if (access && !access.room) return json({ inviteRequired: true, unlocked: true, room, heroes: invite.heroes })
+      return json({ inviteRequired: true, unlocked: false, room, heroes: invite.heroes }, 200, { 'set-cookie': await inviteCookie(request, secret, room, access?.owner) })
+    }
+    if (typeof value.code !== 'string' || !await checkCode(value.code.trim(), secret)) return reject(401, 'That invite code is incorrect.')
+    return json({ inviteRequired: true, unlocked: true, room: null }, 200, { 'set-cookie': await inviteCookie(request, secret, undefined, access?.owner) })
   }
 
   if (!access) return reject(401, 'Enter the invite code.')
@@ -32,6 +44,7 @@ async function route(request: Request, env: WorkerEnv) {
     const room = path === '/ws' ? url.searchParams.get('room')
       : request.headers.get('authorization')?.match(/^Bearer ([A-Z2-9]{6})\.[01]\.[\da-f-]{36}$/)?.[1] ?? null
     if (!validRoom(room)) return reject(400, 'Join an active room first.')
+    if (access.room && access.room !== room) return reject(401, 'Enter the arena code to start your own battles.')
     if (path === '/api/transcribe' && request.method !== 'POST') return reject(405, 'Use POST for transcription.')
     const headers = new Headers(request.headers)
     headers.set('x-siege-session', access.token)
@@ -47,6 +60,7 @@ async function route(request: Request, env: WorkerEnv) {
     }
     if (request.method !== 'POST') return reject(405, 'Use POST for arena requests.')
     const message = parseClientMessage(await readText(request, 2048))
+    if (access.room && (message?.type !== 'join' || message.room !== access.room)) return reject(401, 'Enter the arena code to start your own battles.')
     if (message?.type === 'join') {
       if (!validRoom(message.room)) return reject(400, 'Enter a valid room code.')
       if (!await lobby.allow('join:' + access.owner, 24)) return reject(429, 'Too many join attempts. Try again in a minute.')

@@ -97,6 +97,12 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
     return [this.publicSeat(left), right && this.publicSeat(right)] as const
   }
 
+  // True while this friend room is still waiting for its guest.
+  async invitable(): Promise<{ heroes: boolean } | null> {
+    const room = this.room
+    return room && room.type === 'invite' && !room.solo && !room.game && room.expires > Date.now() ? { heroes: room.heroes } : null
+  }
+
   async join(owner: string, hero?: HeroKind): Promise<SeatMessage | null> {
     const room = this.room
     if (!room || room.game || room.solo || room.expires <= Date.now()) return null
@@ -416,7 +422,7 @@ export class MatchRoom extends DurableObject<WorkerEnv> {
     if (!room) return
     for (const side of [0, 1] as const) {
       const status = !room.game ? 'waiting' : room.solo || room.game.winner !== null || this.socket(otherSide(side)) ? 'active' : 'opponent-away'
-      send(this.socket(side), { type: 'status', status, ...(status === 'waiting' && { message: `Invite code ${room.code} · ${room.heroes ? 'Heroes' : 'Army only'}` }) })
+      send(this.socket(side), { type: 'status', status, ...(status === 'waiting' && { message: `Room code ${room.code} · ${room.heroes ? 'Heroes' : 'Army only'}` }) })
     }
   }
 

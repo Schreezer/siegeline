@@ -46,6 +46,7 @@ root.innerHTML = `
     </nav>
   </header>
   <div class="stage">
+    <div class="rotate-hint" aria-hidden="true">Turn your phone upright for the full controls.</div>
     <div id="connection-banner" class="connection-banner" role="alert" hidden>
       <span>Connection lost — retrying…</span>
       <button type="button" id="banner-leave" class="secondary">Leave match</button>
@@ -95,7 +96,7 @@ root.innerHTML = `
             <h1>Siegeline</h1>
             <p>Build your army. Hold the pass. Break the keep.</p>
             <form id="invite-gate" class="lobby-actions" hidden>
-              <label for="access-code">Invite code</label>
+              <label for="access-code">Arena code</label>
               <input id="access-code" type="password" name="invite" required maxlength="128" autocomplete="off" spellcheck="false">
               <button id="unlock" class="primary" type="submit">Unlock arena</button>
             </form>
@@ -108,6 +109,11 @@ root.innerHTML = `
               <button type="button" id="join-invite" class="primary">Join battle <span aria-hidden="true">→</span></button>
               <button type="button" id="decline-invite" class="secondary">Back</button>
             </div>
+            <form id="code-join" class="lobby-actions" hidden>
+              <label for="room-code">Friend's room code</label>
+              <input id="room-code" name="room" required maxlength="6" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="ABC234">
+              <button type="submit" class="secondary">Join</button>
+            </form>
             <div class="lobby-secondary" id="match-options">
               <div class="lobby-option" id="difficulty-option">
                 <label for="difficulty">AI difficulty</label>
@@ -194,7 +200,8 @@ const onClick = (id: string, listener: () => void) => element(id).addEventListen
 const formatTime = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 const mmss = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 let roomParameter = new URL(location.href).searchParams.get('room')?.trim() || ''
-const inviteHeroMode = new URL(location.href).searchParams.get('heroes') !== '0'
+const LOCKED_MESSAGE = 'Enter the arena code to start a battle, or a friend\'s room code to join them.'
+let inviteHeroMode = new URL(location.href).searchParams.get('heroes') !== '0'
 const gameStatus = { mode: 'lobby' as 'lobby' | 'local' | 'online' | 'solo-online' }
 const ai = { enabled: false, message: '', busy: false }
 let serverHasGeneral = false
@@ -206,6 +213,8 @@ let localTimer = 0
 let waiting = false
 let hosted = false
 let unlocked = false
+// A guest pass from a friend's link or room code opens that one room only.
+let guestRoom: string | null = null
 let ownRoom = false
 let live = false
 let zoomed = false
@@ -307,10 +316,13 @@ function selectMode(mode: typeof gameStatus.mode) {
 function setWaiting(active: boolean, message = '') {
   waiting = active
   const inviting = Boolean(roomParameter && roomParameter !== connection.seat?.room)
-  setHidden('invite-gate', !hosted || unlocked)
+  const canJoin = unlocked || (inviting && guestRoom === roomParameter)
+  setHidden('invite-gate', !hosted || unlocked || canJoin || active)
   setHidden('lobby-actions', !unlocked || active || inviting)
-  setHidden('invite-actions', !unlocked || active || !inviting)
-  setHidden('match-options', !unlocked || active)
+  setHidden('invite-actions', !canJoin || active || !inviting)
+  setHidden('code-join', active || inviting)
+  setHidden('match-options', !canJoin || active)
+  if (!message && hosted && !unlocked && !active && !inviting) message = LOCKED_MESSAGE
   setHidden('difficulty-option', inviting)
   setHidden('heroes-option', inviting)
   setHidden('hero-picker', inviting ? !inviteHeroMode : !heroesOn())
@@ -952,7 +964,7 @@ onClick('quick', () => {
 })
 element('heroes-enabled').addEventListener('change', () => setHidden('hero-picker', !heroesOn()))
 onClick('join-invite', () => {
-  if (!unlocked) return
+  if (!unlocked && guestRoom !== roomParameter) return
   setWaiting(true, 'Opening your invitation…')
   connection.send({ type: 'join', room: roomParameter, hero: chosenHero() })
 })
@@ -1059,19 +1071,56 @@ for (const side of [0, 1] as const) for (let i = 0; i < 4; i++) {
 arena.update(matchView(demo, 0))
 function configureLobby(message = '') {
   if (roomParameter && roomParameter !== connection.seat?.room) connection.forget()
-  setWaiting(false, message || (unlocked && roomParameter
+  setWaiting(false, message || ((unlocked || guestRoom === roomParameter) && roomParameter
     ? inviteHeroMode ? 'Choose your hero for this invitation.' : 'You were invited to an army-only battle.'
     : ''))
-  if (unlocked) connection.connect()
+  if (unlocked || guestRoom) connection.connect()
 }
 
 function lockArena() {
   unlocked = false
+  guestRoom = null
   connection.forget()
   if (gameStatus.mode !== 'lobby') returnToLobby()
-  setWaiting(false, 'Enter the arena invite code to play.')
+  setWaiting(false, LOCKED_MESSAGE)
   element('access-code').focus()
 }
+
+// Checks a friend's room and, without the arena code, takes a guest pass for it.
+async function openInvitation(code: string) {
+  roomParameter = code
+  if (hosted) {
+    setWaiting(false, 'Checking the room…')
+    try {
+      const response = await fetch('/api/access', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ room: code }),
+      })
+      const result = await response.json() as { unlocked?: boolean; room?: string | null; heroes?: boolean; error?: string }
+      if (!response.ok || !result.room) throw new Error(result.error ?? 'That room is not open. Ask your friend for a new code.')
+      if (!result.unlocked) guestRoom = result.room
+      inviteHeroMode = result.heroes !== false
+    } catch (error) {
+      roomParameter = ''
+      clearRoomQuery()
+      setWaiting(false, error instanceof Error ? error.message : 'That room is not open.')
+      return
+    }
+  }
+  const url = new URL(location.href)
+  url.searchParams.set('room', code)
+  url.searchParams.set('heroes', inviteHeroMode ? '1' : '0')
+  history.replaceState(null, '', url)
+  configureLobby()
+}
+
+element<HTMLFormElement>('code-join').addEventListener('submit', event => {
+  event.preventDefault()
+  const input = element<HTMLInputElement>('room-code')
+  const code = input.value.trim().toUpperCase()
+  if (!/^[A-Z2-9]{6}$/.test(code)) { text('lobby-info', 'A room code is 6 letters and numbers, like ABC234.'); return }
+  input.value = ''
+  void openInvitation(code)
+})
 
 element<HTMLFormElement>('invite-gate').addEventListener('submit', event => {
   event.preventDefault()
@@ -1094,12 +1143,14 @@ element<HTMLFormElement>('invite-gate').addEventListener('submit', event => {
 setWaiting(false, 'Checking arena access…')
 void fetch('/api/access').then(async response => {
   if (!response.ok) throw new Error('Arena access is unavailable.')
-  const access = await response.json() as { inviteRequired: boolean; unlocked?: boolean }
+  const access = await response.json() as { inviteRequired: boolean; unlocked?: boolean; room?: string | null }
   if (typeof access.inviteRequired !== 'boolean') throw new Error('Arena access is unavailable.')
   hosted = access.inviteRequired
   unlocked = !hosted || Boolean(access.unlocked)
+  guestRoom = access.room ?? null
   if (hosted) connection = createHostedConnection(receive, connectionStatus, lockArena)
-  configureLobby(unlocked ? '' : 'Enter the arena invite code to play.')
+  if (hosted && !unlocked && roomParameter && guestRoom !== roomParameter) void openInvitation(roomParameter.toUpperCase())
+  else configureLobby()
 }).catch(() => {
   if (import.meta.env.DEV) {
     unlocked = true

@@ -403,7 +403,7 @@ export function createSiegelineServer(options: SiegelineServerOptions = {}): Sie
     room.seats[side] = seat
     rooms.set(code, room)
     attachToSeat(connection, room, seat)
-    send(connection.socket, { type: 'status', status: 'waiting', message: `Invite code ${code} · ${room.heroes ? 'Heroes' : 'Army only'}` })
+    send(connection.socket, { type: 'status', status: 'waiting', message: `Room code ${code} · ${room.heroes ? 'Heroes' : 'Army only'}` })
   }
 
   function startSoloRoom(connection: ClientConnection, difficulty: Difficulty, options: LobbyOptions) {

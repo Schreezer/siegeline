@@ -28,6 +28,17 @@ async function unlock() {
   if (base.startsWith('https:')) assert.ok(cookie.includes('Secure'))
   return cookie.split(';', 1)[0]
 }
+// A friend's room code admits a guest to that room without the arena code.
+async function guestPass(room: string) {
+  const response = await post('/api/access', { room })
+  assert.equal(response.status, 200, 'An open room code must issue a guest pass')
+  const result = await response.json() as { unlocked: boolean; room: string; heroes: boolean }
+  assert.equal(result.unlocked, false)
+  assert.equal(result.room, room)
+  const cookie = response.headers.get('set-cookie')
+  assert.ok(cookie && cookie.includes('HttpOnly'))
+  return cookie.split(';', 1)[0]
+}
 async function reserve(cookie: string, message: ClientMessage) {
   const response = await post('/api/matches', message, cookie)
   assert.equal(response.status, 200, (response.ok ? '' : await response.text()))
@@ -92,12 +103,20 @@ try {
   const hostSeat = await reserve(first, { type: 'create', heroes: true, hero: 'arcanist' })
   await noUpgrade(hostSeat.room, 401)
   await noUpgrade(hostSeat.room, 404, second)
+  assert.equal((await post('/api/access', { room: 'ZZZZZZ' })).status, 404, 'Unknown rooms issue no guest pass')
+  const visitor = await guestPass(hostSeat.room)
+  for (const message of [{ type: 'create' }, { type: 'solo', difficulty: 'captain' }, { type: 'join', room: 'ABCDEF' }]) {
+    assert.equal((await post('/api/matches', message, visitor)).status, 401, 'A guest pass opens only its room')
+  }
+  const fullAgain = await post('/api/access', { room: hostSeat.room }, first)
+  assert.equal(fullAgain.status, 200)
+  assert.equal(fullAgain.headers.get('set-cookie'), null, 'A full pass is never narrowed to a room')
   let host = connect(hostSeat, first)
   await host.wait('status', message => message.status === 'waiting')
   if (process.argv.includes('--idle')) await delay(12_000)
 
-  const guestSeat = await reserve(second, { type: 'join', room: hostSeat.room, hero: 'ranger' })
-  const guest = connect(guestSeat, second)
+  const guestSeat = await reserve(visitor, { type: 'join', room: hostSeat.room, hero: 'ranger' })
+  const guest = connect(guestSeat, visitor)
   const [left, right] = await Promise.all([host.wait('state'), guest.wait('state')])
   assert.equal(left.view.side, hostSeat.side)
   assert.equal(right.view.side, guestSeat.side)
@@ -117,7 +136,8 @@ try {
   host.send({ type: 'leave' })
   await guest.wait('state', message => message.view.winner === guestSeat.side)
   guest.socket.close()
-  console.log('Invite gate, two-player fog and hero movement, and reconnect passed.')
+  assert.equal((await post('/api/access', { room: hostSeat.room })).status, 404, 'A started room issues no guest pass')
+  console.log('Invite gate, room-code guest pass, two-player fog and hero movement, and reconnect passed.')
 
   const q1 = '/api/matches?queue=' + crypto.randomUUID()
   const q2 = '/api/matches?queue=' + crypto.randomUUID()

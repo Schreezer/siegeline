@@ -600,8 +600,10 @@ p, h1, h2 { margin: 0; }
   #orders.slc-host, #orders .slc { min-height: 0; }
 }
 
-#invite-gate { align-items: center; }
-#access-code {
+#invite-gate, #code-join { align-items: center; }
+#code-join { margin-top: 10px; color: #ddc8ac; font: 11px var(--mono); }
+#room-code { width: 8ch; text-transform: uppercase; letter-spacing: .12em; }
+#access-code, #room-code {
   width: min(12rem, 42vw);
   padding: 8px 10px;
   font: inherit;
@@ -713,9 +715,24 @@ p, h1, h2 { margin: 0; }
   .utility { min-width: 40px; }
   .hero-skills button { min-height: 44px; }
   .close-guide { min-width: 40px; min-height: 40px; }
-  .lobby-info input, #access-code { min-height: 40px; }
+  .lobby-info input, #access-code, #room-code { min-height: 40px; }
   .connection-banner .secondary { min-height: 40px; }
   .hero-toggle, .planner label { min-height: 40px; }
   .planner input:not([type="checkbox"]), .planner select { min-height: 40px; }
   .hero-toggle input, .planner input[type="checkbox"] { width: 22px; height: 22px; }
+}
+
+/* iOS Safari zooms the page into any focused field under 16px. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="range"]), select, textarea { font-size: 16px; }
+}
+
+/* Phones held sideways get the cramped desktop layout; portrait fits the controls. */
+.rotate-hint { display: none; }
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  .rotate-hint {
+    display: block; position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 40;
+    padding: 6px 12px; border-radius: 999px; pointer-events: none;
+    background: #241d17ee; border: 1px solid #e5bc814d; color: #ffe3b8; font: 600 11px var(--mono);
+  }
 }
