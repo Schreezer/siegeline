@@ -736,3 +736,16 @@ p, h1, h2 { margin: 0; }
     background: #241d17ee; border: 1px solid #e5bc814d; color: #ffe3b8; font: 600 11px var(--mono);
   }
 }
+
+/* Touch screens: Q/W/E/R/B key hints and keyboard quick cast do nothing, and the
+   hero panel needs a taller field so the hero is not hidden behind it. */
+@media (pointer: coarse) {
+  #quick-cast { display: none; }
+  .hero-skills kbd, .hero-recall kbd { display: none; }
+}
+@media (pointer: coarse) and (max-width: 700px) {
+  .in-match .field:has(.hero-hud:not([hidden])) { height: clamp(400px, 64svh, 600px); }
+  .hero-hud .hero-identity strong { display: none; }
+  .hero-skills button { min-height: 40px; padding-top: 4px; padding-bottom: 4px; }
+  .field:has(.hero-hud:not([hidden])) .target-hint { top: 52px; bottom: auto; z-index: 5; }
+}
