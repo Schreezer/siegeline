@@ -104,7 +104,7 @@ npx wrangler secret put SIEGE_INVITE_CODE
 npx wrangler secret put OPENAI_API_KEY
 ```
 
-Enter the new value at Wrangler's prompt. Use at least eight randomly chosen letters and digits. Rotating the code invalidates old access cookies. Anyone joining or reconnecting then enters the new code. Share it separately from room links.
+Enter the new value at Wrangler's prompt. Use at least eight randomly chosen letters and digits. Rotating the code invalidates old access cookies. Anyone with an old cookie then enters the new code. A friend opening a room link or typing its room code gets a pass for that one room without the arena code; it cannot open other matches.
 
 On Workers, solo games run in their room on the server. Waiting and finished rooms can hibernate. An active match pauses when both players disconnect and allows 45 seconds to reconnect before it ends. The server checkpoints active matches every five seconds. Recovery after an infrastructure restart can roll back up to that checkpoint.
 
@@ -113,3 +113,7 @@ To smoke-test a Worker, run `npx tsx --env-file=.dev.vars scripts/smoke-worker.t
 ### Node server
 
 For an external playtest, run the built app and its WebSocket endpoint together on a Node host behind a TLS reverse proxy. Set the public origin in `SIEGE_ALLOWED_ORIGINS` if the proxy changes the request host. Start with a single instance since rooms and reconnect state live in memory. Public sharing needs a host and hostname plus the owner's decision on enabling model calls and their spending limit.
+
+## License
+
+The code is released under the [MIT License](LICENSE). Third-party art, audio and fonts under `public/assets/` keep their own licenses (CC0, OFL and the pack notices), listed in [CREDITS.md](CREDITS.md).
