@@ -46,3 +46,32 @@ Structure damage now ramps from 6:00 to 12:00 and Keep vulnerability from 8:00 t
 `scripts/balance.ts` ties hero pairings to difficulty pairings, so its class win rates move with the seed count. `npx tsx scripts/hero-matrix.ts --seeds=6` plays every class pairing at equal difficulty (captain, marshal, warlord) on both sides. After tuning, 216 games gave Vanguard 51.4%, Ranger 51.9%, Arcanist 49.1% and Engineer 47.7%. Equal-difficulty hero matches still run long (21:33 median), because evenly matched bots tend to reach sudden death.
 
 A live check of the OpenAI general found the Decisions questionnaire rejected ordinary orders such as "Upgrade the mine", "Push with more footmen" and "what are they doing?". The default OpenAI path now uses Responses structured output with the same rules, validation and repair as the Anthropic path. Clear orders and vague intents ("be aggressive", "counter their archers") are answered without a model call.
+
+## Difficulty ladder
+
+`npx tsx scripts/difficulty-ladder.ts --seeds=12` plays each harder bot against each easier one on both sides (24 games a cell), army-only and with heroes rotated through every class pairing. Before this pass the ladder was flat above Recruit: Captain, Marshal and Warlord beat Scout only 50–54% of the time in army mode, and 42–50% with heroes.
+
+Two causes:
+
+- Each bot draws a plan (swarm, siege or fortress), and in bot play fortress beats swarm and swarm beats siege (swarm beat siege 16 of 16 at Warlord settings). Every level drew its plan blind, so the plan decided more matches than skill did. A new `insight` knob now weights the draw: Marshal and Warlord mostly pick fortress, and Scout leans toward siege. Warlord picks fortress about 89% of the time.
+- Counter-building rose with difficulty and over-reacted to the last wave seen. `adaptation`/`anticipation` are now capped at .6/.4 for Captain and above. On its own, this lifted Warlord against Scout from 53% to 83%.
+
+| Harder vs easier | Army before | Army after | Heroes after |
+| --- | ---: | ---: | ---: |
+| Scout vs Recruit | 88% | 83% | 79% |
+| Captain vs Recruit | 96% | 96% | 96% |
+| Marshal vs Recruit | 96% | 100% | 100% |
+| Warlord vs Recruit | 96% | 100% | 100% |
+| Captain vs Scout | 54% | 71% | 58% |
+| Marshal vs Scout | 54% | 75% | 88% |
+| Warlord vs Scout | 50% | 96% | 88% |
+| Marshal vs Captain | 71% | 58% | 71% |
+| Warlord vs Captain | 63% | 75% | 75% |
+| Warlord vs Marshal | 58% | 75% | 83% |
+| Harder side overall | 72.5% | 82.9% | 83.8% |
+
+With heroes before the change, Captain beat Scout 42%, Marshal 50% and Warlord 42%. On seeds 13–24 the harder side won 85.0% in both modes. Marshal against Captain stays the weakest step (58% on seeds 1–12, 63% on 13–24), because fortress against fortress is even at any level.
+
+Equal-difficulty results held: mirror similarity 1.000 and a 50% left/right split in both modes. The varied-match median moved from 17:09 to 17:22 in army mode and from 13:46 to 12:48 with heroes. Over all five levels the hero class matrix gave Vanguard 44.4%, Ranger 51.1%, Arcanist 55.0% and Engineer 49.4% (before: 47.5%, 52.2%, 52.8% and 47.5%).
+
+In bot play the siege plan is much weaker than the other two. Rebalancing its composition weights would make the plan draw matter less.
