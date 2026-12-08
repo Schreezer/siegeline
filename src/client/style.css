@@ -413,6 +413,10 @@ p, h1, h2 { margin: 0; }
   .tools .utility { font-size: 9px; padding: 4px; }
   .planner { padding: 12px; }
 }
+/* In a match the bar gains Orders and Leave; below 360px the wordmark pushes Leave off-screen. */
+@media (max-width: 360px) {
+  .in-match .brand span { display: none; }
+}
 .short-label { display: none; }
 .slc .slc-metric:nth-child(-n+3), .slc .slc-scout { display: none; }
 .slc .slc-top { grid-template-columns: auto minmax(0, 1fr); }

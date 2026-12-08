@@ -705,7 +705,7 @@
 .slc-aiform {
   position: relative;
   display: grid;
-  grid-template-columns: 104px minmax(0, 1fr);
+  grid-template-columns: minmax(104px, max-content) minmax(0, 1fr);
   gap: 7px;
 }
 
@@ -1058,15 +1058,39 @@
     white-space: normal;
   }
 
+  /* The personality select sizes to its longest option and shares a row with
+     the actions; on narrow screens the row wraps rather than clipping it. */
   .slc-aiform {
     grid-column: 2;
     grid-row: 1 / 4;
-    grid-template-columns: 82px minmax(0, 1fr);
+    display: flex;
+    flex-wrap: wrap;
+    align-content: start;
     align-self: stretch;
+    gap: 6px;
+  }
+
+  .slc-aiform select {
+    flex: 1 0 auto;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .slc-aiform textarea {
+    order: 1;
+    flex: 1 1 100%;
+    min-width: 0;
     min-height: 42px;
+  }
+
+  .slc-aiactions {
+    flex: 999 1 170px;
+    display: flex;
+    gap: 5px;
+  }
+
+  .slc-aiactions button {
+    flex: 1 1 auto;
   }
 
   .slc-orderlines {
@@ -1164,38 +1188,16 @@
     white-space: nowrap;
   }
 
-  .slc-aiform {
-    grid-template-columns: minmax(88px, 104px) minmax(0, 1fr);
-    grid-template-rows: auto auto;
-    gap: 6px;
-  }
-
   .slc-aiform select {
-    grid-column: 1;
-    grid-row: 1;
     height: 40px;
-    min-width: 0;
   }
 
   .slc-aiform textarea {
-    grid-column: 1 / -1;
-    grid-row: 2;
     min-height: 46px;
     max-height: 66px;
   }
 
-  .slc-aiactions {
-    grid-column: 2;
-    grid-row: 1;
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: stretch;
-    gap: 5px;
-  }
-
   .slc-aiactions button {
-    flex: 1 1 auto;
     min-height: 40px;
     padding: 3px 6px;
     font-size: 9px;
@@ -1252,7 +1254,8 @@
   .slc-swapbuttons button,
   .slc-ability,
   .slc-posture button,
-  .slc-suggest {
+  .slc-suggest,
+  .slc-aiform select {
     min-height: 40px;
   }
 
@@ -1280,5 +1283,15 @@
     z-index: 30;
     max-width: none;
     white-space: normal;
+  }
+}
+
+/* iOS Safari zooms the page into any focused field under 16px. The global
+   touch rule in style.css loses to `.slc select, .slc textarea { font: inherit }`,
+   so the General panel restates it at matching specificity. */
+@media (pointer: coarse) {
+  .slc select,
+  .slc textarea {
+    font-size: 16px;
   }
 }
