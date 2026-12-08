@@ -30,6 +30,8 @@ interface Tuning {
   rallyUnits: number
   swapDelay: number
   defense: number
+  /** Strategic judgement when picking a plan (see pickArchetype); not monotone at the bottom because match length also had to stay put. */
+  insight: number
   heroThinkInterval: number
   heroReactionDelay: number
   heroAimError: number
@@ -62,31 +64,31 @@ const TUNING: Record<Difficulty, Tuning> = {
     thinkInterval: 55, adaptation: .18, anticipation: .1, variationWaves: 3, draftFill: .78,
     noise: .58, reserve: 115, tech: -.42, openingUpgradeDelay: 5, hold: .15, minCompWaves: 4,
     repairAt: .25, bombardScore: 155, rallyUnits: 10, swapDelay: 140 * TICK_RATE, defense: .24,
-    heroThinkInterval: 6, heroReactionDelay: 6, heroAimError: 2.0, heroDodgeChance: .15,
+    insight: -.3, heroThinkInterval: 6, heroReactionDelay: 6, heroAimError: 2.0, heroDodgeChance: .15,
   },
   scout: {
     thinkInterval: 34, adaptation: .42, anticipation: .25, variationWaves: 2, draftFill: 1,
     noise: .44, reserve: 72, tech: -.15, openingUpgradeDelay: 2, hold: .35, minCompWaves: 3,
     repairAt: .42, bombardScore: 93, rallyUnits: 8, swapDelay: 80 * TICK_RATE, defense: .45,
-    heroThinkInterval: 5, heroReactionDelay: 4, heroAimError: 1.25, heroDodgeChance: .35,
+    insight: -.6, heroThinkInterval: 5, heroReactionDelay: 4, heroAimError: 1.25, heroDodgeChance: .35,
   },
   captain: {
-    thinkInterval: 20, adaptation: .72, anticipation: .55, variationWaves: 2, draftFill: 1,
+    thinkInterval: 20, adaptation: .6, anticipation: .4, variationWaves: 2, draftFill: 1,
     noise: .25, reserve: 42, tech: 0, openingUpgradeDelay: 0, hold: .65, minCompWaves: 2,
     repairAt: .62, bombardScore: 63, rallyUnits: 6, swapDelay: 50 * TICK_RATE, defense: .72,
-    heroThinkInterval: 4, heroReactionDelay: 2, heroAimError: .65, heroDodgeChance: .5,
+    insight: .1, heroThinkInterval: 4, heroReactionDelay: 2, heroAimError: .65, heroDodgeChance: .5,
   },
   marshal: {
-    thinkInterval: 10, adaptation: 1, anticipation: .8, variationWaves: 1, draftFill: 1,
+    thinkInterval: 10, adaptation: .6, anticipation: .4, variationWaves: 1, draftFill: 1,
     noise: .12, reserve: 22, tech: .18, openingUpgradeDelay: 0, hold: .9, minCompWaves: 1,
     repairAt: .76, bombardScore: 43, rallyUnits: 5, swapDelay: 32 * TICK_RATE, defense: 1,
-    heroThinkInterval: 3, heroReactionDelay: 1, heroAimError: .25, heroDodgeChance: .65,
+    insight: 1.3, heroThinkInterval: 3, heroReactionDelay: 1, heroAimError: .25, heroDodgeChance: .65,
   },
   warlord: {
-    thinkInterval: 5, adaptation: 1.28, anticipation: 1, variationWaves: 1, draftFill: 1,
+    thinkInterval: 5, adaptation: .6, anticipation: .4, variationWaves: 1, draftFill: 1,
     noise: .03, reserve: 12, tech: .4, openingUpgradeDelay: -1, economyFloor: .58, hold: .88, minCompWaves: 1,
     repairAt: .84, bombardScore: 34, supportSieges: true, rallyUnits: 4, swapDelay: 20 * TICK_RATE, defense: 1.15,
-    heroThinkInterval: 2, heroReactionDelay: 0, heroAimError: .05, heroDodgeChance: .7,
+    insight: 3, heroThinkInterval: 2, heroReactionDelay: 0, heroAimError: .05, heroDodgeChance: .7,
   },
 }
 
@@ -116,6 +118,21 @@ function hash01(seed: number, ...values: (string | number)[]) {
   h = Math.imul(h, 3266489909)
   h ^= h >>> 16
   return (h >>> 0) / 4294967296
+}
+
+// In bot-vs-bot play fortress outplays swarm and swarm outplays siege, and that choice decides most matches, so
+// picking the plan that holds up is part of skill. Each plan's chance is weighted by its edge scaled by the level's
+// insight: 0 is a blind draw, positive favours fortress, negative favours siege (a novice's weak pick).
+const ARCHETYPE_EDGE: Record<Archetype, number> = { fortress: 1.2, swarm: .5, siege: -1.2 }
+function pickArchetype(seed: number, insight: number): Archetype {
+  const kinds: Archetype[] = ['swarm', 'siege', 'fortress']
+  const weights = kinds.map(kind => Math.exp(ARCHETYPE_EDGE[kind] * insight))
+  let roll = hash01(seed, 'archetype') * weights.reduce((a, b) => a + b, 0)
+  for (let index = 0; index < kinds.length; index++) {
+    roll -= weights[index]
+    if (roll < 0) return kinds[index]
+  }
+  return 'swarm'
 }
 
 function compositionKey(composition: Composition) {
@@ -588,11 +605,10 @@ export function createBot(
   heroDispatch?: HeroCommandDispatcher,
 ): (state: GameState, side: Side) => void {
   const tuning = TUNING[difficulty]
-  const archetypes: Archetype[] = ['swarm', 'siege', 'fortress']
   const memory: Memory = {
     seed: seed >>> 0,
     hero: createHeroBotMemory(seed),
-    archetype: archetypes[Math.floor(hash01(seed, 'archetype') * archetypes.length)] ?? 'swarm',
+    archetype: pickArchetype(seed, tuning.insight),
     aggression: hash01(seed, 'aggression'),
     economy: Math.max(tuning.economyFloor ?? 0, hash01(seed, 'economy')),
     nextThink: 0,

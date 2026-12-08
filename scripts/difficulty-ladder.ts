@@ -1,6 +1,6 @@
 // Difficulty ladder: each harder bot against each easier one, on both sides, over many seeds.
 // Hero mode rotates through every ordered class pairing so classes don't decide the result.
-// Usage: npx tsx scripts/difficulty-ladder.ts [--seeds=12] [--mode=army|heroes|both]
+// Usage: npx tsx scripts/difficulty-ladder.ts [--seeds=12] [--seed-start=1] [--mode=army|heroes|both]
 import { createBot } from '../src/game/bot.js'
 import { DIFFICULTIES, type Difficulty } from '../src/game/difficulty.js'
 import { MAX_TICKS } from '../src/game/catalog.js'
@@ -9,6 +9,7 @@ import { HERO_KINDS, type HeroKind } from '../src/game/types.js'
 
 const arg = (name: string) => process.argv.find(value => value.startsWith(`--${name}=`))?.split('=')[1]
 const seeds = Number(arg('seeds') ?? 12)
+const seedStart = Number(arg('seed-start') ?? 1)
 const mode = arg('mode') ?? 'both'
 if (!['army', 'heroes', 'both'].includes(mode)) throw new Error(`Unknown mode ${mode}`)
 const modes = mode === 'both' ? [false, true] : [mode === 'heroes']
@@ -27,13 +28,13 @@ function play(left: Difficulty, right: Difficulty, seed: number, heroes: boolean
 }
 
 for (const heroes of modes) {
-  console.log(`\n${heroes ? 'Heroes' : 'Army only'} · seeds 1..${seeds} · both sides`)
+  console.log(`\n${heroes ? 'Heroes' : 'Army only'} · seeds ${seedStart}..${seedStart + seeds - 1} · both sides`)
   console.log(`  ${'harder vs easier'.padEnd(20)} harder wins`)
   let total = 0, upsets = 0
   for (let i = 0; i < DIFFICULTIES.length; i++) for (let j = i + 1; j < DIFFICULTIES.length; j++) {
     const easy = DIFFICULTIES[i], hard = DIFFICULTIES[j]
     let hardWins = 0, decided = 0
-    for (let seed = 1; seed <= seeds; seed++) {
+    for (let seed = seedStart; seed < seedStart + seeds; seed++) {
       // Hard on the left, then hard on the right, with the same seed pair.
       const a = play(hard, easy, seed, heroes)
       if (a === 0 || a === 1) { decided++; if (a === 0) hardWins++ }
