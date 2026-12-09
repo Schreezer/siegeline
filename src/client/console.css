@@ -1321,3 +1321,8 @@
   white-space: normal;
   line-height: 1.3;
 }
+
+/* Landscape phones place these in phone.css; elsewhere they do not exist. */
+.slc-sheet { display: contents; }
+.slc-close { display: none; }
+.slc-glance { display: none; }

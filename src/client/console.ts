@@ -54,6 +54,8 @@ export interface ConsoleActions {
   ask: (text: string, personality: Personality) => boolean
   aim: (ability: Ability) => void
   scout: () => void
+  /** Closes the landscape phone drawer (the close buttons in its headers). */
+  closeDrawer?: () => void
   /** Shows the reason a denied control refused. */
   notify?: (message: string) => void
   voiceRecognition: VoiceRecognitionFactory
@@ -61,6 +63,10 @@ export interface ConsoleActions {
 }
 
 export interface ConsoleHandle {
+  /** Slot meter and gold nudge, always visible on phones; the host places it beside the treasury. */
+  glance: HTMLElement
+  /** Fills the draft with the suggested wave, as the Army panel button does. */
+  suggest: () => void
   update: (view: MatchView, ai: { enabled: boolean; message: string; busy: boolean }, aim: Ability | null) => void
   resetVoice: (clearDraft?: boolean) => void
 }
@@ -154,6 +160,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
       <div class="slc-abilities" data-ref="abilities" aria-label="Abilities"></div>
       <div class="slc-aim" data-ref="aimStatus" aria-live="polite"></div>
     </div>
+    <div class="slc-sheet">
     <div class="slc-top">
       <div class="slc-tabs" role="tablist" aria-label="Console sections">
         ${TABS.map((tab, index) => `<button type="button" class="slc-tab" role="tab" id="slc-tab-${tab.id}" aria-controls="slc-panel-${tab.id}" aria-selected="${index === 0}" data-tab="${tab.id}">${tab.label}</button>`).join('')}
@@ -166,6 +173,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
         <span class="slc-metric"><span>Cost</span><strong data-ref="cost">—</strong></span>
       </div>
       <button type="button" class="slc-scout" data-ref="scout" title="Scout enemy formations (S)">Scout</button>
+      <button type="button" class="slc-close" data-ref="closeArmy" aria-label="Close army panel">×</button>
     </div>
     <div class="slc-body">
       <div class="slc-panels">
@@ -194,7 +202,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
         </section>
       </div>
       <aside class="slc-ai" aria-label="AI general">
-        <div class="slc-aihead"><h2>General</h2><span data-ref="aiState">—</span></div>
+        <div class="slc-aihead"><h2>General</h2><span data-ref="aiState">—</span><button type="button" class="slc-close" data-ref="closeGeneral" aria-label="Close general panel">×</button></div>
         <div class="slc-readback" data-ref="readback" aria-live="polite">—</div>
         <form class="slc-aiform" data-ref="aiForm">
           <select data-ref="personality" aria-label="General personality">
@@ -216,6 +224,12 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
           <span title="Queued for the next wave"><em>Queued</em><b data-ref="pendingOrders">—</b></span>
         </div>
       </aside>
+    </div>
+    </div>
+    <div class="slc-glance" data-ref="glance" aria-label="Wave slots">
+      <span class="slc-glancebar" aria-hidden="true"><span data-ref="glanceFill"></span></span>
+      <span class="slc-glancetext" data-ref="glanceText">—</span>
+      <p class="slc-glancenudge" data-ref="glanceNudge" role="status" hidden></p>
     </div>
     <div class="slc-status" data-ref="status" role="status" aria-live="polite"></div>
   `
@@ -252,6 +266,12 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     sendOrder: query<HTMLButtonElement>(shell, '[data-ref="sendOrder"]'),
     standingOrders: query<HTMLElement>(shell, '[data-ref="standingOrders"]'),
     pendingOrders: query<HTMLElement>(shell, '[data-ref="pendingOrders"]'),
+    glance: query<HTMLElement>(shell, '[data-ref="glance"]'),
+    glanceFill: query<HTMLElement>(shell, '[data-ref="glanceFill"]'),
+    glanceText: query<HTMLElement>(shell, '[data-ref="glanceText"]'),
+    glanceNudge: query<HTMLElement>(shell, '[data-ref="glanceNudge"]'),
+    closeArmy: query<HTMLButtonElement>(shell, '[data-ref="closeArmy"]'),
+    closeGeneral: query<HTMLButtonElement>(shell, '[data-ref="closeGeneral"]'),
     release: query<HTMLButtonElement>(shell, '[data-ref="release"]'),
     abilities: query<HTMLElement>(shell, '[data-ref="abilities"]'),
     aimStatus: query<HTMLElement>(shell, '[data-ref="aimStatus"]'),
@@ -726,6 +746,8 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     flash(`Suggested wave: ${waveLabel(composition)}`)
   })
 
+  for (const close of [refs.closeArmy, refs.closeGeneral]) close.addEventListener('click', () => actions.closeDrawer?.())
+
   refs.release.addEventListener('click', () => {
     const reason = releaseBlocker()
     if (reason) deny(refs.release, reason)
@@ -865,6 +887,11 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     if (shown) refs.nudge.textContent = shown
     refs.slotText.textContent = `${used}/${capacity} slots`
     refs.costText.textContent = `${cost}g wave`
+    refs.glanceFill.style.width = `${Math.min(100, used / capacity * 100)}%`
+    refs.glanceText.textContent = `${used}/${capacity} slots`
+    refs.glance.classList.toggle('is-over', cost > own.gold)
+    refs.glanceNudge.hidden = !shown
+    if (shown) refs.glanceNudge.textContent = shown
   }
 
   function renderArmy(composition: Composition) {
@@ -1026,6 +1053,8 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
   render()
 
   return {
+    glance: refs.glance,
+    suggest: () => refs.suggest.click(),
     resetVoice(clearDraft = false) {
       voiceInput.reset()
       if (clearDraft) refs.orderText.value = ''
