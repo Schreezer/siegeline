@@ -130,3 +130,42 @@ phone (tablets and desktops keep their layout; `src/client/phone.ts` decides and
   Opening a drawer lifts the camera so the lane stays above it.
 - `site.webmanifest` has no `orientation` entry: it would also lock tablets and desktop windows, and the
   match-time lock plus the overlay already cover phones.
+
+## Training Grounds
+
+Eight short scripted lessons, opened from **Training** in the lobby (`src/game/training.ts` holds the
+lessons, `src/game/training-run.ts` the step rules shared with the tests, `src/client/training*.ts` the picker,
+coach cards and objective tracker): first wave, gold and the Keep, defenses, counters and scouting, hold and
+release, abilities, the hero, and a short final exam. Lesson N unlocks when N−1 has a star.
+
+- Lessons start on a fresh 0:00 clock. A lesson that needs a Keep kill stages its structures "as if at 12:00",
+  and `createLessonGame` turns that into worn-down enemy HP instead of jumping the clock.
+- Any open coach card holds the battle. A step is checked the moment the player acts, so a card can be
+  answered without dismissing it first.
+- The enemy Keep cannot fall while steps remain: a lesson always reaches its last step.
+- Scout is a client-only action; the client reports it as a step signal.
+- Three stars means a first-try clear with the Keep above 75%; the result screen says so.
+
+Two DeepSeek testers played the course on desktop and on a landscape phone. Every lesson-breaking bug they hit
+(steps that could never complete, cards that let the battle run, early Keep kills skipping steps, the Scout
+step finishing itself, the final exam opening at 54% Keep) is fixed and covered by `tests/training.test.ts`.
+Still open: the final exam repeats lesson 2's build steps instead of testing counters, hold/release,
+abilities and the hero; Rally has no visible effect on screen; "WAVE FULL" on a unit card means "this unit
+does not fit" and reads as "the wave is done".
+
+## Graphics pass
+
+Terrain (`terrain.ts`), light/sky/grade (`atmosphere.ts`), castles and turrets (`geometry.ts`,
+`structure-fx.ts`), unit miniatures (`geometry.ts`, `figures.ts`) and combat effects (`battle-vfx.ts`).
+`quality.ts` picks one light tier for phones in either orientation and narrow windows: no shadow maps, no
+fullscreen grade, fewer instances, lower frame cap.
+
+Same bench (local match at 6×, suggested waves, 5 s sample; phone = 844×390 with 4× CPU throttle):
+
+| | before | after |
+| --- | --- | --- |
+| desktop 1440×900 | 60 fps, ~230 draw calls | 60 fps, ~170 draw calls |
+| landscape phone | 60 fps, ~231 draw calls | 60 fps, ~89 draw calls |
+
+Draw calls fell because terrain rocks, markers, keeps, turrets and units now merge into far fewer meshes;
+particles, projectiles, banners and flames are pooled `Points` / `InstancedMesh` draws.
