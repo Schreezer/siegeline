@@ -4,6 +4,7 @@
 // Everything the lesson content touches comes through src/game/training.ts, so
 // this module only knows LessonStep shapes, never a particular lesson.
 import { lessonStars } from '../game/training.js'
+import { nextStepIndex } from '../game/training-run.js'
 import type { Lesson, LessonContext, LessonStep } from '../game/training.js'
 import type { Command, GameState } from '../game/types.js'
 import type { SoundController } from './sound.js'
@@ -42,15 +43,10 @@ export interface TrainingRunner {
   destroy(): void
 }
 
-/**
- * One step of the advance rule, kept pure so lesson content can be checked
- * headlessly: a read step waits for the player, an unfinished step stays put,
- * and a completed step moves the cursor forward.
- */
+// One step of the advance rule, shared with the headless lesson tests so the
+// client and the tests can never disagree about when a step is done.
 export function advanceStep(steps: readonly LessonStep[], index: number, state: GameState, ctx: LessonContext): number {
-  const step = steps[index]
-  if (!step || step.read || !step.done) return index
-  return step.done(state, ctx) ? index + 1 : index
+  return nextStepIndex({ steps }, state, ctx, index)
 }
 
 interface CoachParts {
