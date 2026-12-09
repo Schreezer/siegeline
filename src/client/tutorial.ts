@@ -5,6 +5,31 @@ export interface TutorialStep {
   body: string
   anchor: string
   advanceOn?: readonly string[]
+  /** Title on touch screens, where there are no number keys. */
+  touchTitle?: string
+  /** Element the card must not cover, because the text refers to it. */
+  avoid?: string
+}
+
+export const GENERAL_STEP: TutorialStep = {
+  id: 'general',
+  title: 'Order the general in plain English',
+  body: 'Type or speak an order such as "build more archers" or "hold until three waves then push", then press Send.',
+  anchor: '.slc-aiform',
+}
+
+/** The steps to show now: the general step only when its order box is on screen. */
+export function activeSteps(general: boolean): readonly TutorialStep[] {
+  return general ? [...TUTORIAL_STEPS, GENERAL_STEP] : TUTORIAL_STEPS
+}
+
+/** Pick a card top that stays on screen and clears `avoid`, preferring the earlier candidates. */
+export function pickCardTop(candidates: readonly number[], cardHeight: number, viewportHeight: number, avoid: { top: number; bottom: number } | null): number {
+  const fits = (top: number) => top >= 10 && top + cardHeight <= viewportHeight - 10
+  const clear = (top: number) => !avoid || top + cardHeight <= avoid.top || top >= avoid.bottom
+  return candidates.find(top => fits(top) && clear(top))
+    ?? candidates.find(fits)
+    ?? Math.max(10, viewportHeight - cardHeight - 10)
 }
 
 export const TUTORIAL_STEPS: readonly TutorialStep[] = [
@@ -17,8 +42,10 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
   {
     id: 'units',
     title: 'Add units with + or keys 1–8',
+    touchTitle: 'Add units with +',
     body: 'Every unit costs gold and fills wave slots. Remove with − to make room, or press Suggested wave to fill the draft for your Keep tier.',
     anchor: '.slc-panel-army .slc-unit',
+    avoid: '.slc-suggest',
     advanceOn: ['composition'],
   },
   {
@@ -59,11 +86,14 @@ export interface TutorialHandle {
   active(): boolean
 }
 
+const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+
 export function createTutorial(onFinish?: () => void): TutorialHandle {
   let overlay: HTMLElement | null = null
   let ring: HTMLElement | null = null
   let card: HTMLElement | null = null
   let stepIndex = 0
+  let steps = TUTORIAL_STEPS
   let running = false
   let frame = 0
 
@@ -99,7 +129,7 @@ export function createTutorial(onFinish?: () => void): TutorialHandle {
 
   function place() {
     if (!running || !ring || !card) return
-    const step = TUTORIAL_STEPS[stepIndex]
+    const step = steps[stepIndex]
     const rect = anchorRect(step)
     const viewportWidth = window.innerWidth
     const viewportHeight = window.innerHeight
@@ -118,9 +148,10 @@ export function createTutorial(onFinish?: () => void): TutorialHandle {
     }
     const cardHeight = card.offsetHeight || 170
     const gap = 14
-    let top = rect ? rect.bottom + gap : (viewportHeight - cardHeight) / 2
-    if (rect && top + cardHeight > viewportHeight - 10) top = rect.top - cardHeight - gap
-    if (top < 10) top = Math.max(10, viewportHeight - cardHeight - 10)
+    const avoid = step.avoid ? document.querySelector<HTMLElement>(step.avoid)?.getBoundingClientRect() ?? null : null
+    const top = rect
+      ? pickCardTop([rect.bottom + gap, rect.top - cardHeight - gap, 10], cardHeight, viewportHeight, avoid)
+      : (viewportHeight - cardHeight) / 2
     const left = rect
       ? Math.min(Math.max(12, rect.left + rect.width / 2 - cardWidth / 2), viewportWidth - cardWidth - 12)
       : (viewportWidth - cardWidth) / 2
@@ -137,18 +168,18 @@ export function createTutorial(onFinish?: () => void): TutorialHandle {
   function show(index: number) {
     if (!overlay || !card) return
     stepIndex = index
-    const step = TUTORIAL_STEPS[stepIndex]
-    overlay.querySelector('[data-coach-progress]')!.textContent = `STEP ${stepIndex + 1} OF ${TUTORIAL_STEPS.length}`
-    overlay.querySelector('#coach-title')!.textContent = step.title
+    const step = steps[stepIndex]
+    overlay.querySelector('[data-coach-progress]')!.textContent = `STEP ${stepIndex + 1} OF ${steps.length}`
+    overlay.querySelector('#coach-title')!.textContent = coarse() && step.touchTitle ? step.touchTitle : step.title
     overlay.querySelector('#coach-body')!.textContent = step.body
-    overlay.querySelector<HTMLElement>('[data-coach-next]')!.textContent = stepIndex === TUTORIAL_STEPS.length - 1 ? 'Got it' : 'Next →'
+    overlay.querySelector<HTMLElement>('[data-coach-next]')!.textContent = stepIndex === steps.length - 1 ? 'Got it' : 'Next →'
     document.querySelector(step.anchor)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     place()
   }
 
   function next() {
     if (!running) return
-    if (stepIndex >= TUTORIAL_STEPS.length - 1) {
+    if (stepIndex >= steps.length - 1) {
       stop()
       return
     }
@@ -176,6 +207,8 @@ export function createTutorial(onFinish?: () => void): TutorialHandle {
   function start(force = false) {
     if (running || !force && tutorialSeen()) return
     build()
+    const order = document.querySelector<HTMLElement>(GENERAL_STEP.anchor)
+    steps = activeSteps(Boolean(order && order.getBoundingClientRect().width))
     running = true
     if (overlay) overlay.hidden = false
     window.addEventListener('resize', place)
@@ -190,7 +223,7 @@ export function createTutorial(onFinish?: () => void): TutorialHandle {
     stop,
     signal(action: string) {
       if (!running) return
-      if (TUTORIAL_STEPS[stepIndex].advanceOn?.includes(action)) next()
+      if (steps[stepIndex].advanceOn?.includes(action)) next()
     },
     active: () => running,
   }
