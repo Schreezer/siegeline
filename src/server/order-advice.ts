@@ -37,7 +37,7 @@ export function orderAdvice(state: ScoutField, side: Side) {
 
   if (keepCost !== undefined && gold >= keepCost && gold > 2 * cost) {
     const nextKeep = (player.keep + 1) as Tier
-    tips.push(`Upgrade to Keep ${nextKeep} for ${keepCost} gold to unlock ${waveSlots(nextKeep) - capacity} more wave slots.`)
+    tips.push(`Upgrade to Keep ${'I'.repeat(nextKeep)} for ${keepCost} gold to unlock ${waveSlots(nextKeep) - capacity} more wave slots.`)
     gold -= keepCost
   }
 

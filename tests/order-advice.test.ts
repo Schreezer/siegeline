@@ -36,7 +36,7 @@ test('advice bypasses all player model routes and returns a message without stag
     ['anthropic', { ANTHROPIC_API_KEY: 'test' }],
   ] as const) {
     assert.deepEqual(await orderWithProvider(provider, view, 0, 'What should I do next?', 'economist', config, deps), {
-      message: 'Upgrade to Keep 2 for 340 gold to unlock 3 more wave slots.',
+      message: 'Upgrade to Keep II for 340 gold to unlock 3 more wave slots.',
     })
   }
   assert.deepEqual(state.players[0], before)
