@@ -246,7 +246,6 @@ function planContext(state: ScoutField, side: Side, patch: StandingOrders, clear
     phase: field.phase,
     composition: field.own.composition,
     previous,
-    secondsUntilWave: Math.max(0, Math.ceil((field.nextWaveAt - field.tick) / TICK_RATE)),
   }
   return { merged, context }
 }

@@ -39,7 +39,7 @@ test('an Anthropic plan with a locked unit is repaired once before it is applied
   ])
   const reply = await orderWithProvider('anthropic', state, 0, 'Push now.', 'aggressive', config, deps)
   assert.deepEqual(reply.orders, { composition: { archer: 4 } })
-  assert.match(reply.message, /Next wave in \d+s/)
+  assert.match(reply.message, /^From the next wave, field /)
   assert.match(reply.message, /4 Archer/)
   assert.match(reply.message, /4\/6 slots/)
   assert.equal(calls.length, 2)

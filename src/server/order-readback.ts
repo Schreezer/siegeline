@@ -7,7 +7,6 @@ export interface ReadbackContext {
   phase?: Phase
   composition?: Composition
   previous?: StandingOrders
-  secondsUntilWave?: number
 }
 
 function formatComposition(value: Composition) {
@@ -64,8 +63,7 @@ export function readback(orders: StandingOrders, context: ReadbackContext = {}) 
   if (orders.conditions?.length) parts.push(...orders.conditions.map(rule => `at ${rule.atLeast}+ enemy ${UNIT[rule.unit].name}, field ${formatComposition(rule.composition)}`))
   if (orders.rebuild?.length) parts.push(`rebuild ${orders.rebuild.map(slot => TURRET_NAMES[slot]).join(', ')} when clear`)
   else if (orders.rebuild && !orders.rebuild.length) parts.push('clear the rebuild list')
-  const when = context.secondsUntilWave === undefined ? 'Next wave' : `Next wave in ${context.secondsUntilWave}s`
   const body = parts.length ? parts.join(' · ') : 'clear standing instructions'
   const changes = describeChanges(context.previous, orders)
-  return `${when} · ${body}.${changes ? ` ${changes}` : ''}`
+  return `From the next wave, ${body}.${changes ? ` ${changes}` : ''}`
 }
