@@ -263,7 +263,7 @@ const minimap = createMinimap(element<HTMLButtonElement>('minimap'), point => ar
 const heroHud = createHeroHud(element('hero-hud'), selectHeroSkill, recallHero)
 const planner = createPlanner(element<HTMLDialogElement>('planner'), send)
 const orderConsole = createConsole(element('orders'), {
-  send, ask, aim: setAim, scout,
+  send, ask, aim: setAim, scout, notify: toast,
   voiceRecognition: () => serverTranscribes
     ? recordedSpeechRecognition((audio, signal) => uploadRecording(audio, connection.seat?.token, signal))
     : browserVoiceRecognitionFactory(),

@@ -53,6 +53,8 @@ export interface ConsoleActions {
   ask: (text: string, personality: Personality) => boolean
   aim: (ability: Ability) => void
   scout: () => void
+  /** Shows the reason a denied control refused. */
+  notify?: (message: string) => void
   voiceRecognition: VoiceRecognitionFactory
   voiceSupported: () => boolean
 }
@@ -295,7 +297,8 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     element.classList.remove('slc-shake')
     void element.offsetWidth
     element.classList.add('slc-shake')
-    flash(reason)
+    if (actions.notify) actions.notify(reason)
+    else flash(reason)
   }
 
   function setActionable(element: HTMLButtonElement, reason: string | null) {
