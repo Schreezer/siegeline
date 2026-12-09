@@ -107,6 +107,9 @@ export function createPhone(onChange: (mode: PhoneMode) => void): PhoneHandle {
     const viewport = window.visualViewport
     const inset = viewport ? keyboardInset(window.innerHeight, viewport.height, viewport.offsetTop) : 0
     html.style.setProperty('--keyboard', `${inset}px`)
+    // The stylesheet compacts the order box so it fits above the keyboard.
+    if (inset) html.dataset.keyboard = ''
+    else delete html.dataset.keyboard
   }
   window.addEventListener('resize', refresh)
   // iOS reports the new size a moment after the rotation event.

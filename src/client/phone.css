@@ -607,6 +607,8 @@
   & .slc-aiactions { grid-column: 2; display: grid; grid-template-columns: auto 1fr 1.3fr; gap: 5px; }
   & .slc-aiactions button { min-height: 40px; }
 
+  & .slc-ai { position: relative; }
+
   /* Result screen. */
   & .result { padding: 6px 12px; }
   & .result h2 { margin-top: 0; font-size: clamp(34px, 12dvh, 56px); }
@@ -616,6 +618,20 @@
   & .result-damage > div { padding: 3px 8px; }
   & .result-damage dd { font-size: 14px; line-height: 1.2; }
   & .pause-veil strong { font-size: 30px; }
+}
+
+/* The soft keyboard (phone.ts sets data-keyboard and --keyboard): the order box shrinks to the text field and its buttons. */
+:root[data-phone="landscape"][data-keyboard] #app.in-match {
+  & .slc-sheet { max-height: calc(100dvh - var(--keyboard, 0px) - var(--pad-b) - 4px); }
+  &[data-drawer="general"] .slc-ai { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+  & .slc-aihead { grid-column: 1; grid-row: 1; height: 0; padding: 0; }
+  & .slc-aihead h2, & .slc-aihead > span { display: none; }
+  & .slc-aihead .slc-close { position: absolute; top: 6px; right: 8px; z-index: 2; }
+  & .slc-readback { display: none; }
+  & .slc-aiform { grid-column: 1; grid-row: 1; }
+  & .slc-aiform textarea { padding-right: 56px; }
+  /* The menu would sit on the order box's corner, and nothing in it is needed while typing. */
+  & .menu-toggle, &.menu-open .tools { visibility: hidden; }
 }
 
 /* The coach card is shorter on a phone held sideways. */
