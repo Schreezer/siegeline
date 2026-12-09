@@ -20,7 +20,7 @@ import { createTrack, trackMoving, trackPush, trackSample, turnToward, unitHeadi
 type Target = { x: number; slot?: TurretSlot }
 type Marker = { element: HTMLElement; em: HTMLElement | null; x: number; y: number; z: number }
 type UnitMesh = {
-  figure: ReturnType<typeof createFigure>
+  figure: ReturnType<typeof createFigure> | ReturnType<typeof unitModel>
   group: T.Group
   model: T.Group
   health: T.Mesh
@@ -607,8 +607,8 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       let mesh = units.get(unit.id)
       if (!mesh) {
         const group = new T.Group()
-        const figure = createFigure(unit.kind, unit.side)
-        const model = figure?.model ?? unitModel(unit.kind, unit.side)
+        const figure = createFigure(unit.kind, unit.side) ?? unitModel(unit.kind, unit.side)
+        const model = figure.model
         model.scale.setScalar(unit.kind === 'ram' ? 1.2 : 1.48)
         const facing = unit.side === 0 ? 0 : Math.PI
         model.rotation.y = facing
@@ -795,7 +795,6 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       mesh.facing = turnToward(mesh.facing, heading, seconds)
       model.rotation.y = mesh.facing
       figure?.animate(moving, time - mesh.hit < 110, seconds)
-      model.position.y = !figure ? Math.abs(Math.sin(time / 76 + unit.id)) * .21 * mesh.walk : 0
       model.rotation.z = time - mesh.hit < 160 ? Math.sin((time - mesh.hit) / 160 * Math.PI) * (unit.side === 0 ? -.17 : .17) : 0
       health.quaternion.copy(camera.quaternion)
       mesh.bar += (mesh.barTarget - mesh.bar) * (1 - Math.exp(-seconds / .18))
