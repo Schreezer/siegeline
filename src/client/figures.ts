@@ -1,8 +1,9 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import type { Side, UnitKind } from '../game/types.js'
-import { faction, piece } from './geometry.js'
+import { faction } from './geometry.js'
 
 type FigureName = 'knight' | 'orc-raider' | 'archer'
 type GearName = 'sword' | 'shield-round' | 'bow'
@@ -12,8 +13,44 @@ const gearPaths = ['sword', 'shield-round', 'bow'] as const
 const loader = new GLTFLoader()
 const models = new Map<FigureName, Awaited<ReturnType<GLTFLoader['loadAsync']>>>()
 const gear = new Map<GearName, T.Object3D>()
-const teamRings = faction.map(color => new T.MeshBasicMaterial({ color, transparent: true, opacity: .72, side: T.DoubleSide, depthWrite: false }))
-const ring = new T.RingGeometry(.45, .64, 22)
+const teamRings = faction.map(color => new T.MeshBasicMaterial({ color, transparent: true, opacity: .78, side: T.DoubleSide, depthWrite: false }))
+const teamCapes = faction.map(color => new T.MeshStandardMaterial({ color, flatShading: true, roughness: .82 }))
+const scratch = { matrix: new T.Matrix4(), euler: new T.Euler(), quaternion: new T.Quaternion(), position: new T.Vector3(), scale: new T.Vector3() }
+
+// The team marker is a painted tabard and cape hanging from the shoulders: the
+// same silhouette the faction cloth has on primitives, shared between figures.
+const cape = (() => {
+  const panels: T.BufferGeometry[] = []
+  const panel = (w: number, h: number, d: number, x: number, y: number, z: number, rz: number) => {
+    const geometry = new T.BoxGeometry(w, h, d).toNonIndexed()
+    scratch.position.set(x, y, z)
+    scratch.scale.set(1, 1, 1)
+    scratch.quaternion.setFromEuler(scratch.euler.set(0, 0, rz))
+    panels.push(geometry.applyMatrix4(scratch.matrix.compose(scratch.position, scratch.quaternion, scratch.scale)))
+  }
+  panel(.13, .09, .74, -.14, 1.12, 0, 0)
+  panel(.07, .5, .6, -.3, .84, 0, -.2)
+  panel(.07, .26, .46, -.4, .52, 0, -.34)
+  return mergeGeometries(panels)
+})()
+// A crisper tabletop base: inner disc, outer stroke and four pips in one mesh.
+const base = (() => {
+  const parts: T.BufferGeometry[] = []
+  const flat = (geometry: T.BufferGeometry, x: number, y: number, z: number, rz: number) => {
+    const solid = geometry.toNonIndexed()
+    scratch.position.set(x, y, z)
+    scratch.scale.set(1, 1, 1)
+    scratch.quaternion.setFromEuler(scratch.euler.set(-Math.PI / 2, 0, rz))
+    parts.push(solid.applyMatrix4(scratch.matrix.compose(scratch.position, scratch.quaternion, scratch.scale)))
+  }
+  flat(new T.RingGeometry(.45, .62, 26), 0, .045, 0, 0)
+  flat(new T.RingGeometry(.66, .7, 26), 0, .045, 0, 0)
+  for (const index of [0, 1, 2, 3]) {
+    const angle = index * Math.PI / 2
+    flat(new T.BoxGeometry(.06, .16, .02), Math.cos(angle) * .74, .046, Math.sin(angle) * .74, angle)
+  }
+  return mergeGeometries(parts)
+})()
 
 export async function loadFigures() {
   const base = import.meta.env.BASE_URL
@@ -38,11 +75,11 @@ export function createFigure(kind: UnitKind, side: Side): Figure | null {
   pivot.rotation.y = Math.PI / 2
   pivot.add(figure)
   model.add(pivot)
-  const emblem = new T.Mesh(ring, teamRings[side])
-  emblem.rotation.x = -Math.PI / 2
-  emblem.position.y = .045
+  const emblem = new T.Mesh(base, teamRings[side])
   model.add(emblem)
-  piece(model, 'box', faction[side], -.30, 1.05, -.02, .19, .55, .68)
+  const tabard = new T.Mesh(cape, teamCapes[side])
+  tabard.castShadow = false
+  model.add(tabard)
   figure.traverse(child => {
     if ((child as T.Mesh).isMesh) child.castShadow = false
   })
