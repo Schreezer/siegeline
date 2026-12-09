@@ -8,6 +8,7 @@ import type { DecorationName } from './asset-manifest.js'
 import { loadFieldAssets } from './field-assets.js'
 import { createFigure, loadFigures } from './figures.js'
 import { faction, keepModel, turretModel, unitModel } from './geometry.js'
+import { createStructureFx } from './structure-fx.js'
 import { createBattleFog } from './battle-fog.js'
 import { terrain } from './terrain.js'
 import { createAtmosphere } from './atmosphere.js'
@@ -85,6 +86,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
   const heroArt = createHeroArt()
   const heroEffects = createHeroEffects(scene)
   const damageNumbers = createDamageNumbers(root)
+  const structureFx = createStructureFx(scene)
 
   const labels = document.createElement('div')
   labels.className = 'arena-labels'
@@ -431,6 +433,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       el.marker.element.classList.toggle('ruined', turret.hp <= 0)
       if (el.marker.em) el.marker.em.style.width = `${Math.max(0, turret.hp / turret.maxHp * 100)}%`
     }
+    structureFx.sync(view, [centers[0].anchor.scale.y, centers[1].anchor.scale.y])
     const active = new Set<number>()
     const foes: [Unit[], Unit[]] = [[], []]
     for (const unit of view.units) if (unit.hp > 0) foes[unit.side === 0 ? 1 : 0].push(unit)
@@ -668,6 +671,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     }
     markerDirty = false
     landscape.update(time)
+    structureFx.update(time)
     atmosphere.update(time)
     atmosphere.render()
   }
@@ -699,6 +703,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       fieldFog.dispose()
       heroEffects.dispose()
       damageNumbers.dispose()
+      structureFx.dispose()
       pointInput.dispose()
       for (const [id, mesh] of [...units]) disposeUnitMesh(id, mesh)
       for (const mesh of heroes.values()) mesh.art.dispose()
