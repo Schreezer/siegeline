@@ -111,3 +111,22 @@ Open questions:
 - Recruit is still hard for a real beginner.
 - The phone match page is about 1.7 screens tall, so the battlefield and the army controls are never on screen together, and the general's order box sits about 700 px below the battlefield.
 - The default difficulty is Captain.
+
+## Phones
+
+Matches on a phone are played in landscape. A touch device whose short side is under 500 CSS px counts as a
+phone (tablets and desktops keep their layout; `src/client/phone.ts` decides and sets `data-phone` on `<html>`).
+
+- **Upright, in a match:** a full-screen "Rotate your phone" overlay covers everything. Local and server-run
+  solo matches hold their clock while it is up, the way they do for a hidden tab; online PvP cannot pause, so
+  it only shows the overlay. The lobby stays usable upright and says "Best played in landscape".
+- **Starting a match** asks for fullscreen and a landscape lock (Android Chrome honours both; iPhone Safari
+  neither, so the overlay is the guarantee). Both end with the match.
+- **Landscape HUD** (`src/client/phone.css`): the battlefield is the whole screen. Top strip: your Keep, phase
+  and clock, rival Keep. Top-left: treasury, next wave, slot meter and the gold nudge. Bottom-left: March/Hold,
+  Release and the abilities. Bottom-right: the hero's skills and Recall. Top-right: minimap, camera buttons,
+  Suggested wave, and buttons that open the Army / Keep / Defenses drawer and (in server-general matches) the
+  General drawer. The menu button at the top-left holds the guide, sound, music, standing orders and Leave.
+  Opening a drawer lifts the camera so the lane stays above it.
+- `site.webmanifest` has no `orientation` entry: it would also lock tablets and desktop windows, and the
+  match-time lock plus the overlay already cover phones.
