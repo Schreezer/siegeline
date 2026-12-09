@@ -235,6 +235,7 @@ let toastTimer = 0
 let lastFeed = ''
 let lastTurretToast = -1
 let keepAlertFired = 100
+const lastSeenKeep: ({ percent: number; at: string } | null)[] = [null, null]
 let scoutPending = false
 let lastUpdateSeconds = -1
 let localPaused = false
@@ -656,9 +657,15 @@ function render(view: MatchView) {
     const name = side === 0 ? 'left' : 'right'
     const percent = Math.max(0, view.keeps[side].hp / view.keeps[side].maxHp * 100)
     text(`${name}-status`, side === view.side ? 'YOUR KEEP' : 'RIVAL KEEP')
-    text(`${name}-hp`, view.keeps[side].visible ? `${Math.ceil(percent)}%` : 'Hidden')
-    element(`${name}-hp`).title = view.keeps[side].visible ? '' : 'Rival Keep health is hidden by fog until your troops, turrets or hero can see it.'
-    element(`${name}-health`).style.width = view.keeps[side].visible ? `${percent}%` : '0%'
+    const visible = view.keeps[side].visible
+    if (visible) lastSeenKeep[side] = { percent: Math.ceil(percent), at: formatTime(Math.floor(view.tick / TICK_RATE)) }
+    const seen = lastSeenKeep[side]
+    text(`${name}-hp`, visible ? `${Math.ceil(percent)}%` : seen ? `~${seen.percent}%` : 'Hidden')
+    element(`${name}-hp`).title = visible ? ''
+      : seen ? `Last seen at ${seen.percent}% at ${seen.at} · hidden by fog now`
+        : 'Rival Keep health is hidden by fog until your troops, turrets or hero can see it.'
+    element(`${name}-health`).style.width = visible ? `${percent}%` : seen ? `${seen.percent}%` : '0%'
+    element(`${name}-health`).style.opacity = visible || !seen ? '' : '.4'
   }
   const held = heldWaveCount(view, view.side, true)
   const income = incomeAfterUpkeep(view.own.mine, held)
@@ -837,6 +844,7 @@ function resetDisplay() {
   setHidden('scout-line', true)
   lastTurretToast = -1
   keepAlertFired = 100
+  lastSeenKeep.fill(null)
   clearArrowMovement(false)
   localPaused = false
   setHidden('pause-veil', true)
@@ -858,6 +866,7 @@ function resetHeader() {
     text(`${name}-hp`, '100%')
     element(`${name}-hp`).title = ''
     element(`${name}-health`).style.width = '100%'
+    element(`${name}-health`).style.opacity = ''
   }
   text('left-status', 'VERDANT')
   text('right-status', 'EMBER')
