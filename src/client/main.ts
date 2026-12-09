@@ -164,6 +164,7 @@ root.innerHTML = `
           <div><span class="eyebrow" id="wave-index">WAVE 01</span><strong id="next-wave">in 8s</strong></div>
           <div class="wave-track"><i id="wave-progress"></i></div>
         </div>
+        <div id="scout-line" class="scout-line" hidden><span class="eyebrow">LAST SCOUT REPORT</span><p></p></div>
         <ol id="feed" class="feed"></ol>
         <div id="rival-line" class="rival-line" hidden><span class="eyebrow">RIVAL GENERAL</span><p></p></div>
       </aside>
@@ -234,6 +235,7 @@ let toastTimer = 0
 let lastFeed = ''
 let lastTurretToast = -1
 let keepAlertFired = 100
+let scoutPending = false
 let lastUpdateSeconds = -1
 let localPaused = false
 let tutorialForce = false
@@ -815,15 +817,23 @@ function scout() {
   if (gameStatus.mode === 'local' || !live || !ai.enabled) {
     const message = scoutReport(activeView, activeView.side)
     ai.message = message
+    showScout(message)
     toast(message)
     orderConsole.update(activeView, ai, aim)
   } else if (!ai.busy) {
     ai.busy = connection.send({ type: 'scout' })
+    scoutPending = ai.busy
     if (ai.busy) toast('Scouting the field…')
     orderConsole.update(activeView, ai, aim)
   }
 }
+function showScout(message: string) {
+  element('scout-line').querySelector('p')!.textContent = message
+  setHidden('scout-line', false)
+}
 function resetDisplay() {
+  scoutPending = false
+  setHidden('scout-line', true)
   lastTurretToast = -1
   keepAlertFired = 100
   clearArrowMovement(false)
@@ -958,6 +968,10 @@ function receive(message: ServerMessage) {
       ai.message = message.reply.message
       ai.busy = false
       if (!message.reply.orders) toast(message.reply.message)
+      if (scoutPending) {
+        scoutPending = false
+        if (!message.reply.orders) showScout(message.reply.message)
+      }
       if (activeView) orderConsole.update(activeView, ai, aim)
       return
     case 'rival':

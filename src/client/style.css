@@ -280,6 +280,9 @@ p, h1, h2 { margin: 0; }
 .feed li.critical { color: var(--ember); }
 .feed li.positive { color: var(--mint); }
 .feed .dispatch-empty { color: var(--muted); }
+.scout-line { border-left: 2px solid var(--mint); padding: 4px 0 4px 7px; margin-bottom: 8px; }
+.scout-line .eyebrow { color: var(--mint); }
+.scout-line p { font: 11px/1.4 var(--sans); margin-top: 3px; }
 .rival-line { margin-top: auto; border-left: 2px solid var(--ember); padding: 4px 0 4px 7px; }
 .rival-line .eyebrow { color: var(--ember); }
 .rival-line p { font: italic 12px/1.35 var(--display); margin-top: 3px; }
