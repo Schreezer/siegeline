@@ -10,6 +10,25 @@ const NORMAL_DISTANCE = 43
 const CORRIDOR = 15
 const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null
 
+// Screen space the HUD covers, in pixels: the battlefield is framed in what is left, so a phone's
+// top strip and an open drawer do not sit on the lane. One setting for every camera.
+let insetTop = 0
+let insetBottom = 0
+const insetListeners = new Set<() => void>()
+export function setViewInsets(top: number, bottom: number) {
+  top = Math.max(0, Math.round(top))
+  bottom = Math.max(0, Math.round(bottom))
+  if (top === insetTop && bottom === insetBottom) return
+  insetTop = top
+  insetBottom = bottom
+  for (const listener of insetListeners) listener()
+}
+
+// A phone held sideways is a short, wide window under a lot of HUD. Army-only players, who watch the
+// whole lane rather than one hero, get a slightly farther camera there so the keep and towers fit.
+let armyDistanceScale = 1
+export function setArmyDistanceScale(scale: number) { armyDistanceScale = clamp(scale, 1, MAX_DISTANCE / NORMAL_DISTANCE) }
+
 export interface ArenaInput {
   move?(point: HeroPoint, allowAttack?: boolean): void
   cast?(point: HeroPoint): boolean
@@ -29,7 +48,24 @@ export function battleCamera() {
   let following = false
   let active = false
   let changed = true
+  let overview = false
+  let width = 1
+  let height = 1
+  // Pixels the picture is lifted by to centre it between the insets; eased so a drawer slides the view.
+  let lift = 0
+  let liftGoal = 0
 
+  const normalDistance = () => overview ? NORMAL_DISTANCE * armyDistanceScale : NORMAL_DISTANCE
+  function applyLift() {
+    if (Math.abs(lift) < .5) camera.clearViewOffset()
+    else camera.setViewOffset(width, height, 0, lift, width, height)
+    camera.updateProjectionMatrix()
+  }
+  insetListeners.add(() => {
+    liftGoal = (insetBottom - insetTop) / 2
+    changed = true
+  })
+  liftGoal = (insetBottom - insetTop) / 2
   function place() {
     camera.position.set(center.x - distance * .24, distance * .77, center.y + distance * .59)
     camera.lookAt(center.x, 0, center.y)
@@ -47,9 +83,11 @@ export function battleCamera() {
   place()
   return {
     camera, groundPoint,
-    resize(width: number, height: number) {
+    resize(nextWidth: number, nextHeight: number) {
+      width = nextWidth
+      height = nextHeight
       camera.aspect = width / height
-      camera.updateProjectionMatrix()
+      applyLift()
       changed = true
     },
     enter(match: boolean, target: HeroPoint, hero: boolean) {
@@ -57,7 +95,8 @@ export function battleCamera() {
       following = match && hero
       moveTo(target)
       center.copy(goal)
-      distance = scale = active ? NORMAL_DISTANCE : 113
+      overview = match && !hero
+      distance = scale = active ? normalDistance() : 113
       place()
       changed = true
     },
@@ -67,7 +106,7 @@ export function battleCamera() {
       const length = Math.hypot(horizontal, vertical) * Math.hypot(.59, .24)
       return length ? { x: (.59 * horizontal - .24 * vertical) / length, z: (.24 * horizontal + .59 * vertical) / length } : { x: 0, z: 0 }
     },
-    zoom(close: boolean) { if (active) scale = close ? MIN_DISTANCE + 4 : NORMAL_DISTANCE },
+    zoom(close: boolean) { if (active) scale = close ? MIN_DISTANCE + 4 : normalDistance() },
     zoomBy(factor: number) { if (active && Number.isFinite(factor) && factor > 0) scale = clamp(scale * factor, MIN_DISTANCE, MAX_DISTANCE) },
     wheel(amount: number) { if (active) scale = clamp(scale * Math.exp(clamp(amount, -150, 150) * .0016), MIN_DISTANCE, MAX_DISTANCE) },
     viewport() { return { x: center.x, z: center.y } },
@@ -75,6 +114,12 @@ export function battleCamera() {
     setFollow(value: boolean) { following = value },
     update(delta: number, hero?: HeroPoint) {
       if (following && hero) moveTo(hero)
+      if (Math.abs(liftGoal - lift) > .05) {
+        lift = reducedMotion?.matches ? liftGoal : lift + (liftGoal - lift) * (1 - Math.exp(-delta * 10))
+        if (Math.abs(liftGoal - lift) <= .05) lift = liftGoal
+        applyLift()
+        changed = true
+      }
       if (Math.abs(scale - distance) < .002 && center.distanceToSquared(goal) < .00001 && !changed) return false
       if (reducedMotion?.matches) {
         center.copy(goal)

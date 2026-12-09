@@ -32,6 +32,21 @@ export function pickCardTop(candidates: readonly number[], cardHeight: number, v
     ?? Math.max(10, viewportHeight - cardHeight - 10)
 }
 
+export interface CardRect { left: number; top: number; right: number; bottom: number }
+
+/**
+ * Card position for a short, wide screen (a phone held sideways), where there is no room above or below
+ * the highlighted control: beside it, centered on it, and clear of `avoid`. Null when neither side fits.
+ */
+export function pickCardBeside(anchor: CardRect, cardWidth: number, cardHeight: number, viewport: { width: number; height: number }, avoid: CardRect | null): { left: number; top: number } | null {
+  const gap = 14
+  const top = Math.min(Math.max(10, (anchor.top + anchor.bottom) / 2 - cardHeight / 2), viewport.height - cardHeight - 10)
+  const clear = (left: number) => !avoid || left + cardWidth <= avoid.left || left >= avoid.right || top + cardHeight <= avoid.top || top >= avoid.bottom
+  const fits = (left: number) => left >= 10 && left + cardWidth <= viewport.width - 10
+  const left = [anchor.right + gap, anchor.left - cardWidth - gap].find(candidate => fits(candidate) && clear(candidate))
+  return left === undefined ? null : { left, top }
+}
+
 export const TUTORIAL_STEPS: readonly TutorialStep[] = [
   {
     id: 'wave',
@@ -84,11 +99,18 @@ export interface TutorialHandle {
   stop(): void
   signal(action: string): void
   active(): boolean
+  /** Runs `beforeStep` again for the current step, after the layout changed under it. */
+  refresh(): void
+}
+
+export interface TutorialOptions {
+  /** Called as each step opens, so the host can reveal the control the step points at (a drawer, a tab). */
+  beforeStep?: (step: TutorialStep) => void
 }
 
 const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 
-export function createTutorial(onFinish?: () => void): TutorialHandle {
+export function createTutorial(onFinish?: () => void, options: TutorialOptions = {}): TutorialHandle {
   let overlay: HTMLElement | null = null
   let ring: HTMLElement | null = null
   let card: HTMLElement | null = null
@@ -133,7 +155,8 @@ export function createTutorial(onFinish?: () => void): TutorialHandle {
     const rect = anchorRect(step)
     const viewportWidth = window.innerWidth
     const viewportHeight = window.innerHeight
-    const cardWidth = Math.min(330, viewportWidth - 24)
+    const compact = viewportHeight < 480
+    const cardWidth = Math.min(compact ? 290 : 330, viewportWidth - 24)
     card.style.width = `${cardWidth}px`
     if (rect) {
       const pad = 5
@@ -149,10 +172,14 @@ export function createTutorial(onFinish?: () => void): TutorialHandle {
     const cardHeight = card.offsetHeight || 170
     const gap = 14
     const avoid = step.avoid ? document.querySelector<HTMLElement>(step.avoid)?.getBoundingClientRect() ?? null : null
-    const top = rect
+    // A short screen has no room above or below the control, so the card goes beside it when it can.
+    const beside = rect && compact
+      ? pickCardBeside(rect, cardWidth, cardHeight, { width: viewportWidth, height: viewportHeight }, avoid)
+      : null
+    const top = beside ? beside.top : rect
       ? pickCardTop([rect.bottom + gap, rect.top - cardHeight - gap, 10], cardHeight, viewportHeight, avoid)
       : (viewportHeight - cardHeight) / 2
-    const left = rect
+    const left = beside ? beside.left : rect
       ? Math.min(Math.max(12, rect.left + rect.width / 2 - cardWidth / 2), viewportWidth - cardWidth - 12)
       : (viewportWidth - cardWidth) / 2
     card.style.left = `${left}px`
@@ -173,6 +200,7 @@ export function createTutorial(onFinish?: () => void): TutorialHandle {
     overlay.querySelector('#coach-title')!.textContent = coarse() && step.touchTitle ? step.touchTitle : step.title
     overlay.querySelector('#coach-body')!.textContent = step.body
     overlay.querySelector<HTMLElement>('[data-coach-next]')!.textContent = stepIndex === steps.length - 1 ? 'Got it' : 'Next →'
+    options.beforeStep?.(step)
     document.querySelector(step.anchor)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     place()
   }
@@ -226,5 +254,10 @@ export function createTutorial(onFinish?: () => void): TutorialHandle {
       if (steps[stepIndex].advanceOn?.includes(action)) next()
     },
     active: () => running,
+    refresh() {
+      if (!running) return
+      options.beforeStep?.(steps[stepIndex])
+      place()
+    },
   }
 }

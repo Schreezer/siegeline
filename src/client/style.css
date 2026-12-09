@@ -736,16 +736,6 @@ p, h1, h2 { margin: 0; }
   input:not([type="checkbox"]):not([type="range"]), select, textarea { font-size: 16px; }
 }
 
-/* Phones held sideways get the cramped desktop layout; portrait fits the controls. */
-.rotate-hint { display: none; }
-@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
-  .rotate-hint {
-    display: block; position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 40;
-    padding: 6px 12px; border-radius: 999px; pointer-events: none;
-    background: #241d17ee; border: 1px solid #e5bc814d; color: #ffe3b8; font: 600 11px var(--mono);
-  }
-}
-
 /* Touch screens: Q/W/E/R/B key hints and keyboard quick cast do nothing, and the
    hero panel needs a taller field so the hero is not hidden behind it. */
 @media (pointer: coarse) {

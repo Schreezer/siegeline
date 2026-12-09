@@ -17,12 +17,14 @@ import { isHeroKind } from '../game/validate.js'
 import { createArena } from './arena.js'
 import { createCombatAudio } from './combat-audio.js'
 import { createConnection, createHostedConnection } from './connection.js'
+import { setArmyDistanceScale, setViewInsets } from './camera.js'
 import { createConfirm } from './confirm.js'
 import { createConsole } from './console.js'
 import { heroAimPreview } from './hero-effects.js'
 import { createHeroHud } from './hero-hud.js'
 import { endMessage, formatFeedEvent, keepAlertLevel, turretFallToast } from './hero-readability.js'
 import { createMinimap } from './minimap.js'
+import { createPhone, enterLandscapeFullscreen, leaveLandscapeFullscreen, rotateBlocked, type PhoneMode } from './phone.js'
 import { createPlanner } from './plans.js'
 import { recordedSpeechRecognition, recordingFormat, uploadRecording } from './recorded-speech.js'
 import { createSound } from './sound.js'
@@ -31,6 +33,7 @@ import { UPKEEP_HINT, treasuryState } from './treasury.js'
 import { createTutorial } from './tutorial.js'
 import { browserVoiceRecognitionFactory, voiceRecognitionSupported } from './voice.js'
 import './style.css'
+import './phone.css'
 
 const root = document.querySelector<HTMLElement>('#app')!
 const crest = '<span class="crest" aria-hidden="true"><i></i><i></i><i></i></span>'
@@ -41,7 +44,8 @@ const heroClasses = { vanguard: 'Vanguard · Tank', ranger: 'Ranger · Marksman'
 root.innerHTML = `
   <header class="topbar">
     <a class="brand" href="/" aria-label="Siegeline home">${crest}<span>SIEGELINE</span></a>
-    <nav class="tools" aria-label="Game utilities">
+    <button type="button" class="utility menu-toggle" id="menu" aria-label="Menu" aria-expanded="false" aria-controls="tools"><span aria-hidden="true"></span></button>
+    <nav class="tools" id="tools" aria-label="Game utilities">
       <button type="button" class="utility" id="help" aria-label="Field guide"><span class="long-label">Field guide</span><span class="short-label">Guide</span></button>
       <button type="button" class="utility" id="sound" aria-pressed="false">Sound off</button>
       <button type="button" class="utility" id="music" aria-pressed="false">Music off</button>
@@ -50,7 +54,6 @@ root.innerHTML = `
     </nav>
   </header>
   <div class="stage">
-    <div class="rotate-hint" aria-hidden="true">Turn your phone upright for the full controls.</div>
     <div id="connection-banner" class="connection-banner" role="alert" hidden>
       <span>Connection lost — retrying…</span>
       <button type="button" id="banner-leave" class="secondary">Leave match</button>
@@ -91,6 +94,11 @@ root.innerHTML = `
         <div id="target-hint" class="target-hint" hidden></div>
         <div id="hero-hud" class="hero-hud" aria-label="Hero skills" hidden></div>
         <button type="button" id="minimap" class="minimap" aria-label="Battlefield map. Select a position to move the camera." hidden></button>
+        <div class="phone-rail" id="phone-rail" hidden>
+          <button type="button" class="rail-button" id="quick-suggest" title="Fill the draft with a composition that fits this Keep tier and gold income">Suggest wave</button>
+          <button type="button" class="rail-button" id="open-army" aria-expanded="false" aria-controls="orders">Army</button>
+          <button type="button" class="rail-button" id="open-general" aria-expanded="false" aria-controls="orders">General</button>
+        </div>
         <div class="field-bottom" id="field-bottom" hidden>
           <span id="live-status"><i></i> Live</span><span id="army-count"></span>
         </div>
@@ -138,6 +146,7 @@ root.innerHTML = `
             </div>
             <p class="training-nudge" id="training-nudge" hidden>New here? <button type="button" id="training-nudge-start">Start with Training</button></p>
             <p id="lobby-info" class="lobby-info" role="status"></p>
+            <p class="landscape-note" id="landscape-note">Best played in landscape — turn your phone sideways.</p>
             <div id="waiting-actions" class="lobby-actions" hidden>
               <button id="copy-invite" class="primary" type="button" hidden>Copy invite link</button>
               <button id="cancel" class="secondary" type="button">Cancel</button>
@@ -177,6 +186,11 @@ root.innerHTML = `
     <div id="orders" hidden></div>
     <div role="status" id="toast" class="toast" hidden></div>
     <footer class="lobby-footer" id="lobby-footer"><span>1v1 strategy</span><span>${WAVE_SECONDS}-second waves</span><span>Up to ${MAX_MINUTE} minutes</span></footer>
+  </div>
+  <div class="rotate-overlay" id="rotate-overlay" role="alert">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><g class="rotate-phone"><rect x="22" y="8" width="20" height="36" rx="4"/><path d="M29 38h6"/></g><path class="rotate-arrow" d="M12 52c8 8 24 9 36 0M44 44l5 7-8 2"/></svg>
+    <strong>Rotate your phone</strong>
+    <span>Siegeline is played in landscape.</span>
   </div>
   <dialog id="guide" class="guide">
     <form method="dialog"><button type="submit" class="utility close-guide" aria-label="Close field guide">×</button></form>
@@ -244,17 +258,23 @@ const lastSeenKeep: ({ percent: number; at: string } | null)[] = [null, null]
 let scoutPending = false
 let lastUpdateSeconds = -1
 let localPaused = false
+let drawer: 'army' | 'general' | null = null
 let tutorialForce = false
 let tutorialAutoStarted = false
 
 const sound = createSound()
 const combatAudio = createCombatAudio(sound)
-const tutorial = createTutorial()
-// Server-run solo matches hold their clock while the coach is open or the tab is hidden, like local ones.
+// Phones show the army controls in a drawer; the coach opens whichever one its step points at.
+const COACH_DRAWER: Record<string, 'army' | 'general' | null> = { wave: null, units: 'army', hold: null, keep: 'army', general: 'general' }
+const tutorial = createTutorial(undefined, {
+  beforeStep(step) { if (phone.mode() === 'landscape' && step.id in COACH_DRAWER) setDrawer(COACH_DRAWER[step.id]) },
+})
+// Server-run solo matches hold their clock while the coach is open, the tab is hidden or a phone is upright, like local ones.
 let soloPauseSent = false
+const holdClock = () => document.hidden || rotateBlocked(phone.mode(), gameStatus.mode !== 'lobby')
 window.setInterval(() => {
   const want = gameStatus.mode === 'solo-online' && activeView !== null && activeView.winner === null
-    && (tutorial.active() || document.hidden)
+    && (tutorial.active() || holdClock())
   if (want === soloPauseSent) return
   if (connection.send({ type: 'pause', paused: want })) soloPauseSent = want
 }, 250)
@@ -274,7 +294,7 @@ const minimap = createMinimap(element<HTMLButtonElement>('minimap'), point => ar
 const heroHud = createHeroHud(element('hero-hud'), selectHeroSkill, recallHero)
 const planner = createPlanner(element<HTMLDialogElement>('planner'), send)
 const orderConsole = createConsole(element('orders'), {
-  send, ask, aim: setAim, scout, notify: toast,
+  send, ask, aim: setAim, scout, notify: toast, closeDrawer: () => setDrawer(null),
   voiceRecognition: () => serverTranscribes
     ? recordedSpeechRecognition((audio, signal) => uploadRecording(audio, connection.seat?.token, signal))
     : browserVoiceRecognitionFactory(),
@@ -287,6 +307,50 @@ const training = createTraining({
   launch: (lesson, retries) => startTrainingLesson(lesson, retries),
   exit: () => exitTraining(),
 })
+// The slot meter and gold nudge sit with the treasury, where a phone keeps them in view.
+element('next-wave').closest('.next-wave')!.after(orderConsole.glance)
+const phone = createPhone(onPhoneChange)
+/** Army-only camera distance on a landscape phone, relative to the desktop framing. */
+const LANDSCAPE_ARMY_ZOOM = 1.2
+
+function setDrawer(next: 'army' | 'general' | null) {
+  if (next !== null && phone.mode() !== 'landscape') next = null
+  drawer = next
+  root.dataset.drawer = next ?? ''
+  element('open-army').setAttribute('aria-expanded', String(next === 'army'))
+  element('open-general').setAttribute('aria-expanded', String(next === 'general'))
+  if (next === null && element('orders').contains(document.activeElement)) (document.activeElement as HTMLElement).blur()
+}
+// The lane is framed in the screen the HUD leaves free: below the top strip and above an open drawer.
+function refreshFraming() {
+  if (phone.mode() !== 'landscape' || gameStatus.mode === 'lobby') { setViewInsets(0, 0); return }
+  const strip = element('match-header').getBoundingClientRect()
+  const sheet = document.querySelector<HTMLElement>('.slc-sheet')!
+  const open = drawer !== null && getComputedStyle(sheet).display !== 'none'
+  setViewInsets(strip.bottom, open ? window.innerHeight - sheet.getBoundingClientRect().top : 0)
+}
+new ResizeObserver(refreshFraming).observe(document.querySelector('.slc-sheet')!)
+window.addEventListener('resize', refreshFraming)
+function toggleDrawer(which: 'army' | 'general') { setDrawer(drawer === which ? null : which) }
+function setMenu(open: boolean) {
+  element('menu').setAttribute('aria-expanded', String(open))
+  root.classList.toggle('menu-open', open)
+}
+/** Dialogs sit above the rotate overlay in the browser's top layer, so they close when a match goes upright. */
+function closeDialogs() {
+  for (const dialog of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) dialog.close()
+}
+// The clock holds while the tab is hidden or the phone is upright; online matches cannot pause, so only the overlay shows.
+function refreshHold() {
+  setLocalPaused(holdClock())
+}
+function onPhoneChange(mode: PhoneMode) {
+  if (mode !== 'landscape') { setDrawer(null); setMenu(false) }
+  if (rotateBlocked(mode, gameStatus.mode !== 'lobby')) closeDialogs()
+  refreshFraming()
+  refreshHold()
+  tutorial.refresh()
+}
 
 function toast(message: string) {
   text('toast', message)
@@ -321,7 +385,14 @@ function selectMode(mode: typeof gameStatus.mode) {
   if (inLobby) orderConsole.resetVoice(true)
   root.classList.toggle('in-match', !inLobby)
   setHidden('lobby', !inLobby)
-  for (const id of ['back', 'plans', 'dispatch', 'orders', 'zoom', 'field-bottom', 'minimap']) setHidden(id, inLobby)
+  for (const id of ['back', 'plans', 'dispatch', 'orders', 'zoom', 'field-bottom', 'minimap', 'phone-rail']) setHidden(id, inLobby)
+  setDrawer(null)
+  setMenu(false)
+  refreshFraming()
+  setArmyDistanceScale(phone.mode() === 'landscape' ? LANDSCAPE_ARMY_ZOOM : 1)
+  // A phone plays matches sideways and full screen; both are best effort and end with the match.
+  if (phone.mode() !== null) void (inLobby ? leaveLandscapeFullscreen() : enterLandscapeFullscreen())
+  if (!inLobby) closeDialogsIfBlocked()
   if (inLobby) {
     setHidden('follow', true)
     setHidden('quick-cast', true)
@@ -330,6 +401,9 @@ function selectMode(mode: typeof gameStatus.mode) {
   setHidden('lobby-footer', !inLobby)
   if (inLobby) setHidden('endgame-banner', true)
   refreshConnectionBanner()
+}
+function closeDialogsIfBlocked() {
+  if (rotateBlocked(phone.mode(), true)) closeDialogs()
 }
 function setWaiting(active: boolean, message = '') {
   waiting = active
@@ -617,6 +691,7 @@ function announceLosses(view: MatchView) {
 function render(view: MatchView) {
   activeView = view
   root.classList.toggle('without-general', !ai.enabled)
+  root.classList.toggle('has-hero', Boolean(view.heroes?.[view.side]))
   if ((gameStatus.mode === 'local' || gameStatus.mode === 'solo-online') && !training.active() && !tutorial.active() && !tutorialAutoStarted) {
     tutorialAutoStarted = true
     tutorial.start(tutorialForce)
@@ -778,6 +853,7 @@ function startLocal() {
   element('live-status').innerHTML = '<i></i> Local battle'
   render(matchView(local, 0))
   startLocalClock()
+  refreshHold()
 }
 const LOCAL_TICK_MS = 1000 / TICK_RATE
 // Slow devices fire timers late; catch up a few ticks per wake so the match keeps real time.
@@ -1040,6 +1116,7 @@ function receive(message: ServerMessage) {
     case 'rival':
       element('rival-line').querySelector('p')!.textContent = message.message
       setHidden('rival-line', false)
+      if (phone.mode() === 'landscape') toast(`Rival general: ${message.message}`)
       return
     case 'error':
       if (message.source === 'command' && lastCastAim && heroAim === null && performance.now() - lastCastAim.at <= 1500) {
@@ -1066,8 +1143,11 @@ function receive(message: ServerMessage) {
       } else toast(message.message)
   }
 }
+// Fullscreen needs a tap, so a phone asks for it on the button that starts the match.
+const phoneFullscreen = () => { if (phone.mode() !== null) void enterLandscapeFullscreen() }
 onClick('solo', () => {
   if (!unlocked) return
+  phoneFullscreen()
   if (hosted || serverHasGeneral && connection.online) {
     gameStatus.mode = 'solo-online'
     ownRoom = false
@@ -1087,6 +1167,7 @@ onClick('create', () => {
 })
 onClick('quick', () => {
   if (!unlocked) return
+  phoneFullscreen()
   ownRoom = false
   setWaiting(true, 'Looking for a rival…')
   connection.send({ type: 'quick', ...lobbyOptions() })
@@ -1094,6 +1175,7 @@ onClick('quick', () => {
 element('heroes-enabled').addEventListener('change', () => setHidden('hero-picker', !heroesOn()))
 onClick('join-invite', () => {
   if (!unlocked && guestRoom !== roomParameter) return
+  phoneFullscreen()
   setWaiting(true, 'Opening your invitation…')
   connection.send({ type: 'join', room: roomParameter, hero: chosenHero() })
 })
@@ -1133,9 +1215,20 @@ onClick('zoom', () => {
   arena.zoom(zoomed)
 })
 onClick('scout', scout)
+onClick('open-army', () => toggleDrawer('army'))
+onClick('open-general', () => toggleDrawer('general'))
+onClick('quick-suggest', () => orderConsole.suggest())
+onClick('menu', () => setMenu(!root.classList.contains('menu-open')))
+// The menu closes after any choice from it and on a tap anywhere else.
+element('tools').addEventListener('click', event => { if ((event.target as HTMLElement).closest('button')) setMenu(false) })
+document.addEventListener('pointerdown', event => {
+  if (root.classList.contains('menu-open') && !(event.target as HTMLElement).closest('#menu, #tools')) setMenu(false)
+})
 function refreshFollow() {
   const following = arena.isFollowing()
-  text('follow', following ? 'Following hero' : 'Follow hero')
+  // The landscape phone column is 80px per button.
+  const short = phone.mode() === 'landscape'
+  text('follow', following ? (short ? 'Following' : 'Following hero') : (short ? 'Follow' : 'Follow hero'))
   element('follow').setAttribute('aria-pressed', String(following))
 }
 function toggleFollow() {
@@ -1152,10 +1245,8 @@ onClick('quick-cast', () => {
 const arrowKey = (key: string) => arrows.find(arrow => arrow === key)
 window.addEventListener('blur', () => clearArrowMovement())
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    clearArrowMovement()
-    setLocalPaused(true)
-  } else setLocalPaused(false)
+  if (document.hidden) clearArrowMovement()
+  refreshHold()
 })
 document.addEventListener('focusin', event => { if (isTextControl(event.target)) clearArrowMovement() })
 window.addEventListener('keyup', event => {
