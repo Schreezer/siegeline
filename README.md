@@ -82,6 +82,8 @@ npm run balance -- --seeds=8
 npm run balance -- --seeds=8 --heroes
 ```
 
+In the Vite dev server, add `?speed=N` (up to 40) to the URL to run a local vs-AI battle N times faster, which makes overtime and sudden death reachable in a few minutes. Production builds ignore it.
+
 See [CREDITS.md](CREDITS.md) for asset licenses and the [local playtest notes](docs/playtest/README.md) for screenshots and results.
 
 ## Hosting

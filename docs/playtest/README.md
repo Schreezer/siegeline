@@ -75,3 +75,39 @@ With heroes before the change, Captain beat Scout 42%, Marshal 50% and Warlord 4
 Equal-difficulty results held: mirror similarity 1.000 and a 50% left/right split in both modes. The varied-match median moved from 17:09 to 17:22 in army mode and from 13:46 to 12:48 with heroes. Over all five levels the hero class matrix gave Vanguard 44.4%, Ranger 51.1%, Arcanist 55.0% and Engineer 49.4% (before: 47.5%, 52.2%, 52.8% and 47.5%).
 
 In bot play the siege plan is much weaker than the other two. Rebalancing its composition weights would make the plan draw matter less.
+
+## New-player playtest
+
+Agent testers played Siegeline in headless Chrome as first-time players: desktop at 1440×900 and an emulated iPhone 14 at 390×664 with touch. They tried Recruit and Captain, heroes on and off, the OpenAI general with plain-language orders, fog, the minimap and the late game. Local matches ran at `?speed=4` to `?speed=10` to reach overtime. Two rounds of four and three testers played about 40 matches.
+
+What the first round hit:
+
+- Every defeat screen said "The enemy Keep has fallen", and the feed read "Rival · The enemy Keep has fallen".
+- New players lost on Recruit at 7:30–10:00 while holding 1,000–3,000 unspent gold. They either never upgraded the Keep or upgraded it and left the new wave slots empty. An idle player loses to every difficulty between 7:30 and 9:20 in headless sims.
+- Your own turret falling read as a success ("You · Outer Arrow turret falls"), and rebuild blockers appeared only in hover tooltips.
+- Nothing warned as the Keep's health drained. The rival Keep read "Fog" all match, so players could not tell whether they were winning.
+- The first-match guide never mentioned the general. On phones it said "keys 1–8" and covered the Suggested wave button it described.
+- "What should I do next?" quietly queued a Mine. "Counter their cavalry" with no cavalry in sight barely changed the draft. Readbacks began "Next wave in 6s" and then stayed on screen for minutes.
+- In sudden death the treasury showed "upkeep −300%". "SUDDEN DEATH" wrapped above the phone clock. The Bombard prompt was hidden under the minimap on phones.
+
+The fixes on `overnight/playtest-fixes` address each of these. Changes include:
+
+- end text written for the viewer's side
+- a one-line gold hint ("3 of 9 slots empty — add units or press Suggested wave", "Gold is piling up — upgrade your Keep for more wave slots")
+- turret-fall toasts and Keep health alerts at 75%, 50% and 25%
+- last-seen rival Keep health
+- the scout report pinned in Field dispatch
+- a late-game banner
+- reasons for denied controls
+- a fifth guide step for the general
+- advice answers from the live field, and counter orders that say when the target is out of sight
+- readbacks stamped with their match time
+- push orders that also release formations held at midfield
+
+In the second round, testers saw the hints and acted on them: they upgraded the Keep, filled the new slots and rebuilt turrets after the toast. A tester who followed only the general's advice still had a full-health Keep at 12:58 on Recruit. The other second-round players still lost on Recruit, at 9:09 and 11:03 on desktop and between 7:18 and 10:22 on phone, without damaging the rival Keep. One tester who held eight formations and released them together nearly broke the rival Keep. Default March play lost every time.
+
+Open questions:
+
+- Recruit is still hard for a real beginner.
+- The phone match page is about 1.7 screens tall, so the battlefield and the army controls are never on screen together, and the general's order box sits about 700 px below the battlefield.
+- The default difficulty is Captain.
