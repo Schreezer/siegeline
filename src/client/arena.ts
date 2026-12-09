@@ -10,6 +10,7 @@ import { createFigure, loadFigures } from './figures.js'
 import { faction, keepModel, turretModel, unitModel } from './geometry.js'
 import { createBattleFog } from './battle-fog.js'
 import { terrain } from './terrain.js'
+import { createAtmosphere } from './atmosphere.js'
 import { battleCamera, bindBattleInput, type ArenaInput } from './camera.js'
 import { createDamageNumbers } from './damage-numbers.js'
 import { createHeroArt } from './hero-art.js'
@@ -71,22 +72,9 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
   renderer.shadowMap.type = T.PCFShadowMap
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.needsUpdate = true
-  renderer.toneMapping = T.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.16
   renderer.outputColorSpace = T.SRGBColorSpace
   root.prepend(renderer.domElement)
   const scene = new T.Scene()
-  scene.background = new T.Color(0x44483b)
-  scene.fog = new T.FogExp2(0x555c51, .009)
-  scene.add(new T.HemisphereLight(0xffe5bd, 0x655f50, 2.25))
-  const sunlight = new T.DirectionalLight(0xffdb9b, 3.5)
-  sunlight.position.set(-36, 68, -22)
-  sunlight.castShadow = renderer.shadowMap.enabled
-  sunlight.shadow.mapSize.set(1024, 1024)
-  Object.assign(sunlight.shadow.camera, { left: -83, right: 84, top: 47, bottom: -47, near: 1, far: 150 })
-  sunlight.shadow.bias = -.00038
-  sunlight.shadow.normalBias = .09
-  scene.add(sunlight, sunlight.target)
   let dirty = true
   let markerDirty = true
   const landscape = terrain(scene, () => { dirty = true; renderer.shadowMap.needsUpdate = true })
@@ -127,6 +115,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
   const allMarkers = [midpoint, ...centers.map(center => center.marker), ...turrets.map(turret => turret.marker)]
   const fieldCamera = battleCamera()
   const camera = fieldCamera.camera
+  const atmosphere = createAtmosphere(scene, renderer, camera)
   const projected = new T.Vector3()
   const sample = { x: 0, z: 0, t: 0 }
   const units = new Map<number, UnitMesh>()
@@ -677,7 +666,8 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     }
     markerDirty = false
     landscape.update(time)
-    renderer.render(scene, camera)
+    atmosphere.update(time)
+    atmosphere.render()
   }
   frame = requestAnimationFrame(draw)
   return {
@@ -703,6 +693,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       disposed = true
       cancelAnimationFrame(frame)
       resize.disconnect()
+      atmosphere.dispose()
       fieldFog.dispose()
       heroEffects.dispose()
       damageNumbers.dispose()
