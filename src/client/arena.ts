@@ -15,6 +15,7 @@ import { createAtmosphere } from './atmosphere.js'
 import { lightQuality } from './quality.js'
 import { battleCamera, bindBattleInput, type ArenaInput } from './camera.js'
 import { createDamageNumbers } from './damage-numbers.js'
+import { createBattleVfx, type ShotStyle } from './battle-vfx.js'
 import { createHeroArt } from './hero-art.js'
 import { HERO_COLORS, createHeroEffects, heroAimPreview, type HeroAimPreview, type HeroMarkerState } from './hero-effects.js'
 import { createHeroMotion } from './hero-motion.js'
@@ -55,7 +56,6 @@ type HeroMesh = {
   hit: number
   defeated: number
 }
-type Projectile = { mesh: T.Mesh; start: number; duration: number; from: T.Vector3; to: T.Vector3; arc: number }
 type Pulse = { mesh: T.Mesh; material: T.MeshBasicMaterial; start: number; duration: number; x: number; scale: number }
 const tint = (side: Side) => side === 0 ? 'mint' : 'ember'
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
@@ -120,6 +120,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
   const fieldCamera = battleCamera()
   const camera = fieldCamera.camera
   const atmosphere = createAtmosphere(scene, renderer, camera)
+  const vfx = createBattleVfx(scene, camera)
   const projected = new T.Vector3()
   const sample = { x: 0, z: 0, t: 0 }
   const units = new Map<number, UnitMesh>()
@@ -179,20 +180,8 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     shadow.scale.setScalar(size)
     return shadow
   }
-  const projectileMaterials = new Map<number, T.MeshBasicMaterial>()
-  function projectileMaterial(color: number) {
-    let mat = projectileMaterials.get(color)
-    if (!mat) {
-      mat = new T.MeshBasicMaterial({ color })
-      projectileMaterials.set(color, mat)
-    }
-    return mat
-  }
   const pulses: Pulse[] = []
   const pulsePool: { mesh: T.Mesh; material: T.MeshBasicMaterial }[] = []
-  const projectiles: Projectile[] = []
-  const projectilePool: Projectile[] = []
-  const projectileGeometry = new T.IcosahedronGeometry(.22, 0)
   const bombardMarkers = new Map<string, T.Mesh>()
   const warningMaterial = new T.MeshBasicMaterial({ color: 0xffab72, transparent: true, opacity: .66, side: T.DoubleSide, depthWrite: false })
   const pulseGeometry = new T.RingGeometry(.77, 1, 32)
@@ -214,6 +203,9 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
   let inputTime = 0
   let animatedUntil = 0
   let disposed = false
+  let shakeX = 0
+  let shakeY = 0
+  let shakeZ = 0
 
   function fit() {
     width = Math.max(1, root.clientWidth)
@@ -249,32 +241,21 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     })
   }
   function pulse(event: GameEvent) {
-    if (event.x === undefined || (event.kind !== 'impact' && event.kind !== 'turretDown' && event.kind !== 'release' && event.kind !== 'rebuild')) return
+    if (event.x === undefined || (event.kind !== 'release' && event.kind !== 'rebuild')) return
     const slot = pulsePool.pop() ?? (() => {
       const material = new T.MeshBasicMaterial({ transparent: true, side: T.DoubleSide, depthWrite: false })
       return { mesh: new T.Mesh(pulseGeometry, material), material }
     })()
     const mesh = slot.mesh
     mesh.material = slot.material
-    slot.material.color.setHex(event.kind === 'turretDown' ? 0xff985e : event.side === undefined ? 0xe1b381 : faction[event.side])
+    slot.material.color.setHex(event.side === undefined ? 0xe1b381 : faction[event.side])
     slot.material.opacity = .86
     mesh.rotation.x = -Math.PI / 2
     scene.add(mesh)
-    pulses.push({ mesh, material: slot.material, x: event.x, start: performance.now(), duration: event.kind === 'turretDown' ? 1100 : 580, scale: event.kind === 'impact' ? 5.5 : 4.5 })
+    pulses.push({ mesh, material: slot.material, x: event.x, start: performance.now(), duration: 580, scale: 4.5 })
   }
-  function shoot(x: number, y: number, z: number, hit: Strike, color: number, arc: number) {
-    const shot = projectilePool.pop() ?? {
-      mesh: new T.Mesh(projectileGeometry), start: 0, duration: 0, from: new T.Vector3(), to: new T.Vector3(), arc: 0,
-    }
-    shot.mesh.material = projectileMaterial(color)
-    shot.mesh.position.set(x, y, z)
-    shot.from.copy(shot.mesh.position)
-    shot.to.set(hit.x, .9, hit.z)
-    shot.start = performance.now()
-    shot.duration = arc > 3 ? 440 : 270
-    shot.arc = arc
-    scene.add(shot.mesh)
-    projectiles.push(shot)
+  function shoot(x: number, y: number, z: number, hit: Strike, style: ShotStyle, arc: number) {
+    vfx.shoot(x, y, z, hit.x, hit.z, style, arc)
   }
   function syncBombards(view: MatchView) {
     const current = new Set<string>()
@@ -332,7 +313,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       if (hero.strike && hero.strike.tick !== mesh.hero.strike?.tick && view.tick - hero.strike.tick <= 2) {
         mesh.hit = performance.now()
         const attack = !view.events.some(event => event.kind === 'heroSkill' && event.side === side && event.tick === hero.strike?.tick)
-        if (attack && hero.kind !== 'vanguard') shoot(hero.x, 2.25, hero.z, hero.strike, faction[side], hero.kind === 'ranger' ? .48 : 1.35)
+        if (attack && hero.kind !== 'vanguard') shoot(hero.x, 2.25, hero.z, hero.strike, hero.kind === 'ranger' ? 'arrow' : hero.kind === 'arcanist' ? 'arcane' : 'bolt', hero.kind === 'ranger' ? .48 : 1.35)
       }
       if (hero.level !== mesh.level) {
         mesh.level = hero.level
@@ -363,6 +344,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       lastEvent = 0
       heroEffects.reset()
       damageNumbers.clear()
+      vfx.clear()
       for (const turret of turrets) turret.lastStrike = -1
       for (const [id, mesh] of [...units]) disposeUnitMesh(id, mesh)
       const hero = view.heroes?.[view.side]
@@ -399,6 +381,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
         renderer.shadowMap.needsUpdate = true
       }
       if (center.marker.em) center.marker.em.style.width = `${Math.max(0, keep.hp / keep.maxHp * 100)}%`
+      if (inMatch && keep.visible) vfx.keepHit(center.anchor.position.x, keep.hp)
     }
     for (const el of turrets) {
       const turret = view.turrets[el.side][el.slot]
@@ -427,7 +410,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       }
       if (turret.strike && turret.strike.tick > el.lastStrike) {
         el.lastStrike = turret.strike.tick
-        if (view.tick - turret.strike.tick < 3) shoot(el.x, 3.4, 0, turret.strike, turret.kind === 'frost' ? 0x97e5f8 : 0xffba6e, turret.kind === 'mortar' ? 5.1 : 1.0)
+        if (view.tick - turret.strike.tick < 3) shoot(el.x, 3.4, 0, turret.strike, turret.kind === 'frost' ? 'frost' : turret.kind === 'mortar' ? 'cannon' : 'arrow', turret.kind === 'mortar' ? 5.1 : 1.0)
       }
       el.marker.y = turret.hp > 0 ? 4.35 + (turret.tier - 1) * .45 : 1.18
       el.marker.element.classList.toggle('ruined', turret.hp <= 0)
@@ -481,18 +464,19 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       if (unit.strike && unit.strike.tick !== mesh.unit.strike?.tick) {
         mesh.hit = now
         if (unit.kind === 'archer' || unit.kind === 'mage' || unit.kind === 'healer') {
-          const color = unit.kind === 'mage' ? 0xe2a0f3 : unit.kind === 'healer' ? 0xffdd89 : 0xe9ce9d
-          shoot(unit.x, 2.05, unit.z, unit.strike, color, unit.kind === 'archer' ? 1.8 : 1.1)
+          shoot(unit.x, 2.05, unit.z, unit.strike, unit.kind === 'mage' ? 'arcane' : unit.kind === 'healer' ? 'heal' : 'arrow', unit.kind === 'archer' ? 1.8 : 1.1)
         }
       }
       if (unit.hp < mesh.unit.hp) {
         mesh.hit = now
         mesh.hurt = now
+        vfx.meleeHit(unit.id, unit.x, unit.z, unit.side)
       }
       if (view.tick !== mesh.tick) {
         mesh.tick = view.tick
         trackPush(mesh.track, unit.x, unit.z, now)
         mesh.walkTarget = trackMoving(mesh.track, now) ? 1 : 0
+        if (mesh.walkTarget > .5 && (unit.kind === 'cavalry' || unit.kind === 'ram')) vfx.march(unit.id, unit.x, unit.z)
       }
       let enemyAngle: number | null = null
       let nearest = 4.4
@@ -517,11 +501,13 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       const dead = mesh.unit.side === view.side || mesh.unit.hp <= 0
         || wellInsideVision(view.visibility, mesh.unit.x, mesh.unit.z)
       mesh.removing = { mode: dead ? 'death' : 'fade', at: now }
+      if (dead) vfx.unitDeath(mesh.unit.x, mesh.unit.z, mesh.unit.side, mesh.unit.kind)
     }
     for (const event of view.events) if (event.id > lastEvent) {
       if (view.tick - event.tick < 15) {
         pulse(event)
         heroEffects.event(event, now, view)
+        vfx.event(event)
       }
       lastEvent = event.id
     }
@@ -553,6 +539,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     }
     if (fieldCamera.update(delta / 1000, local?.motion.pose)) dirty = markerDirty = true
     const castingFx = heroEffects.animate(time)
+    vfx.update(time, height * renderer.getPixelRatio())
     const ownIntent = !heroAim && local && local.hero.hp > 0 ? local.hero.castIntent : undefined
     const focusPoint = local?.hero.hp ? local.hero.focusPoint : undefined
     const markerState = (side: Side): HeroMarkerState | null => {
@@ -585,7 +572,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
         break
       }
     }
-    if (!dirty && !castingFx && !hasMarkers && !hasDamageNumbers && !unitsAnimating && !pulses.length && !projectiles.length && !bombardMarkers.size && time > animatedUntil) return
+    if (!dirty && !castingFx && !hasMarkers && !hasDamageNumbers && !unitsAnimating && !pulses.length && !vfx.alive() && !bombardMarkers.size && time > animatedUntil) return
     dirty = false
     const preview = heroAim ?? (ownIntent && local ? heroAimPreview(local.hero.kind, HERO[local.hero.kind].skills[ownIntent.skill]) : null)
     const aimTarget = heroAim
@@ -649,18 +636,6 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
         current.material.opacity = (1 - progress) * .84
       }
     }
-    for (let index = projectiles.length - 1; index >= 0; index--) {
-      const shot = projectiles[index]
-      const progress = (time - shot.start) / shot.duration
-      if (progress >= 1) {
-        shot.mesh.removeFromParent()
-        projectilePool.push(shot)
-        projectiles.splice(index, 1)
-      } else {
-        shot.mesh.position.lerpVectors(shot.from, shot.to, progress)
-        shot.mesh.position.y += Math.sin(progress * Math.PI) * shot.arc
-      }
-    }
     warningMaterial.opacity = .48 + Math.sin(time / 110) * .23
     if (markerDirty) for (const item of allMarkers) {
       projected.set(item.x, item.y, item.z).project(camera)
@@ -672,7 +647,15 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     landscape.update(time)
     structureFx.update(time)
     atmosphere.update(time)
+    const shake = vfx.shake()
+    if (shake > .002) {
+      shakeX = camera.position.x
+      shakeY = camera.position.y
+      shakeZ = camera.position.z
+      camera.position.set(shakeX + (Math.random() - .5) * shake, shakeY + (Math.random() - .5) * shake * .55, shakeZ + (Math.random() - .5) * shake)
+    }
     atmosphere.render()
+    if (shake > .002) camera.position.set(shakeX, shakeY, shakeZ)
   }
   frame = requestAnimationFrame(draw)
   return {
@@ -703,6 +686,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       heroEffects.dispose()
       damageNumbers.dispose()
       structureFx.dispose()
+      vfx.dispose()
       pointInput.dispose()
       for (const [id, mesh] of [...units]) disposeUnitMesh(id, mesh)
       for (const mesh of heroes.values()) mesh.art.dispose()
@@ -717,8 +701,6 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       blobTexture.dispose()
       blobGeometry.dispose()
       blobMaterial.dispose()
-      projectileGeometry.dispose()
-      for (const mat of projectileMaterials.values()) mat.dispose()
       for (const slot of pulsePool) slot.material.dispose()
       for (const ring of bombardMarkers.values()) ring.removeFromParent()
       bombardMarkers.clear()
