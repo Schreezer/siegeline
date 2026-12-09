@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { lightQuality } from './quality.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Side } from '../game/types.js'
 import type { DecorationName } from './asset-manifest.js'
@@ -209,7 +210,7 @@ function bushGeometry(seed: number) {
 export function terrain(scene: T.Scene, invalidate: () => void) {
   const rng = seedRandom(61256)
   const sample = <TItem,>(values: TItem[]) => values[Math.floor(rng() * values.length)]
-  const phone = matchMedia('(max-width: 700px)').matches
+  const phone = lightQuality()
   const dummy = new T.Object3D()
 
   // ---- ground -------------------------------------------------------------

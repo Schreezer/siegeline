@@ -11,6 +11,7 @@ import { faction, keepModel, turretModel, unitModel } from './geometry.js'
 import { createBattleFog } from './battle-fog.js'
 import { terrain } from './terrain.js'
 import { createAtmosphere } from './atmosphere.js'
+import { lightQuality } from './quality.js'
 import { battleCamera, bindBattleInput, type ArenaInput } from './camera.js'
 import { createDamageNumbers } from './damage-numbers.js'
 import { createHeroArt } from './hero-art.js'
@@ -68,7 +69,8 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
   renderer.domElement.className = 'arena-canvas'
   renderer.domElement.setAttribute('aria-label', 'Live battlefield')
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.55))
-  renderer.shadowMap.enabled = !matchMedia('(max-width: 600px)').matches
+  const light = lightQuality()
+  renderer.shadowMap.enabled = !light
   renderer.shadowMap.type = T.PCFShadowMap
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.needsUpdate = true
@@ -528,7 +530,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     pointInput.step(time, inputDelta)
     controls.frame?.(time, inputDelta)
     inputTime = time
-    if (time - lastTime < (width < 700 ? 19 : 12)) return
+    if (time - lastTime < (light ? 19 : 12)) return
     const delta = clamp(time - lastTime, 0, 90)
     lastTime = time
     const local = latest ? heroes.get(latest.side) : undefined

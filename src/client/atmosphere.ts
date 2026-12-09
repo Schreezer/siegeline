@@ -1,10 +1,10 @@
 import * as T from 'three'
+import { lightQuality } from './quality.js'
 
 // Sky, lighting, fog, floating motes and the final screen grade live here so the
 // arena only has to call update()/render(). One extra draw call per feature:
 // sky dome, motes, and (desktop only) a single fullscreen composite pass.
 
-const compact = typeof matchMedia === 'function' ? matchMedia('(max-width: 699px)') : null
 const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null
 
 const SUN_COLOR = 0xffd7a8
@@ -149,7 +149,7 @@ const postFragment = /* glsl */`
 `
 
 export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
-  const low = Boolean(compact?.matches)
+  const low = lightQuality()
   const still = Boolean(reducedMotion?.matches)
   const shadows = renderer.shadowMap.enabled
 
