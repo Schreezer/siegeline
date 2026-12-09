@@ -107,7 +107,7 @@ p, h1, h2 { margin: 0; }
 .faction-right .keep-health span { right: auto; left: 0; }
 .match-clock { text-align: center; display: grid; justify-items: center; row-gap: 2px; }
 .match-clock strong { font: 500 25px/1.08 var(--mono); letter-spacing: -.06em; font-variant-numeric: tabular-nums; }
-.match-clock .eyebrow { color: var(--gold); }
+.match-clock .eyebrow { color: var(--gold); white-space: nowrap; }
 .phases { list-style: none; display: flex; justify-content: center; gap: 4px; margin: 6px 0 0; padding: 0; }
 .phases li { width: 13px; height: 2px; background: #e9cd9e2b; }
 .phases .current { background: var(--gold); }
@@ -331,7 +331,7 @@ p, h1, h2 { margin: 0; }
   .stage { padding: 0 7px 16px; }
   .match-header { min-height: 62px; grid-template-columns: minmax(0, 1fr) 63px minmax(0, 1fr); column-gap: 3px; }
   .match-clock strong { font-size: 17px; }
-  .match-clock .eyebrow { font-size: 8px; letter-spacing: .06em; }
+  .match-clock .eyebrow { font-size: 7px; letter-spacing: .04em; }
   .phases { margin-top: 4px; }
   .phases li { width: 8px; }
   .endgame-banner { margin-bottom: 6px; padding: 5px 8px; }
