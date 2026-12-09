@@ -842,6 +842,22 @@ function resetDisplay() {
   text('zoom', 'Zoom in')
   element('zoom').setAttribute('aria-pressed', 'false')
 }
+function resetHeader() {
+  for (const name of ['left', 'right']) {
+    text(`${name}-hp`, '100%')
+    element(`${name}-hp`).title = ''
+    element(`${name}-health`).style.width = '100%'
+  }
+  text('left-status', 'VERDANT')
+  text('right-status', 'EMBER')
+  text('clock', formatTime(0))
+  text('phase', PHASE_NAMES.opening)
+  element('phases').querySelectorAll('li').forEach((mark, index) => {
+    mark.classList.toggle('current', index === 0)
+    mark.classList.remove('past')
+  })
+  setHidden('endgame-banner', true)
+}
 function returnToLobby() {
   soloPauseSent = false
   window.clearInterval(localTimer)
@@ -864,6 +880,7 @@ function returnToLobby() {
   combatAudio.reset()
   selectMode('lobby')
   resetDisplay()
+  resetHeader()
   const empty = matchView(createGame(), 0)
   arena.update(empty)
 }
