@@ -328,7 +328,11 @@ function refreshFraming() {
   const strip = element('match-header').getBoundingClientRect()
   const sheet = document.querySelector<HTMLElement>('.slc-sheet')!
   const open = drawer !== null && getComputedStyle(sheet).display !== 'none'
-  setViewInsets(strip.bottom, open ? window.innerHeight - sheet.getBoundingClientRect().top : 0)
+  // The formation controls ride on top of an open Army sheet, so they stay one tap away.
+  const lift = open ? window.innerHeight - sheet.getBoundingClientRect().top : 0
+  document.documentElement.style.setProperty('--sheet-lift', `${lift}px`)
+  const bar = open && drawer === 'army' ? document.querySelector('.slc-commandbar')!.getBoundingClientRect().height + 6 : 0
+  setViewInsets(strip.bottom, lift + bar)
 }
 new ResizeObserver(refreshFraming).observe(document.querySelector('.slc-sheet')!)
 window.addEventListener('resize', refreshFraming)

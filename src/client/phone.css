@@ -516,6 +516,19 @@
   &[data-drawer="general"] .slc-sheet { right: var(--pad-r); }
   &[data-drawer="general"] .slc-top, &[data-drawer="general"] .slc-panels { display: none; }
   &[data-drawer="army"] .slc-ai { display: none; }
+  /* March/Hold, Release and the abilities sit just above an open Army sheet instead of under it. */
+  &[data-drawer="army"] .slc-commandbar {
+    bottom: calc(var(--sheet-lift, 0px) + 6px);
+    z-index: 16;
+    flex-wrap: nowrap;
+    gap: 3px;
+    /* Lifted above the sheet it clears the hero panel, so it may run to the right-hand rail. */
+    max-width: calc(100vw - var(--pad-l) - var(--pad-r) - var(--rail-w) - 12px);
+  }
+  &[data-drawer="army"] .slc-abilities { flex: 0 1 auto; gap: 3px; }
+  &[data-drawer="army"] :is(.slc-posture button, .slc-release, .slc-ability) { flex: 0 0 auto; min-width: 40px; padding: 0 5px; font-size: 9px; letter-spacing: 0; white-space: nowrap; }
+  /* The sheet shows slots and cost itself; the wave timer and slot meter make room for the formation row. */
+  &[data-drawer="army"] :is(.next-wave, .slc-glance, .wave-warning) { visibility: hidden; }
   & .slc-top { display: flex; align-items: center; gap: 6px; padding: 5px 6px; border-bottom: 1px solid var(--line); }
   & .slc-tabs { flex: 0 1 290px; order: 0; padding: 0; border: 0; background: none; }
   & .slc-tab { flex: 1; min-width: 0; min-height: 40px; padding-inline: 6px; border-radius: 9px; font-size: 10px; letter-spacing: .06em; }
