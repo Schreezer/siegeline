@@ -860,8 +860,9 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
       unitCost: unitCost('footman', own.doctrine, view.phase),
       keepCost: upgradeCost(own, 'keep') ?? null,
     })
-    refs.nudge.hidden = !nudge
-    if (nudge) refs.nudge.textContent = nudge
+    const shown = view.winner === null ? nudge : null
+    refs.nudge.hidden = !shown
+    if (shown) refs.nudge.textContent = shown
     refs.slotText.textContent = `${used}/${capacity} slots`
     refs.costText.textContent = `${cost}g wave`
   }
