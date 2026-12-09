@@ -39,7 +39,7 @@ export function lessonCommand(run: LessonRun, command: Command): CommandResult {
 
 // Pure: the index the lesson should be on after checking the current step.
 // Read steps never advance without an explicit "Got it", so they are left alone here.
-export function nextStepIndex(lesson: Pick<Lesson, 'steps'>, state: GameState, ctx: LessonContext, stepIndex: number): number {
+export function nextStepIndex(lesson: { readonly steps: readonly Lesson['steps'][number][] }, state: GameState, ctx: LessonContext, stepIndex: number): number {
   const step = lesson.steps[stepIndex]
   if (!step || step.read) return stepIndex
   return step.done?.(state, ctx) ? stepIndex + 1 : stepIndex
