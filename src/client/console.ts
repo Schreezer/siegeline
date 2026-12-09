@@ -932,8 +932,9 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
       if (turret.swap) {
         card.state.textContent = `Refit ${TURRET[turret.swap.kind].name} · ${seconds(turret.swap.readyAt - view.tick)}s`
       } else if (destroyed && turret.destroyedAt !== null) {
-        const remaining = rebuildTicks(view.own.doctrine) - (view.tick - turret.destroyedAt)
-        card.state.textContent = remaining > 0 ? `Destroyed · ${seconds(remaining)}s` : 'Destroyed · rebuild ready'
+        const blocker = rebuildBlocker(turret)
+        card.state.textContent = isEndgame(view.phase) ? 'Destroyed · fallen turrets stay down'
+          : blocker && blocker !== 'Sent' ? `Destroyed · ${blocker}` : 'Destroyed · rebuild ready'
       } else {
         card.state.textContent = TURRET[turret.kind].role
       }

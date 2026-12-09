@@ -1311,3 +1311,8 @@
     font-size: 16px;
   }
 }
+
+.slc-turret.is-destroyed .slc-turretstate {
+  white-space: normal;
+  line-height: 1.3;
+}
