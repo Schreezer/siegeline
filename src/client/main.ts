@@ -19,7 +19,7 @@ import { createConfirm } from './confirm.js'
 import { createConsole } from './console.js'
 import { heroAimPreview } from './hero-effects.js'
 import { createHeroHud } from './hero-hud.js'
-import { endMessage, formatFeedEvent, turretFallToast } from './hero-readability.js'
+import { endMessage, formatFeedEvent, keepAlertLevel, turretFallToast } from './hero-readability.js'
 import { createMinimap } from './minimap.js'
 import { createPlanner } from './plans.js'
 import { recordedSpeechRecognition, recordingFormat, uploadRecording } from './recorded-speech.js'
@@ -233,6 +233,7 @@ let resultShown = false
 let toastTimer = 0
 let lastFeed = ''
 let lastTurretToast = -1
+let keepAlertFired = 100
 let lastUpdateSeconds = -1
 let localPaused = false
 let tutorialForce = false
@@ -588,6 +589,13 @@ function announceLosses(view: MatchView) {
     const message = view.tick - event.tick <= TICK_RATE * 3 ? turretFallToast(event, view) : null
     if (message) toast(message)
   }
+  const own = view.keeps[view.side]
+  const level = view.winner === null ? keepAlertLevel(own.hp, own.maxHp, keepAlertFired) : null
+  if (level !== null) {
+    keepAlertFired = level
+    toast(`Your Keep is under attack — ${level}% left`)
+    if (level === 50) sound.play('low-keep')
+  }
 }
 function render(view: MatchView) {
   activeView = view
@@ -817,6 +825,7 @@ function scout() {
 }
 function resetDisplay() {
   lastTurretToast = -1
+  keepAlertFired = 100
   clearArrowMovement(false)
   localPaused = false
   setHidden('pause-veil', true)

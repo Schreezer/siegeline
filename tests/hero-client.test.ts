@@ -8,6 +8,7 @@ import {
   diffDamageNumbers,
   endMessage,
   formatFeedEvent,
+  keepAlertLevel,
   turretFallToast,
   heroSpawnPoint,
   updateEnemyGhost,
@@ -249,4 +250,12 @@ test('own fallen turret toasts with a rebuild hint outside endgame', () => {
   assert.equal(turretFallToast(own, { side: 0, phase: 'mid' }), 'Your Outer turret fell — rebuild it in Defenses once the lane is clear')
   assert.equal(turretFallToast(own, { side: 0, phase: 'overtime' }), 'Your Outer turret fell')
   assert.equal(turretFallToast({ ...own, side: 1 }, { side: 0, phase: 'mid' }), null)
+})
+
+test('keep alerts fire once per level crossed', () => {
+  assert.equal(keepAlertLevel(80, 100, 100), null)
+  assert.equal(keepAlertLevel(74, 100, 100), 75)
+  assert.equal(keepAlertLevel(74, 100, 75), null)
+  assert.equal(keepAlertLevel(49, 100, 75), 50)
+  assert.equal(keepAlertLevel(10, 100, 100), 25)
 })

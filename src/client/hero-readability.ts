@@ -230,3 +230,13 @@ export function turretFallToast(
     ? `${label} fell`
     : `${label} fell — rebuild it in Defenses once the lane is clear`
 }
+
+export const KEEP_ALERT_LEVELS = [75, 50, 25] as const
+
+/** The lowest alert level the Keep has newly crossed below, or null; `fired` is the lowest level already announced. */
+export function keepAlertLevel(hp: number, maxHp: number, fired: number): number | null {
+  const percent = hp / Math.max(1, maxHp) * 100
+  let crossed: number | null = null
+  for (const level of KEEP_ALERT_LEVELS) if (level < fired && percent < level) crossed = level
+  return crossed
+}
