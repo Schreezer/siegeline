@@ -10,6 +10,8 @@ import { matchView } from '../game/protocol.js'
 import type { MatchView, ServerMessage } from '../game/protocol.js'
 import { scoutReport } from '../game/scout.js'
 import { applyCommand, createGame, heldWaveCount, stepGame } from '../game/sim.js'
+import { createLessonGame } from '../game/training.js'
+import type { Lesson } from '../game/training.js'
 import { HERO_KINDS, type Ability, type Command, type GameState, type HeroPoint, type HeroSkill, type Personality } from '../game/types.js'
 import { isHeroKind } from '../game/validate.js'
 import { createArena } from './arena.js'
@@ -24,6 +26,7 @@ import { createMinimap } from './minimap.js'
 import { createPlanner } from './plans.js'
 import { recordedSpeechRecognition, recordingFormat, uploadRecording } from './recorded-speech.js'
 import { createSound } from './sound.js'
+import { createTraining } from './training.js'
 import { UPKEEP_HINT, treasuryState } from './treasury.js'
 import { createTutorial } from './tutorial.js'
 import { browserVoiceRecognitionFactory, voiceRecognitionSupported } from './voice.js'
@@ -103,6 +106,7 @@ root.innerHTML = `
             </form>
             <div class="lobby-actions" id="lobby-actions" hidden>
               <button id="solo" class="primary" type="button">Play vs AI <span aria-hidden="true">→</span></button>
+              <button id="training" class="training-button" type="button"><span class="training-button-glyph" aria-hidden="true">✦</span> Training <small>Learn</small></button>
               <button id="create" class="secondary" type="button">Invite a friend</button>
               <button id="quick" class="secondary" type="button">Quick match</button>
             </div>
@@ -132,6 +136,7 @@ root.innerHTML = `
                 </select>
               </div>
             </div>
+            <p class="training-nudge" id="training-nudge" hidden>New here? <button type="button" id="training-nudge-start">Start with Training</button></p>
             <p id="lobby-info" class="lobby-info" role="status"></p>
             <div id="waiting-actions" class="lobby-actions" hidden>
               <button id="copy-invite" class="primary" type="button" hidden>Copy invite link</button>
@@ -275,6 +280,13 @@ const orderConsole = createConsole(element('orders'), {
     : browserVoiceRecognitionFactory(),
   voiceSupported: () => serverTranscribes ? Boolean(recordingFormat()) : voiceRecognitionSupported(),
 })
+const training = createTraining({
+  host: element('field'),
+  sound,
+  focus: point => arena.focus({ x: point.x, z: point.z ?? 0 }),
+  launch: (lesson, retries) => startTrainingLesson(lesson, retries),
+  exit: () => exitTraining(),
+})
 
 function toast(message: string) {
   text('toast', message)
@@ -334,6 +346,8 @@ function setWaiting(active: boolean, message = '') {
   setHidden('hero-picker', inviting ? !inviteHeroMode : !heroesOn())
   setHidden('waiting-actions', !active)
   setHidden('copy-invite', !(active && ownRoom))
+  if (active || inviting) setHidden('training-nudge', true)
+  else training.refreshNudge()
   text('lobby-info', message)
 }
 function clearRoomQuery() {
@@ -603,7 +617,7 @@ function announceLosses(view: MatchView) {
 function render(view: MatchView) {
   activeView = view
   root.classList.toggle('without-general', !ai.enabled)
-  if ((gameStatus.mode === 'local' || gameStatus.mode === 'solo-online') && !tutorial.active() && !tutorialAutoStarted) {
+  if ((gameStatus.mode === 'local' || gameStatus.mode === 'solo-online') && !training.active() && !tutorial.active() && !tutorialAutoStarted) {
     tutorialAutoStarted = true
     tutorial.start(tutorialForce)
     tutorialForce = false
@@ -695,7 +709,7 @@ function render(view: MatchView) {
   combatAudio.update(view, arena.viewport().x)
   updateFeed(view)
   announceLosses(view)
-  if (view.winner !== null && !resultShown && gameStatus.mode !== 'lobby') {
+  if (view.winner !== null && !resultShown && gameStatus.mode !== 'lobby' && !training.active()) {
     resultShown = true
     const won = view.winner === view.side
     text('result-title', view.winner === 'draw' ? 'Draw' : won ? 'Victory' : 'Defeat')
@@ -722,8 +736,34 @@ function chosenHero() {
 }
 const lobbyOptions = () => ({ heroes: heroesOn(), hero: chosenHero() })
 
+// Training runs entirely in the local sim: the lesson script replaces the bot,
+// and the runner owns the clock's read-step holds, step checks and star screen.
+function startTrainingLesson(lesson: Lesson, retries = 0) {
+  window.clearInterval(localTimer)
+  ai.enabled = false
+  ai.busy = false
+  ai.message = ''
+  tutorialForce = false
+  tutorialAutoStarted = true
+  tutorial.stop()
+  local = createLessonGame(lesson)
+  localBot = (state, side) => lesson.enemy(state, side)
+  localPaused = false
+  resetDisplay()
+  selectMode('local')
+  training.begin(lesson, retries)
+  element('live-status').innerHTML = '<i></i> Training'
+  if (local) render(matchView(local, 0))
+  startLocalClock()
+}
+function exitTraining() {
+  if (gameStatus.mode !== 'lobby') returnToLobby()
+  training.openPicker()
+}
+
 function startLocal() {
   if (!unlocked || hosted) return
+  training.stop()
   ai.enabled = false
   ai.busy = false
   ai.message = ''
@@ -749,8 +789,9 @@ function startLocalClock() {
   let due = performance.now()
   localTimer = window.setInterval(() => {
     if (localPaused || !local || !localBot || local.winner !== null) return
-    // The first-match coach dims the field, so the vs-AI clock waits while it is open.
-    if (tutorial.active()) {
+    // A read step or a lesson result holds the clock; the first-match coach
+    // dims the field, so the vs-AI clock waits while it is open too.
+    if (training.active() ? training.paused() : tutorial.active()) {
       due = performance.now()
       return
     }
@@ -760,6 +801,8 @@ function startLocalClock() {
       for (let step = 0; step < LOCAL_SPEED && local.winner === null; step++) {
         localBot(local, 1)
         stepGame(local)
+        if (training.active()) training.tick(local)
+        if (training.paused()) break
       }
       due += LOCAL_TICK_MS
       steps++
@@ -782,6 +825,7 @@ function setLocalPaused(paused: boolean) {
   }
 }
 function noteCommand(command: Command) {
+  if (training.active()) return
   if (command.type === 'purchase' && command.purchase.kind === 'upgrade' && command.purchase.upgrade === 'keep') tutorial.signal('keep')
   else tutorial.signal(command.type)
 }
@@ -794,6 +838,7 @@ function send(command: Command) {
       if (!move) sound.play('click')
       if (command.type === 'undo') ai.message = 'Standing orders restored.'
       if (command.type === 'orders') toast('Standing orders queued for the next wave.')
+      if (training.active()) training.command(command)
       noteCommand(command)
       render(matchView(local, 0))
     }
@@ -887,6 +932,7 @@ function returnToLobby() {
   tutorialForce = false
   tutorialAutoStarted = false
   tutorial.stop()
+  training.stop()
   setHidden('pause-veil', true)
   if (waiting || gameStatus.mode === 'online' || gameStatus.mode === 'solo-online') connection.send({ type: 'leave' })
   connection.forget()
@@ -906,6 +952,11 @@ function returnToLobby() {
 }
 function requestLeave() {
   if (gameStatus.mode === 'lobby') return
+  // A lesson is not a ranked match: leaving drops back to the picker, no forfeit.
+  if (training.active()) {
+    exitTraining()
+    return
+  }
   if (!activeView || activeView.winner !== null) {
     returnToLobby()
     return
@@ -920,6 +971,8 @@ function requestLeave() {
 }
 function replayTutorial() {
   element<HTMLDialogElement>('guide').close()
+  // Training has its own coach; the first-match tour would fight it.
+  if (training.active()) return
   if (gameStatus.mode !== 'lobby') {
     tutorial.start(true)
     return
@@ -1023,6 +1076,8 @@ onClick('solo', () => {
     connection.send({ type: 'solo', difficulty: selectedDifficulty(), ...lobbyOptions() })
   } else startLocal()
 })
+onClick('training', () => training.openPicker())
+onClick('training-nudge-start', () => training.openPicker())
 onClick('create', () => {
   if (!unlocked) return
   ownRoom = true
