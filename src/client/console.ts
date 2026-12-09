@@ -29,6 +29,7 @@ import {
 } from '../game/catalog.js'
 import { heldWaveCount } from '../game/sim.js'
 import { suggestWave, waveLabel } from './suggested-wave.js'
+import { goldNudge } from './treasury.js'
 import { createVoiceInput, type VoiceRecognitionFactory } from './voice.js'
 import type { MatchView } from '../game/protocol.js'
 import type {
@@ -170,6 +171,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
             <div class="slc-slotmeter" aria-hidden="true"><span data-ref="slotFill"></span></div>
             <div class="slc-army-numbers"><span data-ref="slotText">—</span><span data-ref="costText">—</span></div>
           </div>
+          <p class="slc-nudge" data-ref="nudge" role="status" hidden></p>
           <div class="slc-composition" data-ref="compositionStrip" aria-label="Wave composition"></div>
           <div class="slc-suggestrow">
             <span class="slc-nextwave" data-ref="nextWave">Next wave in —</span>
@@ -225,6 +227,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     scout: query<HTMLButtonElement>(shell, '[data-ref="scout"]'),
     slotFill: query<HTMLElement>(shell, '[data-ref="slotFill"]'),
     slotText: query<HTMLElement>(shell, '[data-ref="slotText"]'),
+    nudge: query<HTMLElement>(shell, '[data-ref="nudge"]'),
     costText: query<HTMLElement>(shell, '[data-ref="costText"]'),
     compositionStrip: query<HTMLElement>(shell, '[data-ref="compositionStrip"]'),
     nextWave: query<HTMLElement>(shell, '[data-ref="nextWave"]'),
@@ -843,6 +846,17 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     refs.cost.classList.toggle('is-over', cost > own.gold)
     refs.costText.classList.toggle('is-over', cost > own.gold)
     refs.slotFill.style.width = `${Math.min(100, used / capacity * 100)}%`
+    refs.slotFill.parentElement?.classList.toggle('is-empty', used < capacity)
+    const nudge = goldNudge({
+      gold: own.gold,
+      waveCost: cost,
+      usedSlots: used,
+      capacity,
+      unitCost: unitCost('footman', own.doctrine, view.phase),
+      keepCost: upgradeCost(own, 'keep') ?? null,
+    })
+    refs.nudge.hidden = !nudge
+    if (nudge) refs.nudge.textContent = nudge
     refs.slotText.textContent = `${used}/${capacity} slots`
     refs.costText.textContent = `${cost}g wave`
   }

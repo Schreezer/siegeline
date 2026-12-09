@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { treasuryState } from '../src/client/treasury.js'
+import { goldNudge, treasuryState } from '../src/client/treasury.js'
 
 test('treasury folds income, wave cost and upkeep into one line', () => {
   const treasury = treasuryState({ income: 8.46, waveCost: 84, heldWaves: 1, gold: 300 })
@@ -25,4 +25,15 @@ test('treasury counts fractional income and gold against the wave', () => {
   const treasury = treasuryState({ income: 7.02, waveCost: 59.4, heldWaves: 2, gold: 59.5 })
   assert.equal(treasury.summary, '+7/s · wave 59g · upkeep −20%')
   assert.equal(treasury.shortfall, 0)
+})
+
+test('goldNudge points at empty slots or the Keep only when gold is piling up', () => {
+  const base = { gold: 2000, waveCost: 113, usedSlots: 6, capacity: 12, unitCost: 14, keepCost: 660 }
+  assert.equal(goldNudge(base), '6 of 12 slots empty — add units or press Suggested wave')
+  assert.equal(goldNudge({ ...base, usedSlots: 12 }), 'Gold is piling up — upgrade your Keep for more wave slots')
+  assert.equal(goldNudge({ ...base, usedSlots: 12, keepCost: null }), null)
+  assert.equal(goldNudge({ ...base, usedSlots: 12, keepCost: 3000 }), null)
+  assert.equal(goldNudge({ ...base, gold: 300 }), null)
+  assert.equal(goldNudge({ ...base, gold: 200, waveCost: 80 }), null)
+  assert.equal(goldNudge({ ...base, gold: 500, waveCost: 300 }), null)
 })

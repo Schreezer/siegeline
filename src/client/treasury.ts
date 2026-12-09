@@ -32,3 +32,26 @@ export function treasuryState({ income, waveCost, heldWaves, gold }: TreasuryInp
     summary: [`+${net}/s`, `wave ${cost}g`, upkeep].filter(Boolean).join(' · '),
   }
 }
+
+export interface GoldNudgeInput {
+  gold: number
+  waveCost: number
+  usedSlots: number
+  capacity: number
+  /** Cost of the cheapest single-slot unit. */
+  unitCost: number
+  /** Cost of the next Keep upgrade, or null at the top tier. */
+  keepCost: number | null
+}
+
+/** Banked gold below this never nags, so the opening 300g stays quiet. */
+export const NUDGE_FLOOR = 400
+
+/** One-line hint for gold that is piling up unspent, or null when nothing applies. */
+export function goldNudge({ gold, waveCost, usedSlots, capacity, unitCost, keepCost }: GoldNudgeInput): string | null {
+  if (gold < Math.max(NUDGE_FLOOR, waveCost * 2)) return null
+  const free = capacity - usedSlots
+  if (free > 0 && gold - waveCost >= unitCost) return `${free} of ${capacity} slots empty — add units or press Suggested wave`
+  if (free <= 0 && keepCost !== null && gold >= keepCost) return 'Gold is piling up — upgrade your Keep for more wave slots'
+  return null
+}
