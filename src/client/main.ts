@@ -1,6 +1,6 @@
 import {
-  ENDGAME_WAVE_SECONDS, FIRST_WAVE_AT, HOLD_UPKEEP, KEEP_X, MAX_MINUTE, MAX_TICKS, OVERTIME_MINUTE, OVERTIME_SPEED_BOOST,
-  PHASE_NAMES, REBUILD_HEALTH, SUDDEN_AT, SUDDEN_MINUTE, TICK_RATE, UNIT, WAVE_SECONDS, compositionCost, incomeAfterUpkeep, isEndgame, otherSide, waveTicks,
+  ENDGAME_WAVE_SECONDS, FIRST_WAVE_AT, HOLD_UPKEEP, KEEP_VULNERABILITY_RAMP_END, KEEP_X, MAX_MINUTE, MAX_TICKS, OVERTIME_MINUTE, OVERTIME_SPEED_BOOST,
+  PHASE_NAMES, REBUILD_HEALTH, STRUCTURE_RAMP_END, SUDDEN_AT, SUDDEN_MINUTE, TICK_RATE, UNIT, WAVE_SECONDS, compositionCost, incomeAfterUpkeep, isEndgame, otherSide, waveTicks,
 } from '../game/catalog.js'
 import { createBot } from '../game/bot.js'
 import { DEFAULT_DIFFICULTY, DIFFICULTIES, DIFFICULTY_LABELS, isDifficulty } from '../game/difficulty.js'
@@ -32,6 +32,7 @@ import './style.css'
 const root = document.querySelector<HTMLElement>('#app')!
 const crest = '<span class="crest" aria-hidden="true"><i></i><i></i><i></i></span>'
 const phaseKeys = Object.keys(PHASE_NAMES)
+const LATE_BANNER_TICKS = 30 * TICK_RATE
 const damageFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
 const heroClasses = { vanguard: 'Vanguard · Tank', ranger: 'Ranger · Marksman', arcanist: 'Arcanist · Area damage', engineer: 'Engineer · Siege support' }
 root.innerHTML = `
@@ -613,7 +614,15 @@ function render(view: MatchView) {
     mark.classList.toggle('past', index < phaseIndex)
   })
   const showEndgame = isEndgame(view.phase) && view.winner === null
-  setHidden('endgame-banner', !showEndgame)
+  // Late game gets the same banner for its first seconds, so the rule change is not only a feed line.
+  const showLate = view.phase === 'late' && view.winner === null && view.tick < STRUCTURE_RAMP_END + LATE_BANNER_TICKS
+  setHidden('endgame-banner', !showEndgame && !showLate)
+  setHidden('endgame-timer', !showEndgame)
+  if (showLate) {
+    element('endgame-banner').classList.remove('sudden')
+    text('endgame-phase', PHASE_NAMES.late)
+    text('endgame-rule', `Troops hit structures at full strength · Keep armor fades until ${KEEP_VULNERABILITY_RAMP_END / TICK_RATE / 60}:00`)
+  }
   if (showEndgame) {
     const sudden = view.phase === 'sudden'
     element('endgame-banner').classList.toggle('sudden', sudden)
