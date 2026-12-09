@@ -1,9 +1,10 @@
 import * as T from 'three'
 
-// Sky, lighting and fog live here so the arena only has to call update()/render().
-// The gradient dome costs one draw call and the fog is retuned to meet its horizon.
+// Sky, lighting, fog and floating motes live here so the arena only has to call
+// update()/render(). Two extra draw calls: the gradient dome and the motes.
 
 const compact = typeof matchMedia === 'function' ? matchMedia('(max-width: 699px)') : null
+const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null
 
 const SUN_COLOR = 0xffd7a8
 const SKY_TOP = 0x35799b
@@ -40,8 +41,42 @@ const skyFragment = /* glsl */`
   }
 `
 
+const moteVertex = /* glsl */`
+  uniform float uTime;
+  uniform float uScale;
+  uniform float uPixelRatio;
+  attribute float aSeed;
+  attribute float aSize;
+  varying float vAlpha;
+  void main() {
+    float t = uTime;
+    vec3 p = position;
+    p.x += sin(t * 0.31 + aSeed * 11.0) * 0.85 + sin(t * 0.11 + aSeed * 3.0) * 1.55;
+    p.z += cos(t * 0.23 + aSeed * 7.0) * 0.80;
+    p.y += sin(t * 0.45 + aSeed * 17.0) * 0.35;
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * mv;
+    float size = aSize * uScale / max(-mv.z, 1.0);
+    gl_PointSize = clamp(size * uPixelRatio, 1.0, 7.0 * uPixelRatio);
+    vAlpha = 0.34 + 0.30 * sin(t * 0.7 + aSeed * 23.0);
+  }
+`
+
+const moteFragment = /* glsl */`
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  varying float vAlpha;
+  void main() {
+    float d = length(gl_PointCoord - vec2(0.5));
+    if (d > 0.5) discard;
+    float soft = smoothstep(0.5, 0.06, d);
+    gl_FragColor = vec4(uColor, soft * vAlpha * uOpacity);
+  }
+`
+
 export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
   const low = Boolean(compact?.matches)
+  const still = Boolean(reducedMotion?.matches)
   const shadows = renderer.shadowMap.enabled
 
   // Warm late-afternoon key from the front-left, so camera-facing faces stay lit.
@@ -85,14 +120,61 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer, came
   sky.frustumCulled = false
   scene.add(sky)
 
+  // Dust motes catching the light above the lane. Oscillation only: no wrap pops, no drift.
+  const moteCount = low ? 80 : 300
+  const motePositions = new Float32Array(moteCount * 3)
+  const moteSeeds = new Float32Array(moteCount)
+  const moteSizes = new Float32Array(moteCount)
+  for (let i = 0; i < moteCount; i++) {
+    const spread = i / moteCount
+    motePositions[i * 3] = (spread * 2 - 1) * 84 + (Math.sin(i * 12.9898) * .5) * 3
+    motePositions[i * 3 + 1] = .5 + ((i * 0.6180339887) % 1) * 8.5
+    motePositions[i * 3 + 2] = (Math.sin(i * 78.233) * .5) * 38 - 2
+    moteSeeds[i] = (i * 0.7548776662) % 1
+    moteSizes[i] = .05 + ((i * 0.5698402909) % 1) * .13
+  }
+  const moteGeometry = new T.BufferGeometry()
+  moteGeometry.setAttribute('position', new T.BufferAttribute(motePositions, 3))
+  moteGeometry.setAttribute('aSeed', new T.BufferAttribute(moteSeeds, 1))
+  moteGeometry.setAttribute('aSize', new T.BufferAttribute(moteSizes, 1))
+  const moteUniforms = {
+    uTime: { value: 0 },
+    uScale: { value: 300 },
+    uPixelRatio: { value: 1 },
+    uColor: { value: new T.Color(0xffe7c6) },
+    uOpacity: { value: still ? .20 : .36 },
+  }
+  const moteMaterial = new T.ShaderMaterial({
+    uniforms: moteUniforms,
+    vertexShader: moteVertex,
+    fragmentShader: moteFragment,
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+  })
+  const motes = new T.Points(moteGeometry, moteMaterial)
+  motes.frustumCulled = false
+  motes.renderOrder = 4
+  scene.add(motes)
+
+  const bufferSize = new T.Vector2()
+  renderer.getDrawingBufferSize(bufferSize)
+
   renderer.toneMapping = T.ACESFilmicToneMapping
   renderer.toneMappingExposure = EXPOSURE
 
-  function update(_time: number) {
+  function update(time: number) {
     sky.position.copy(camera.position)
+    moteUniforms.uTime.value = time * .001 * (still ? .16 : 1)
   }
 
   function render() {
+    renderer.getDrawingBufferSize(bufferSize)
+    const width = Math.max(1, bufferSize.x)
+    const height = Math.max(1, bufferSize.y)
+    // Keep mote size in step with the drawing buffer and vertical field of view.
+    moteUniforms.uScale.value = height / (2 * Math.tan((camera.fov * Math.PI) / 360))
+    moteUniforms.uPixelRatio.value = renderer.getPixelRatio()
     renderer.render(scene, camera)
   }
 
@@ -100,9 +182,11 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer, came
     update,
     render,
     dispose() {
-      scene.remove(sky, sunlight, sunlight.target, fill)
+      scene.remove(sky, motes, sunlight, sunlight.target, fill)
       skyGeometry.dispose()
       skyMaterial.dispose()
+      moteGeometry.dispose()
+      moteMaterial.dispose()
       if (scene.fog === fog) scene.fog = null
     },
   }
