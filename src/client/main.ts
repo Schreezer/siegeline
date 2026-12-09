@@ -19,7 +19,7 @@ import { createConfirm } from './confirm.js'
 import { createConsole } from './console.js'
 import { heroAimPreview } from './hero-effects.js'
 import { createHeroHud } from './hero-hud.js'
-import { endMessage, formatFeedEvent } from './hero-readability.js'
+import { endMessage, formatFeedEvent, turretFallToast } from './hero-readability.js'
 import { createMinimap } from './minimap.js'
 import { createPlanner } from './plans.js'
 import { recordedSpeechRecognition, recordingFormat, uploadRecording } from './recorded-speech.js'
@@ -232,6 +232,7 @@ let keySteeringHero = false
 let resultShown = false
 let toastTimer = 0
 let lastFeed = ''
+let lastTurretToast = -1
 let lastUpdateSeconds = -1
 let localPaused = false
 let tutorialForce = false
@@ -580,6 +581,14 @@ function updateFeed(view: MatchView) {
     ? `${mmss(Math.floor(latest.tick / TICK_RATE))} · ${formatFeedEvent(latest, view).text}`
     : 'The first armies are mustering.')
 }
+function announceLosses(view: MatchView) {
+  for (const event of view.events) {
+    if (event.id <= lastTurretToast || event.kind !== 'turretDown') continue
+    lastTurretToast = event.id
+    const message = view.tick - event.tick <= TICK_RATE * 3 ? turretFallToast(event, view) : null
+    if (message) toast(message)
+  }
+}
 function render(view: MatchView) {
   activeView = view
   root.classList.toggle('without-general', !ai.enabled)
@@ -667,6 +676,7 @@ function render(view: MatchView) {
   }
   combatAudio.update(view, arena.viewport().x)
   updateFeed(view)
+  announceLosses(view)
   if (view.winner !== null && !resultShown && gameStatus.mode !== 'lobby') {
     resultShown = true
     const won = view.winner === view.side
@@ -806,6 +816,7 @@ function scout() {
   }
 }
 function resetDisplay() {
+  lastTurretToast = -1
   clearArrowMovement(false)
   localPaused = false
   setHidden('pause-veil', true)

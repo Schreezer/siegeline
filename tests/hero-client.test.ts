@@ -8,6 +8,7 @@ import {
   diffDamageNumbers,
   endMessage,
   formatFeedEvent,
+  turretFallToast,
   heroSpawnPoint,
   updateEnemyGhost,
   windupProgress,
@@ -217,7 +218,11 @@ test('formatFeedEvent formats own and enemy heroDown events cleanly and preserve
   // Non-heroDown events stay intact.
   assert.deepEqual(
     formatFeedEvent({ kind: 'turretDown', side: 1, text: 'Outer Arrow turret falls' }, view),
-    { text: 'Rival · Outer Arrow turret falls', tone: 'critical' },
+    { text: 'Enemy Outer Arrow turret destroyed', tone: 'positive' },
+  )
+  assert.deepEqual(
+    formatFeedEvent({ kind: 'turretDown', side: 0, text: 'Outer Arrow turret falls' }, view),
+    { text: 'Your Outer Arrow turret fell', tone: 'critical' },
   )
   assert.deepEqual(
     formatFeedEvent({ kind: 'phase', text: 'Midgame' }, view),
@@ -237,4 +242,11 @@ test('victory events read from the viewing side', () => {
 test('heroSpawnPoint matches each side gate spawn coordinate', () => {
   assert.deepEqual(heroSpawnPoint(0), { x: -55, z: 0 })
   assert.deepEqual(heroSpawnPoint(1), { x: 55, z: 0 })
+})
+
+test('own fallen turret toasts with a rebuild hint outside endgame', () => {
+  const own = { kind: 'turretDown' as const, side: 0 as const, text: 'Outer Arrow turret falls' }
+  assert.equal(turretFallToast(own, { side: 0, phase: 'mid' }), 'Your Outer turret fell — rebuild it in Defenses once the lane is clear')
+  assert.equal(turretFallToast(own, { side: 0, phase: 'overtime' }), 'Your Outer turret fell')
+  assert.equal(turretFallToast({ ...own, side: 1 }, { side: 0, phase: 'mid' }), null)
 })

@@ -1,4 +1,4 @@
-import { GATE_X, TICK_RATE, direction, otherSide } from '../game/catalog.js'
+import { GATE_X, TICK_RATE, direction, isEndgame, otherSide } from '../game/catalog.js'
 import type { HeroView, MatchView } from '../game/protocol.js'
 import type { GameEvent, HeroKind, HeroPoint, Side } from '../game/types.js'
 
@@ -209,6 +209,24 @@ export function formatFeedEvent(
     return { text: `Enemy ${victim} slain${bounty ? ` ${bounty}` : ''}`, tone: 'positive' }
   }
   if (event.kind === 'victory') return { text: endMessage(event, view.side), tone: event.side === view.side ? 'positive' : 'critical' }
+  if (event.kind === 'turretDown' && event.side !== undefined) {
+    const name = event.text.replace(/ turret falls$/, '')
+    if (event.side === view.side) return { text: `Your ${name} turret fell`, tone: 'critical' }
+    return { text: `Enemy ${name} turret destroyed`, tone: 'positive' }
+  }
   const text = event.side === undefined ? event.text : `${event.side === view.side ? 'You' : 'Rival'} · ${event.text}`
   return { text, tone: event.kind === 'turretDown' ? 'critical' : 'normal' }
+}
+
+/** Toast for the viewer's own fallen turret; rebuilds are off in overtime and sudden death. */
+export function turretFallToast(
+  event: Pick<GameEvent, 'kind' | 'side' | 'text'>,
+  view: Pick<MatchView, 'side' | 'phase'>,
+): string | null {
+  if (event.kind !== 'turretDown' || event.side !== view.side) return null
+  const slot = /^(\w+) /.exec(event.text)?.[1] ?? 'A'
+  const label = slot === 'A' ? 'A turret' : `Your ${slot} turret`
+  return isEndgame(view.phase)
+    ? `${label} fell`
+    : `${label} fell — rebuild it in Defenses once the lane is clear`
 }
