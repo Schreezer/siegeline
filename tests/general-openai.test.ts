@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { UNIT_KINDS } from '../src/game/catalog.js'
+import { UNIT, UNIT_KINDS } from '../src/game/catalog.js'
 import { createGame } from '../src/game/sim.js'
 import {
   dispatchSchema, generalScout, orderWithProvider, rivalEnabled, rivalOrder, stripNulls, type GeneralDeps,
@@ -78,6 +78,26 @@ test('OpenAI routing answers candidates and vague intents without a model call',
   const intent = await orderWithProvider('openai', state, 0, 'Be aggressive.', 'aggressive', config, deps)
   assert.equal(intent.orders?.posture, 'march')
   assert.ok(intent.orders?.composition)
+})
+
+test('a named counter acknowledges unseen troops and still confirms its draft', async () => {
+  const transport: typeof fetch = async () => assert.fail('A named counter made a model call')
+  const deps = { openAiTransport: transport }
+  const state = createGame()
+  const cavalry = {
+    id: state.nextId++, side: 1, kind: 'cavalry', x: 80, z: 0, wave: 1,
+    hp: UNIT.cavalry.hp, maxHp: UNIT.cavalry.hp, nextAttack: 0, slowUntil: 0, stance: 'march',
+  } as const
+  state.units.push({ ...cavalry })
+  const missing = await orderWithProvider('openai', state, 0, 'Counter their cavalry.', 'cautious', config, deps)
+  assert.match(missing.message, /^No cavalry in sight\. Drafting 2 shieldbearers in case\./)
+  assert.match(missing.message, /field .*2 Shieldbearer/)
+  assert.equal(missing.orders?.composition?.shieldbearer, 2)
+
+  state.units[0].x = state.turrets[0][0].x
+  const sighted = await orderWithProvider('openai', state, 0, 'Counter their cavalry.', 'cautious', config, deps)
+  assert.doesNotMatch(sighted.message, /No cavalry in sight/)
+  assert.deepEqual(sighted.orders, missing.orders)
 })
 
 test('OpenAI routing sends the remaining requests to the structured model', async () => {

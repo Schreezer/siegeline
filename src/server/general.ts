@@ -290,10 +290,11 @@ function groundedReply(input: unknown, state: ScoutField, side: Side, mode: 'pla
 function replyFromDecision(result: DecisionOrder, state: ScoutField, side: Side): GeneralReply {
   if (result.intent === 'order') {
     const { merged, context } = planContext(state, side, result.orders, result.clear)
+    const confirmation = readback(merged, context)
     return {
       orders: result.orders,
       ...(result.clear ? { clear: result.clear } : {}),
-      message: readback(merged, context),
+      message: result.notice ? `${result.notice} ${confirmation}` : confirmation,
     }
   }
   if (result.intent === 'scout') return { message: focusedScoutReport(state, side, result.scoutFocus) }

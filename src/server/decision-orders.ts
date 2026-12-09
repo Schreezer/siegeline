@@ -18,7 +18,6 @@ import { isStandingOrders, object } from '../game/validate.js'
 import type {
   Composition,
   Doctrine,
-  OrderClear,
   Personality,
   Purchase,
   StandingOrders,
@@ -32,7 +31,7 @@ import { compositionError } from '../game/sim.js'
 import type { ScoutFocus } from '../game/scout.js'
 import { openAiDecisions, type DecisionQuestion } from './openai.js'
 import { candidateOrder, normalizeOrder, type OrderField } from './order-candidates.js'
-import { intentOrder } from './order-intents.js'
+import { intentOrder, type IntentPlan } from './order-intents.js'
 import { readback } from './order-readback.js'
 
 const MIN_SELECTED_PROBABILITY = 0.55
@@ -49,7 +48,7 @@ interface OrderInput {
 }
 
 export type DecisionOrder =
-  | { intent: 'order'; orders: StandingOrders; clear?: OrderClear[] }
+  | ({ intent: 'order' } & IntentPlan)
   | { intent: 'scout'; scoutFocus: ScoutFocus }
   | { intent: 'clarify'; message: string }
 
@@ -430,7 +429,7 @@ function intentReply(input: OrderInput): DecisionOrder | undefined {
   const intent = intentOrder(input.text, input.field, input.personality)
   if (!intent) return
   validatePlan(intent.orders, input.field)
-  return { intent: 'order', orders: intent.orders, ...(intent.clear ? { clear: intent.clear } : {}) }
+  return { intent: 'order', ...intent }
 }
 
 // Zero-latency routing shared with the structured OpenAI path: an explicit
