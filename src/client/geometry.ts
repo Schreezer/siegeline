@@ -64,88 +64,317 @@ const dark = 0x383a33
 const wood = 0x5f402d
 const copper = 0xa78354
 
-function banner(group: T.Object3D, side: Side, x: number, y: number, z: number, height: number) {
-  piece(group, 'box', copper, x, y, z, .11, height + .38, .11)
-  piece(group, 'box', faction[side], x + .38, y + height * .16, z, .72, height * .61, .06)
-  piece(group, 'box', copper, x + .37, y + height * .18, z + .046, .075, height * .35, .025)
+// Structures (keeps and turrets) are painted with a single vertex-coloured
+// material so an entire castle merges into one draw call. Warm windows and icy
+// crystals need their own emissive materials, but they are shared by every
+// structure in the scene.
+const painted = new T.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: .88, metalness: .05 })
+const emberMaterial = new T.MeshStandardMaterial({ color: 0x3f2c1e, emissive: 0xff9a45, emissiveIntensity: 1.05, roughness: 1, flatShading: true })
+const iceMaterial = new T.MeshStandardMaterial({ color: 0x86d8ea, emissive: 0x3fbfe2, emissiveIntensity: .55, roughness: .3, flatShading: true })
+const stoneDark = 0x4d4b42
+const stoneMid = 0x6f6b5d
+const stoneLight = 0x968d78
+const stonePale = 0xa99b81
+const timber = 0x6a4a31
+const timberDark = 0x4a3323
+const iron = 0x33352f
+
+function shade(hex: number, factor: number) {
+  const color = new T.Color(hex)
+  color.multiplyScalar(factor)
+  return color.getHex()
 }
-function crenellations(group: T.Object3D, x: number, y: number, z: number, width: number, depth: number, color: number) {
-  const columns = Math.max(3, Math.floor(width / .82))
-  for (let i = 0; i < columns; i++) {
-    const px = x - width / 2 + (i + .5) * width / columns
-    piece(group, 'box', color, px, y, z - depth / 2 + .13, .44, .43, .37)
-    piece(group, 'box', color, px, y, z + depth / 2 - .13, .44, .43, .37)
+// Deterministic per-block speckle so stone reads as individual blocks without
+// costing an extra material or draw call.
+function speck(x: number, y: number, z: number) {
+  const n = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453
+  return n - Math.floor(n)
+}
+function block(
+  host: T.Object3D, shape: keyof typeof geometry, color: number,
+  x: number, y: number, z: number, w: number, h: number, d: number, rotation = 0, jitter = .10,
+) {
+  const mesh = new T.Mesh(geometry[shape].clone(), painted)
+  mesh.position.set(x, y, z)
+  mesh.scale.set(w, h, d)
+  mesh.rotation.y = rotation
+  mesh.castShadow = true
+  mesh.receiveShadow = true
+  const tint = new T.Color(color)
+  tint.multiplyScalar(1 + (speck(x, y, z) - .5) * jitter)
+  const count = mesh.geometry.attributes.position.count
+  const colors = new Float32Array(count * 3)
+  for (let i = 0; i < count; i++) {
+    colors[i * 3] = tint.r
+    colors[i * 3 + 1] = tint.g
+    colors[i * 3 + 2] = tint.b
   }
-  for (const side of [-1, 1]) {
-    piece(group, 'box', color, x + side * (width / 2 - .2), y, z, .39, .43, .49)
+  mesh.geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  host.add(mesh)
+  return mesh
+}
+function glow(host: T.Object3D, shape: keyof typeof geometry, x: number, y: number, z: number, w: number, h: number, d: number, rotation = 0) {
+  const mesh = new T.Mesh(geometry[shape], emberMaterial)
+  mesh.position.set(x, y, z)
+  mesh.scale.set(w, h, d)
+  mesh.rotation.y = rotation
+  host.add(mesh)
+  return mesh
+}
+function ice(host: T.Object3D, shape: keyof typeof geometry, x: number, y: number, z: number, w: number, h: number, d: number, rotation = 0) {
+  const mesh = new T.Mesh(geometry[shape], iceMaterial)
+  mesh.position.set(x, y, z)
+  mesh.scale.set(w, h, d)
+  mesh.rotation.y = rotation
+  mesh.castShadow = true
+  host.add(mesh)
+  return mesh
+}
+function seeded(seed: number) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed / 4294967296
   }
 }
 export function keepModel(host: T.Object3D, side: Side) {
   const g = new T.Group()
   host.add(g)
-  piece(g, 'cylinder', dark, 0, .18, 0, 13.6, .36, 12.6, Math.PI / 8)
-  piece(g, 'box', slate, 0, 2.15, -.1, 7.9, 4.3, 6.4)
-  piece(g, 'box', edge, 0, 4.39, -.1, 8.25, .35, 6.75)
-  piece(g, 'box', dark, 0, 4.62, -.1, 6.45, .22, 4.95)
-  crenellations(g, 0, 4.82, -.1, 8.15, 6.65, edge)
-  piece(g, 'box', slate, 0, 5.24, -1.14, 3.25, 3.1, 3.35)
-  piece(g, 'cone', side === 0 ? 0x38685a : 0x863f32, 0, 7.64, -1.14, 5.34, 2.0, 5.34, Math.PI / 7)
-  piece(g, 'sphere', copper, 0, 8.82, -1.14, .19, .24, .19)
-  for (const x of [-3.85, 3.85]) for (const z of [-3.18, 3.18]) {
-    piece(g, 'cylinder', slate, x, 2.85, z, 2.24, 5.35, 2.24, Math.PI / 8)
-    piece(g, 'cylinder', edge, x, 5.46, z, 2.55, .34, 2.55, Math.PI / 8)
-    piece(g, 'cone', side === 0 ? 0x467365 : 0x985240, x, 6.41, z, 2.74, 1.9, 2.74, Math.PI / 7)
-    piece(g, 'box', dark, x, 3.91, z + 1.02, .21, .58, .065)
+  const team = faction[side]
+  const roofDark = shade(team, .40)
+  const roof = shade(team, .56)
+  const roofLight = shade(team, .74)
+
+  // Stepped stone base blending into the ground.
+  block(g, 'cylinder', stoneDark, 0, .07, 0, 14.9, .30, 13.8, Math.PI / 8, .05)
+  block(g, 'cylinder', stoneMid, 0, .29, 0, 13.6, .34, 12.6, Math.PI / 8)
+  block(g, 'cylinder', stoneLight, 0, .55, 0, 12.3, .30, 11.3, Math.PI / 8)
+  block(g, 'box', stoneDark, 0, .92, -.15, 8.3, .64, 6.6)
+
+  // Main hall.
+  block(g, 'box', stoneMid, 0, 2.85, -.15, 7.8, 4.2, 6.1)
+  for (const y of [2.05, 2.95, 3.85]) block(g, 'box', stoneDark, 0, y, 2.90, 7.82, .07, .10, 0, .04)
+  for (const y of [2.4, 3.5]) for (const x of [-3.92, 3.92]) block(g, 'box', stoneDark, x, y, -.15, .10, .07, 6.1, 0, .04)
+  for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) {
+    block(g, 'box', stonePale, sx * 3.72, 1.25 + i * .92, 2.86, .46, .48, .46, 0, .05)
   }
-  piece(g, 'box', dark, 0, 1.24, 3.12, 2.1, 2.34, .3)
-  piece(g, 'cylinder', dark, 0, 2.36, 3.27, 2.1, .31, 2.1).rotation.x = Math.PI / 2
-  for (const x of [-1.16, 1.16]) {
-    piece(g, 'box', edge, x, 1.42, 3.36, .27, 2.84, .38)
-    banner(g, side, x * 1.65, 3.55, 3.35, 2.05)
+
+  // Wall walk cornice and merlons.
+  block(g, 'box', stoneLight, 0, 5.10, -.15, 8.5, .34, 6.8)
+  for (let i = 0; i < 5; i++) {
+    const x = -3.5 + i * 1.75
+    block(g, 'box', stoneLight, x, 5.55, 3.03, .6, .56, .52, 0, .07)
+    block(g, 'box', stoneLight, x, 5.55, -3.33, .6, .56, .52, 0, .07)
   }
-  for (const x of [-2.7, 2.7]) {
-    piece(g, 'box', dark, x, 2.74, 3.14, .32, .58, .08)
-    piece(g, 'box', copper, x, 1.65, 3.64, .19, .11, .44)
-    piece(g, 'octa', 0xffbd6d, x, 1.89, 3.83, .18, .34, .17)
+  for (let i = 0; i < 4; i++) {
+    const z = -2.15 + i * 1.43
+    for (const x of [-4.07, 4.07]) block(g, 'box', stoneLight, x, 5.55, z, .52, .56, .6, 0, .07)
   }
-  piece(g, 'box', edge, 0, .22, 3.72, 2.8, .3, 1.2)
+
+  // Timber hoarding over the gate with support brackets.
+  for (let i = 0; i < 4; i++) {
+    const x = -3.2 + i * 2.13
+    block(g, 'box', i % 2 ? timber : shade(timber, 1.14), x, 5.02, 3.22, 2.02, .52, .34, 0, .16)
+  }
+  for (const x of [-3.1, -1.05, 1.05, 3.1]) {
+    const bracket = block(g, 'box', timberDark, x, 4.78, 2.99, .18, .64, .18)
+    bracket.rotation.x = .52
+  }
+
+  // Central tower.
+  block(g, 'box', stoneDark, 0, 5.20, -.5, 3.5, .26, 3.5)
+  block(g, 'box', stoneMid, 0, 6.22, -.5, 3.1, 2.04, 3.1)
+  block(g, 'box', stoneLight, 0, 7.28, -.5, 3.44, .28, 3.44)
+  for (const x of [-1.6, 1.6]) for (let i = 0; i < 3; i++) {
+    block(g, 'box', stonePale, x, 5.72 + i * .72, .99, .32, .38, .34, 0, .04)
+  }
+  // Tiled roof in team colour: overlapping courses share an apex so the
+  // silhouette stays a steep pyramid rather than a squat cone.
+  block(g, 'cone', roofDark, 0, 7.99, -.5, 4.8, 1.30, 4.8, Math.PI / 8, .05)
+  block(g, 'cone', roof, 0, 8.13, -.5, 3.7, 1.01, 3.7, Math.PI / 8, .05)
+  block(g, 'cone', roofLight, 0, 8.31, -.5, 2.55, .62, 2.55, Math.PI / 8, .05)
+  block(g, 'sphere', copper, 0, 8.68, -.5, .2, .27, .2)
+
+  // Corner towers.
+  for (const [x, z] of [[-3.95, 3.28], [3.95, 3.28], [-3.95, -3.28], [3.95, -3.28]] as const) {
+    block(g, 'cylinder', stoneMid, x, 3.45, z, 2.3, 5.4, 2.3, Math.PI / 8)
+    block(g, 'cylinder', stoneLight, x, 1.12, z, 2.58, .84, 2.58, Math.PI / 8)
+    block(g, 'cylinder', stoneDark, x, 6.18, z, 2.72, .34, 2.72, Math.PI / 8)
+    for (let i = 0; i < 6; i++) {
+      const a = i * Math.PI / 3 + Math.PI / 6
+      block(g, 'box', stoneDark, x + Math.sin(a) * 1.26, 5.97, z + Math.cos(a) * 1.26, .28, .34, .28, a)
+    }
+    block(g, 'cone', roofDark, x, 7.06, z, 3.0, 1.42, 3.0, Math.PI / 8, .05)
+    block(g, 'cone', roof, x, 7.28, z, 2.12, .95, 2.12, Math.PI / 8, .05)
+    glow(g, 'box', x, 3.8, z + 1.18, .17, .68, .05)
+  }
+
+  // Gatehouse, flanking towers and portcullis.
+  for (const x of [-2.95, 2.95]) {
+    block(g, 'cylinder', stoneMid, x, 2.95, 3.05, 1.9, 4.4, 1.9, Math.PI / 8)
+    block(g, 'cylinder', stoneLight, x, 5.18, 3.05, 2.2, .28, 2.2, Math.PI / 8)
+    block(g, 'cone', roofDark, x, 5.97, 3.05, 2.5, 1.3, 2.5, Math.PI / 8, .05)
+    block(g, 'cone', roof, x, 6.16, 3.05, 1.78, .86, 1.78, Math.PI / 8, .05)
+    glow(g, 'box', x, 3.1, 3.99, .16, .7, .05)
+  }
+  block(g, 'box', stoneMid, 0, 2.55, 3.05, 4.6, 3.6, 1.7)
+  block(g, 'box', stoneDark, 0, .78, 3.3, 5.0, .3, 2.1)
+  block(g, 'box', stoneLight, 0, 4.42, 3.05, 5.25, .3, 2.15)
+  for (const x of [-1.4, 0, 1.4]) block(g, 'box', stoneLight, x, 4.78, 4.0, .5, .44, .44, 0, .07)
+  block(g, 'box', 0x1d1c18, 0, 1.95, 3.9, 2.35, 2.4, .1)
+  block(g, 'cylinder', 0x1d1c18, 0, 3.0, 3.89, 2.35, .12, 2.35).rotation.x = Math.PI / 2
+  for (let i = 0; i < 5; i++) block(g, 'box', iron, -.84 + i * .42, 2.05, 3.99, .07, 2.95, .06, 0, .05)
+  for (const y of [1.05, 2.1, 3.15]) block(g, 'box', iron, 0, y, 3.99, 2.05, .07, .06, 0, .05)
+  block(g, 'box', stoneLight, 0, .82, 4.35, 3.2, .2, 1.4)
+  block(g, 'box', stoneDark, 0, .7, 5.0, 2.8, .12, .8)
+
+  // Braziers flanking the gate.
+  for (const x of [-2.95, 2.95]) {
+    block(g, 'cylinder', timberDark, x, 4.46, 4.15, .2, .34, .2, 0, .05)
+    block(g, 'cylinder', iron, x, 4.62, 4.15, .54, .2, .54, 0, .05)
+    glow(g, 'octa', x, 4.8, 4.15, .36, .52, .36)
+  }
+
+  // Arrow-slit windows with a warm glow.
+  for (const [x, y] of [[-2.55, 3.5], [2.55, 3.5], [-2.55, 2.3], [2.55, 2.3]]) glow(g, 'box', x, y, 2.92, .16, .78, .05)
+  for (const x of [-.62, .62]) glow(g, 'box', x, 6.45, 1.07, .15, .68, .05)
+  for (const sx of [-1, 1]) for (const z of [-1.7, .9]) glow(g, 'box', sx * 3.92, 3.2, z, .06, .72, .16)
   return mergeModel(g)
+}
+const turretY0 = .66
+const shaftHeight = (tier: number) => 1.95 + (tier - 1) * .38
+// Top surface of a turret platform; structure FX hangs banners and frost
+// sparkles off it.
+export function turretDeck(tier: number) {
+  return turretY0 + shaftHeight(tier) + .32
 }
 export function turretModel(side: Side, kind: TurretKind, tier: number, destroyed: boolean) {
   const g = new T.Group()
-  const tint = faction[side]
-  piece(g, 'cylinder', dark, 0, .13, 0, 6.8, .25, 6.8, Math.PI / 8)
-  piece(g, 'cylinder', slate, 0, .48, 0, 4.1, .67, 4.1, Math.PI / 8)
+  const team = faction[side]
+  const dir = side === 0 ? 1 : -1
+  const step = tier - 1
+  block(g, 'cylinder', stoneDark, 0, .08, 0, 7.0, .22, 7.0, Math.PI / 8, .06)
+  block(g, 'cylinder', 0x625e52, 0, .27, 0, 6.2, .26, 6.2, Math.PI / 8)
+  block(g, 'cylinder', stoneLight, 0, .52, 0, 5.3, .26, 5.3, Math.PI / 8)
+
   if (destroyed) {
-    for (let i = 0; i < 9; i++) {
-      const a = i * 2.4
-      piece(g, 'sphere', i % 2 ? slate : edge, Math.cos(a) * (1 + i * .12), .32, Math.sin(a) * (1 + i * .12), .64, .43, .56, a)
+    const rng = seeded(side * 977 + tier * 131 + kind.length * 37)
+    // Broken shell: jagged stubs of wall around a charred core.
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4 + .18
+      const h = .5 + rng() * 1.0
+      const w = .62 + rng() * .42
+      const r = 1.32
+      const seg = block(g, 'box', i % 3 ? 0x5e594b : 0x6e6757, Math.sin(a) * r, .64 + h / 2, Math.cos(a) * r, w, h, .52, a, .12)
+      seg.rotation.z = (rng() - .5) * .16
+      seg.rotation.x = (rng() - .5) * .16
+    }
+    block(g, 'octa', 0x2f2e2a, 0, .84, 0, 1.9, 1.0, 1.9, rng() * 3, .1)
+    // A surviving sliver of wall leaning outward, with a scrap of team paint.
+    const shard = block(g, 'box', 0x6a6455, dir * 1.5, 1.2, -.5, 1.0, 1.1, .66, .34, .1)
+    shard.rotation.z = dir * .14
+    block(g, 'box', faction[side], dir * 1.82, 1.1, -.5, .14, .3, .62, .34, .05)
+    // Scattered rubble, mostly pale fallen masonry.
+    for (let i = 0; i < 14; i++) {
+      const a = i * 2.399 + rng() * .8
+      const r = 1.25 + rng() * 2.1
+      const size = .24 + rng() * .5
+      const color = i % 5 === 0 ? 0x2f2e2a : i % 3 ? stoneLight : stonePale
+      block(g, i % 3 ? 'sphere' : 'octa', color, Math.cos(a) * r, size * .45, Math.sin(a) * r, size * (1 + rng() * .7), size, size * (1 + rng() * .5), rng() * 6, .12)
+    }
+    // Charred beams.
+    for (const [x, z, rot] of [[-.9, 1.15, .5], [1.25, 1.0, -.4]] as const) {
+      const beam = block(g, 'box', timberDark, x * dir, .55, z, 2.2, .24, .28, rot, .1)
+      beam.rotation.z = .06 * dir
     }
     return mergeModel(g)
   }
-  const y = 2.1 + (tier - 1) * .44
-  piece(g, 'cylinder', slate, 0, y / 2 + .41, 0, 2.8, y, 2.8, Math.PI / 8)
-  piece(g, 'cylinder', tint, 0, 1.06, 0, 2.92, .21, 2.92, Math.PI / 8)
-  piece(g, 'cylinder', edge, 0, y + .45, 0, 3.52, .52, 3.52, Math.PI / 8)
-  piece(g, 'cylinder', dark, 0, y + .77, 0, 2.96, .16, 2.96, Math.PI / 8)
-  for (let i = 0; i < 8; i++) {
-    const a = i * Math.PI / 4
-    piece(g, 'box', edge, Math.sin(a) * 1.46, y + .82, Math.cos(a) * 1.46, .42, .53, .44, a)
+
+  const height = shaftHeight(tier)
+  const shaftWidth = 3.0 + step * .12
+  const platformWidth = 4.1 + step * .16
+  const deck = turretDeck(tier)
+
+  // Buttresses around the foot.
+  for (const a of [Math.PI / 4, Math.PI * .75, Math.PI * 1.25, Math.PI * 1.75]) {
+    const buttress = block(g, 'box', stoneMid, Math.sin(a) * 1.8, .86, Math.cos(a) * 1.8, .62, .96, .62, a, .1)
+    buttress.rotation.z = Math.sin(a) * .08
   }
-  banner(g, side, -.36, 1.88, 1.35, 1.45)
+  // Shaft, team band and tier string-courses.
+  block(g, 'cylinder', stoneMid, 0, turretY0 + height / 2, 0, shaftWidth, height, shaftWidth, Math.PI / 8)
+  block(g, 'cylinder', team, 0, turretY0 + .26, 0, shaftWidth + .18, .22, shaftWidth + .18, Math.PI / 8)
+  if (tier >= 2) block(g, 'cylinder', stoneLight, 0, turretY0 + height * .5, 0, shaftWidth + .3, .16, shaftWidth + .3, Math.PI / 8)
+  if (tier >= 3) block(g, 'cylinder', team, 0, turretY0 + height * .78, 0, shaftWidth + .24, .14, shaftWidth + .24, Math.PI / 8, .04)
+  block(g, 'cylinder', stoneLight, 0, turretY0 + height - .12, 0, shaftWidth + .45, .24, shaftWidth + .45, Math.PI / 8)
+  glow(g, 'box', 0, turretY0 + height * .58, shaftWidth / 2 + .03, .14, .62, .05)
+  glow(g, 'box', 0, turretY0 + height * .58, -(shaftWidth / 2 + .03), .14, .62, .05)
+
+  // Platform, corbels and merlons.
+  block(g, 'cylinder', stoneLight, 0, turretY0 + height + .16, 0, platformWidth, .34, platformWidth, Math.PI / 8)
+  block(g, 'cylinder', team, 0, turretY0 + height + .03, 0, platformWidth + .1, .1, platformWidth + .1, Math.PI / 8, .04)
+  block(g, 'cylinder', stoneDark, 0, deck + .02, 0, platformWidth - .7, .1, platformWidth - .7, Math.PI / 8)
+  const corbels = 6 + tier * 2
+  for (let i = 0; i < corbels; i++) {
+    const a = i * Math.PI * 2 / corbels
+    block(g, 'box', stoneDark, Math.sin(a) * (platformWidth / 2 - .18), turretY0 + height - .06, Math.cos(a) * (platformWidth / 2 - .18), .3, .34, .3, a, .08)
+  }
+  const merlons = 5 + tier * 2
+  for (let i = 0; i < merlons; i++) {
+    const a = i * Math.PI * 2 / merlons + Math.PI / merlons
+    block(g, 'box', stoneLight, Math.sin(a) * (platformWidth / 2 - .22), deck + .3, Math.cos(a) * (platformWidth / 2 - .22), .46, .58, .44, a, .08)
+  }
+
   if (kind === 'frost') {
-    piece(g, 'octa', 0x9ee7fa, 0, y + 1.53, 0, .60, 1.00, .60, .45)
-    piece(g, 'octa', 0x528cb7, -.67, y + 1.14, .36, .27, .55, .28)
-    piece(g, 'octa', 0x79c2e2, .65, y + 1.14, -.37, .27, .55, .28)
+    block(g, 'cylinder', stoneLight, 0, deck + .14, 0, 2.05, .28, 2.05, Math.PI / 8)
+    block(g, 'cylinder', 0xd8f2f6, 0, deck + .3, 0, 1.62, .1, 1.62, Math.PI / 8, .04)
+    // One glowing core crystal, faceted icy shards around it.
+    ice(g, 'octa', 0, deck + .8, 0, .92, 1.28, .92, .42)
+    block(g, 'octa', 0xa9e2ef, .6, deck + .58, .34, .42, .92, .42, .2, .05)
+    block(g, 'octa', 0x7fc3d8, -.56, deck + .54, -.38, .38, .84, .38, -.5, .05)
+    block(g, 'octa', 0xc8eef7, .08, deck + .44, -.58, .32, .68, .32, .9, .05)
+    block(g, 'octa', 0x9ad6e8, -.28, deck + .4, .62, .3, .6, .3, -.2, .05)
   } else if (kind === 'mortar') {
-    const barrel = piece(g, 'cylinder', 0x3d4547, 0, y + 1.34, .02, .95, 1.25, .95)
-    barrel.rotation.z = side === 0 ? -.56 : .56
-    const muzzle = piece(g, 'cylinder', copper, side === 0 ? .32 : -.32, y + 1.86, .02, 1.13, .26, 1.13)
-    muzzle.rotation.z = barrel.rotation.z
+    // Squat bowl with a broad muzzle tipped toward the enemy and angled toward
+    // the camera so the bore reads at a glance.
+    const top = new T.Group()
+    top.rotation.y = -dir * .55
+    g.add(top)
+    const tilt = -dir * .5
+    const ax = dir * Math.sin(.5)
+    const ay = Math.cos(.5)
+    block(top, 'box', timber, 0, deck + .14, 0, 2.4, .3, 1.95)
+    block(top, 'box', timberDark, 0, deck + .31, 0, 1.9, .1, 1.5)
+    const bowl = block(top, 'cylinder', 0x3d4547, dir * .04, deck + .5, 0, 2.3, .6, 2.3)
+    bowl.rotation.z = tilt * .55
+    const barrel = block(top, 'cylinder', 0x474f51, dir * .2, deck + .84, 0, 1.85, .62, 1.85)
+    barrel.rotation.z = tilt
+    const muzzle = block(top, 'cylinder', copper, dir * .2 + ax * .5, deck + .84 + ay * .5, 0, 1.72, .16, 1.72)
+    muzzle.rotation.z = tilt
+    const bore = block(top, 'cylinder', 0x11120f, dir * .2 + ax * .58, deck + .84 + ay * .58, 0, .96, .1, .96)
+    bore.rotation.z = tilt
+    for (const [y, w] of [[deck + .42, 2.34], [deck + .62, 2.2]] as const) {
+      const strap = block(top, 'cylinder', copper, dir * .04, y, 0, w, .08, w)
+      strap.rotation.z = tilt * .55
+    }
+    for (const z of [-.74, .74]) {
+      const arm = block(top, 'box', copper, dir * .16, deck + .44, z, 1.3, .14, .14)
+      arm.rotation.z = tilt
+    }
   } else {
-    piece(g, 'box', wood, 0, y + 1.15, 0, .61, .64, .61)
-    piece(g, 'box', copper, 0, y + 1.5, 0, 1.97, .24, .31)
-    piece(g, 'box', wood, 0, y + 1.53, 0, .26, .2, 1.51)
+    // Ballista aimed down the lane: pedestal, stock, swept bow arms and bolt.
+    block(g, 'box', timber, 0, deck + .16, .1, 1.7, .32, 1.7)
+    block(g, 'cylinder', stoneDark, 0, deck + .4, .1, 1.0, .3, 1.0, Math.PI / 8)
+    const stock = block(g, 'box', wood, 0, deck + .64, .45, .3, .26, 2.9)
+    stock.rotation.x = -.03
+    for (const sx of [-1, 1]) {
+      const arm = block(g, 'box', timber, sx * .62, deck + .66, 1.15, 1.3, .16, .16)
+      arm.rotation.y = -sx * .62
+    }
+    block(g, 'box', copper, 0, deck + .66, .78, 2.1, .07, .07)
+    block(g, 'box', copper, 0, deck + .72, .95, .1, .1, 2.4)
+    const tip = block(g, 'cone', copper, 0, deck + .72, 2.3, .22, .34, .22)
+    tip.rotation.x = Math.PI / 2
+    const winch = block(g, 'cylinder', iron, 0, deck + .56, -.85, .62, .12, .62)
+    winch.rotation.z = Math.PI / 2
   }
   return mergeModel(g)
 }
