@@ -541,6 +541,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
   refs.compositionStrip.append(emptyComposition)
   UNIT_KINDS.forEach((kind, index) => {
     const card = node('article', 'slc-unit')
+    card.dataset.unit = kind
     const head = node('div', 'slc-unithead')
     const identity = node('div', 'slc-unitidentity')
     const name = node('strong', '', UNIT[kind].name)
