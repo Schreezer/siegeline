@@ -601,6 +601,8 @@ p, h1, h2 { margin: 0; }
   .hero-skills button { font-size: 9px; min-height: 43px; }
   .camera-controls .field-control { font-size: 9px; padding: 5px; }
   .field:has(.hero-hud:not([hidden])) .target-hint { bottom: 115px; }
+  /* Stay clear of the 101px minimap on the right and wrap instead of clipping. */
+  .target-hint { left: 6px; right: 113px; transform: none; width: auto; max-width: none; white-space: normal; text-align: center; }
 }
 
 @media (max-width: 710px) {
