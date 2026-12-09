@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { TICK_RATE, UNIT_KINDS } from '../src/game/catalog.js'
-import { LESSONS, lessonById } from '../src/game/training.js'
+import { LESSONS, createLessonGame, lessonById } from '../src/game/training.js'
 import { advanceLesson, createLessonRun, lessonCommand, nextStepIndex, stepLesson, type LessonRun } from '../src/game/training-run.js'
 import type { Command, Composition, GameState } from '../src/game/types.js'
 
@@ -187,4 +187,13 @@ test('nextStepIndex only advances a finished, non-read step', () => {
 test('lessonById finds every lesson and nothing else', () => {
   for (const lesson of LESSONS) assert.equal(lessonById(lesson.id), lesson)
   assert.equal(lessonById('no-such-lesson'), undefined)
+})
+
+test('every lesson starts on a fresh 0:00 clock, with staged structures worn down instead', () => {
+  for (const lesson of LESSONS) {
+    const state = createLessonGame(lesson)
+    assert.equal(state.tick, 0, lesson.id)
+    assert.equal(state.phase, 'opening', lesson.id)
+    for (const keep of state.keeps) assert.ok(keep.hp > 0 && keep.hp <= keep.maxHp, lesson.id)
+  }
 })

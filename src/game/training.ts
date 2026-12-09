@@ -1,7 +1,7 @@
 // Training Grounds: short scripted lessons played in the local sim.
 // The contract between lesson content (src/game) and the lesson runner (src/client).
 // Everything here is pure and deterministic so lessons can be tested headlessly.
-import { TICK_RATE, UNIT, UNIT_KINDS, compositionSlots } from './catalog.js'
+import { TICK_RATE, UNIT, UNIT_KINDS, compositionSlots, keepVulnerability, unitStructureDamage } from './catalog.js'
 import { applyCommand, createGame, heldWaveCount } from './sim.js'
 import type { Command, Composition, GameState, HeroKind, Side, TurretSlot, Unit, UnitKind } from './types.js'
 
@@ -54,6 +54,22 @@ export interface Lesson {
 export function createLessonGame(lesson: Lesson): GameState {
   const state = createGame({ heroes: Boolean(lesson.heroes), heroClasses: [lesson.heroes || 'vanguard', 'vanguard'] })
   lesson.setup(state)
+  // A setup may stage the board "as if at" a later minute (state.tick) so structures crack
+  // like they would then. Play still starts at 0:00, so convert: shrink every structure's
+  // HP by how much harder the same hits land at that minute, then rewind the clock.
+  // The phase, clock, wave timer and late-game warnings stay those of a fresh match.
+  const staged = state.tick
+  if (staged > 0) {
+    const wall = unitStructureDamage(staged) / unitStructureDamage(0)
+    const keep = wall * keepVulnerability(staged) / keepVulnerability(0)
+    const shrink = (target: { hp: number; maxHp: number }, by: number) => {
+      target.maxHp = Math.max(1, Math.round(target.maxHp / by))
+      target.hp = Math.max(0, Math.min(target.maxHp, Math.round(target.hp / by)))
+    }
+    for (const target of state.keeps) shrink(target, keep)
+    for (const side of state.turrets) for (const turret of side) shrink(turret, wall)
+    state.tick = 0
+  }
   return state
 }
 
@@ -64,8 +80,8 @@ export function lessonStars(result: { keepFraction: number; retries: number }): 
   return 1
 }
 
-// Lessons that end with a Keep kill start at 12:00, when structures take real damage.
-// Starting at 0:00 would mean several minutes of chipping at a Keep that barely cracks.
+// Lessons that end with a Keep kill stage their structures as if at 12:00, when they take
+// real damage; createLessonGame turns that into worn-down HP and starts the clock at 0:00.
 const LATE_TICK = 12 * 60 * TICK_RATE
 const keepFell = (state: GameState): string | null =>
   state.keeps[0].hp <= 0 ? 'Your Keep fell. Take a breath, then try again.' : null
