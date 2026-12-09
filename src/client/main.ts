@@ -24,7 +24,7 @@ import { createMinimap } from './minimap.js'
 import { createPlanner } from './plans.js'
 import { recordedSpeechRecognition, recordingFormat, uploadRecording } from './recorded-speech.js'
 import { createSound } from './sound.js'
-import { treasuryState } from './treasury.js'
+import { UPKEEP_HINT, treasuryState } from './treasury.js'
 import { createTutorial } from './tutorial.js'
 import { browserVoiceRecognitionFactory, voiceRecognitionSupported } from './voice.js'
 import './style.css'
@@ -642,7 +642,7 @@ function render(view: MatchView) {
   text('gold', String(Math.floor(view.own.gold)))
   text('income', treasury.summary)
   element('treasury').classList.toggle('is-short', treasury.shortfall > 0)
-  element('treasury').title = treasury.warning ?? 'Net income after held-wave upkeep, and the cost of the drafted wave.'
+  element('treasury').title = treasury.warning ?? (treasury.upkeep ? UPKEEP_HINT : 'Net income, and the cost of the drafted wave.')
   setHidden('wave-warning', !treasury.warning)
   if (treasury.warning) text('wave-warning', treasury.warning)
   const nextWave = Math.max(0, view.nextWaveAt - view.tick)

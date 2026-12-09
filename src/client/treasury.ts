@@ -16,12 +16,14 @@ export interface TreasuryState {
   summary: string
 }
 
+export const UPKEEP_HINT = `Each formation held at midfield costs ${Math.round(HOLD_UPKEEP * 100)}% of your income, up to all of it. Release sends them in.`
+
 const rounded = (value: number) => Number(value.toFixed(1))
 
 export function treasuryState({ income, waveCost, heldWaves, gold }: TreasuryInput): TreasuryState {
   const net = rounded(income)
   const cost = Math.round(waveCost)
-  const upkeep = heldWaves > 0 ? `upkeep −${Math.round(HOLD_UPKEEP * heldWaves * 100)}%` : null
+  const upkeep = heldWaves > 0 ? `${heldWaves} held · income −${Math.min(100, Math.round(HOLD_UPKEEP * heldWaves * 100))}%` : null
   const shortfall = Math.max(0, Math.ceil(waveCost - gold))
   return {
     income: `+${net}/s`,
