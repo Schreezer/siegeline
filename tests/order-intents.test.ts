@@ -161,3 +161,12 @@ test('questions, unsupported actions and explicit orders never become vague plan
     assert.equal(intentOrder(text, field(1), 'cautious'), undefined, text)
   }
 })
+
+test('a marching push also releases formations already held at midfield', () => {
+  const plan = intentOrder('release everything and push to their keep', field(1), 'aggressive')
+  assert.equal(plan?.orders.posture, 'march')
+  assert.equal(plan?.orders.releaseAt, 1)
+  assert.equal(intentOrder('Go all-in.', field(1), 'cautious')?.orders.releaseAt, 1)
+  assert.equal(intentOrder('Turtle up.', field(1), 'aggressive')?.orders.posture, 'hold')
+  assert.equal(intentOrder('cancel orders', field(1), 'aggressive')?.orders.releaseAt, undefined)
+})

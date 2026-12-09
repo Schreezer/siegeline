@@ -180,6 +180,13 @@ function clearPlan(text: string): IntentPlan | undefined {
   if (new RegExp(`^${POLITE}(?:drop|clear|remove) (?:the |our )?rebuild (?:list|queue)$`).test(text)) return { orders: { rebuild: [] } }
 }
 
+// Units keep the stance they deployed with, so a march order alone strands
+// formations already held at midfield; releaseAt 1 sends them straight away.
+function marching(plan: IntentPlan | undefined): IntentPlan | undefined {
+  if (plan && !plan.clear && plan.orders.posture === 'march' && plan.orders.releaseAt === undefined) plan.orders.releaseAt = 1
+  return plan
+}
+
 export function intentOrder(text: string, field: OrderField, personality: Personality): IntentPlan | undefined {
   const request = normalizeOrder(text).replace(/[.!]+$/, '').trim()
   if (!request) return
@@ -195,17 +202,17 @@ export function intentOrder(text: string, field: OrderField, personality: Person
   const target = counter && Object.hasOwn(ALIASES, counter[1]) ? ALIASES[counter[1]] : undefined
   const remainder = (target ? request.replace(PATTERNS.counter, '') : request).replace(PATTERNS.siege, '')
   if (SPECIFIC.test(remainder)) return
-  if (target) return counterPlan(target, field, personality)
+  if (target) return marching(counterPlan(target, field, personality))
 
   const keep = field.own.keep
   const eco = PATTERNS.eco.test(request)
   const turtle = PATTERNS.turtle.test(request)
   const aggressive = PATTERNS.aggressive.test(request)
 
-  if (PATTERNS.allIn.test(request)) return { orders: allInPlan(keep, personality) }
+  if (PATTERNS.allIn.test(request)) return marching({ orders: allInPlan(keep, personality) })
   if (PATTERNS.save.test(request)) return { orders: savePlan(keep, personality) }
   if (turtle) return { orders: turtlePlan(keep, personality, eco) }
   if (eco) return { orders: ecoPlan(keep, personality) }
-  if (PATTERNS.siege.test(request)) return { orders: siegePlan(keep, personality) }
-  if (aggressive) return { orders: pushPlan(keep, personality) }
+  if (PATTERNS.siege.test(request)) return marching({ orders: siegePlan(keep, personality) })
+  if (aggressive) return marching({ orders: pushPlan(keep, personality) })
 }
