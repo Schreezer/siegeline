@@ -705,6 +705,8 @@ function startLocal() {
 const LOCAL_TICK_MS = 1000 / TICK_RATE
 // Slow devices fire timers late; catch up a few ticks per wake so the match keeps real time.
 const LOCAL_MAX_CATCH_UP = 5
+// Dev builds accept ?speed=N (up to 40) so playtests can reach overtime without waiting 20 minutes.
+const LOCAL_SPEED = import.meta.env.DEV ? Math.min(40, Math.max(1, Math.floor(Number(new URL(location.href).searchParams.get('speed')) || 1))) : 1
 function startLocalClock() {
   window.clearInterval(localTimer)
   let due = performance.now()
@@ -718,8 +720,10 @@ function startLocalClock() {
     const now = performance.now()
     let steps = 0
     while (due <= now && steps < LOCAL_MAX_CATCH_UP && local.winner === null) {
-      localBot(local, 1)
-      stepGame(local)
+      for (let step = 0; step < LOCAL_SPEED && local.winner === null; step++) {
+        localBot(local, 1)
+        stepGame(local)
+      }
       due += LOCAL_TICK_MS
       steps++
     }
