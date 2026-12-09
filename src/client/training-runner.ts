@@ -4,7 +4,7 @@
 // Everything the lesson content touches comes through src/game/training.ts, so
 // this module only knows LessonStep shapes, never a particular lesson.
 import { lessonStars } from '../game/training.js'
-import { nextStepIndex } from '../game/training-run.js'
+import { holdEnemyKeep, nextStepIndex } from '../game/training-run.js'
 import type { Lesson, LessonContext, LessonStep } from '../game/training.js'
 import type { Command, GameState } from '../game/types.js'
 import type { SoundController } from './sound.js'
@@ -36,6 +36,8 @@ export interface TrainingRunner {
   readonly lesson: Lesson
   /** Player (side 0) command accepted by applyCommand. */
   command(command: Command): void
+  /** A client-only action the sim never sees, such as 'scout'. */
+  signal(name: string): void
   /** Called after each stepGame() tick while the lesson is running. */
   tick(state: GameState): void
   /** True while the sim should hold: a read card is open or the lesson is over. */
@@ -83,8 +85,9 @@ export function createTrainingRunner(lesson: Lesson, host: HTMLElement, options:
   const coach = buildCoach()
   document.body.append(coach.overlay)
 
-  function context(at = lastState?.tick ?? stepStartTick): LessonContext {
-    return { commands, stepCommands, lessonStartTick: 0, stepStartTick: at }
+  let stepSignals: string[] = []
+  function context(): LessonContext {
+    return { commands, stepCommands, stepSignals, lessonStartTick: 0, stepStartTick }
   }
 
   // ---- Objective tracker -------------------------------------------------
@@ -274,6 +277,7 @@ export function createTrainingRunner(lesson: Lesson, host: HTMLElement, options:
     index = next
     stepStartTick = state?.tick ?? lastState?.tick ?? stepStartTick
     stepCommands = []
+    stepSignals = []
     if (done) {
       updateTracker(done)
       options.sound.play('upgrade')
@@ -298,21 +302,26 @@ export function createTrainingRunner(lesson: Lesson, host: HTMLElement, options:
   function tick(state: GameState) {
     lastState = state
     if (over || readOpen) return
-    const fail = lesson.failed?.(state, context(state.tick))
+    holdEnemyKeep(lesson, state, index)
+    const fail = lesson.failed?.(state, context())
     if (fail) return finish(false, fail)
     if (state.winner !== null) {
       if (state.winner === 0) return finish(true)
       return finish(false, state.winner === 'draw' ? 'The lesson ended in a draw.' : 'Your Keep fell.')
     }
-    while (index < steps.length) {
+    check(state)
+  }
+
+  // Advance through every step that is already done. advanceTo() clears the step's
+  // commands and signals, so a chained step only counts what happens after it starts.
+  function check(state: GameState) {
+    while (!over && index < steps.length) {
       const step = steps[index]
       if (!step || step.read) break
-      // A chained step starts now: no commands belong to it yet.
-      const probe: LessonContext = { commands, stepCommands: [], lessonStartTick: 0, stepStartTick: state.tick }
-      const next = advanceStep(steps, index, state, probe)
+      const next = advanceStep(steps, index, state, context())
       if (next === index) break
       advanceTo(next, state, step.objective)
-      if (over || readOpen) break
+      if (readOpen) break
     }
   }
 
@@ -433,9 +442,17 @@ export function createTrainingRunner(lesson: Lesson, host: HTMLElement, options:
       if (over) return
       commands.push(command)
       stepCommands.push(command)
+      // The clock may be held by a coach card, so check the step right away.
+      if (lastState && !readOpen) check(lastState)
+    },
+    signal(name) {
+      if (over) return
+      stepSignals.push(name)
+      if (lastState && !readOpen) check(lastState)
     },
     tick,
-    paused: () => over || readOpen,
+    // Any open coach card holds the battle, like the first-match guide does.
+    paused: () => over || readOpen || !coach.overlay.hidden,
     over: () => over,
     destroy,
   }

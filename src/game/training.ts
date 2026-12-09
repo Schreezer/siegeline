@@ -15,6 +15,8 @@ export interface LessonContext {
   stepCommands: Command[]
   lessonStartTick: number
   stepStartTick: number
+  // Client-only actions the sim never sees (e.g. 'scout'), reported since the step began.
+  stepSignals?: string[]
 }
 
 export interface LessonStep {
@@ -68,6 +70,8 @@ export function createLessonGame(lesson: Lesson): GameState {
     }
     for (const target of state.keeps) shrink(target, keep)
     for (const side of state.turrets) for (const turret of side) shrink(turret, wall)
+    // The player's own Keep starts the lesson full; only the enemy shows its wear.
+    state.keeps[0].maxHp = Math.max(1, state.keeps[0].hp)
     state.tick = 0
   }
   return state
@@ -332,7 +336,13 @@ export const LESSONS: Lesson[] = [
       { footman: 5, archer: 3 },
     ], 8),
     steps: [
-      readStep('scout', 'Scout their formation', 'Tap Scout to read the enemy draft. The report names the biggest group and suggests a counter. Scout as often as you like; it is free.', { anchor: '.slc-scout' }),
+      {
+        id: 'scout',
+        objective: 'Scout their formation',
+        coach: 'Tap Scout to read the enemy draft. The report names the biggest group and suggests a counter. Scout as often as you like; it is free.',
+        anchor: '.slc-scout',
+        done: (_state, ctx) => Boolean(ctx.stepSignals?.includes('scout')),
+      },
       {
         id: 'answer-cavalry',
         objective: 'Add 2 shieldbearers to blunt their cavalry',

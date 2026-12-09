@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { TICK_RATE, UNIT_KINDS } from '../src/game/catalog.js'
 import { LESSONS, createLessonGame, lessonById } from '../src/game/training.js'
-import { advanceLesson, createLessonRun, lessonCommand, nextStepIndex, stepLesson, type LessonRun } from '../src/game/training-run.js'
+import { advanceLesson, createLessonRun, holdEnemyKeep, lessonCommand, lessonSignal, nextStepIndex, stepLesson, type LessonRun } from '../src/game/training-run.js'
 import type { Command, Composition, GameState } from '../src/game/types.js'
 
 type Student = (state: GameState, stepId: string) => Command[]
@@ -92,6 +92,7 @@ function play(lessonId: string, maxTicks = budget(lessonId)): { run: LessonRun; 
       continue
     }
     for (const command of student(run.state, step.id)) lessonCommand(run, command)
+    if (step.id === 'scout') lessonSignal(run, 'scout')
     stepLesson(run)
     ticks++
   }
@@ -196,4 +197,29 @@ test('every lesson starts on a fresh 0:00 clock, with staged structures worn dow
     assert.equal(state.phase, 'opening', lesson.id)
     for (const keep of state.keeps) assert.ok(keep.hp > 0 && keep.hp <= keep.maxHp, lesson.id)
   }
+})
+
+test('the enemy Keep holds on a sliver until the last step is current', () => {
+  const lesson = lessonById('first-wave')!
+  const state = createLessonGame(lesson)
+  state.keeps[1].hp = 0
+  state.winner = 0
+  state.endReason = 'keep'
+  assert.equal(holdEnemyKeep(lesson, state, 1), true)
+  assert.equal(state.winner, null)
+  assert.ok(state.keeps[1].hp > 0)
+  state.keeps[1].hp = 0
+  state.winner = 0
+  assert.equal(holdEnemyKeep(lesson, state, lesson.steps.length - 1), false)
+  assert.equal(state.winner, 0)
+})
+
+test('the scout step waits for the Scout button, not the card', () => {
+  const run = createLessonRun(lessonById('counters')!)
+  while (run.lesson.steps[run.stepIndex]?.id !== 'scout') advanceLesson(run, true)
+  for (let tick = 0; tick < 30; tick++) stepLesson(run)
+  assert.equal(run.lesson.steps[run.stepIndex].id, 'scout')
+  lessonSignal(run, 'scout')
+  advanceLesson(run)
+  assert.notEqual(run.lesson.steps[run.stepIndex]?.id, 'scout')
 })

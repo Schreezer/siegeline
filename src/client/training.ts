@@ -109,6 +109,8 @@ export interface TrainingController {
   begin(lesson: Lesson, retries?: number): void
   /** An accepted player command, for LessonContext. */
   command(command: Command): void
+  /** A client-only action, such as 'scout'. */
+  signal(name: string): void
   /** Called after every stepGame tick. */
   tick(state: GameState): void
   paused(): boolean
@@ -257,7 +259,7 @@ export function createTraining(deps: TrainingDeps): TrainingController {
           ${[0, 1, 2].map(slot => `<i class="${slot < earned ? 'earned' : ''}">${slot < earned ? '★' : '☆'}</i>`).join('')}
         </span>`
       button.querySelector<HTMLElement>('.tp-title')!.textContent = lesson.title
-      button.querySelector<HTMLElement>('.tp-blurb')!.textContent = unlocked ? lesson.blurb : lockCopy
+      button.querySelector<HTMLElement>('.tp-blurb')!.textContent = lesson.blurb
       item.append(button)
       list.append(item)
     })
@@ -287,6 +289,7 @@ export function createTraining(deps: TrainingDeps): TrainingController {
     openPicker: () => picker.open(),
     begin,
     command: command => runner?.command(command),
+    signal: name => runner?.signal(name),
     tick: state => runner?.tick(state),
     paused: () => runner?.paused() ?? false,
     active: () => runner !== null,

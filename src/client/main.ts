@@ -956,6 +956,7 @@ function scout() {
   if (!activeView) return
   if (gameStatus.mode === 'local' || !live || !ai.enabled) {
     const message = scoutReport(activeView, activeView.side)
+    if (training.active()) training.signal('scout')
     ai.message = message
     showScout(message)
     toast(message)

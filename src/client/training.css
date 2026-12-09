@@ -98,6 +98,8 @@
   padding: 6px 16px 10px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Fade the last row so a list taller than the dialog reads as scrollable. */
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 34px), transparent);
   list-style: none;
 }
 .tp-head, .tp-meta-row, .tp-foot { flex: 0 0 auto; }
