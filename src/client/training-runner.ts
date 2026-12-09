@@ -103,7 +103,7 @@ export function createTrainingRunner(lesson: Lesson, host: HTMLElement, options:
         <span class="tr-chevron" aria-hidden="true"></span>
       </button>
       <div class="tr-body">
-        <p class="tr-objective"><span class="tr-tick" aria-hidden="true">✓</span><span class="tr-objective-text"></span></p>
+        <p class="tr-objective"><span class="tr-tick" aria-hidden="true">›</span><span class="tr-objective-text"></span></p>
         <div class="tr-progress" role="progressbar" aria-label="Lesson progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
         <button type="button" class="tr-show" aria-label="Show the lesson card again" title="Show the lesson card again">?</button>
       </div>
@@ -380,8 +380,11 @@ export function createTrainingRunner(lesson: Lesson, host: HTMLElement, options:
       eyebrow.textContent = result.previous !== undefined && earned > result.previous && result.previous > 0 ? 'NEW BEST · LESSON COMPLETE' : 'LESSON COMPLETE'
       stars.innerHTML = [0, 1, 2].map(slot => `<span class="te-star${slot < earned ? ' earned' : ''}" style="--i:${slot}">${slot < earned ? '★' : '☆'}</span>`).join('')
       stars.setAttribute('aria-label', `${earned} of 3 stars`)
-      copy.textContent = earned === 3 ? 'A clean clear. The field is yours.' : earned === 2 ? 'A solid clear. Sharpen it for the third star.' : 'Lesson cleared. Try again for more stars.'
+      const verdict = earned === 3 ? 'A clean clear. The field is yours.' : earned === 2 ? 'A solid clear.' : 'Lesson cleared.'
+      copy.textContent = earned === 3 ? verdict : `${verdict} Three stars means a first-try clear with your Keep above 75%.`
       primary.textContent = nextId ? 'Next lesson' : 'Back to Training'
+      // The last lesson's primary button already leads back to the picker.
+      exit.hidden = !nextId
       replay.hidden = false
       stats.innerHTML = `
         <div><dt>Keep</dt><dd>${Math.round(result.keepFraction * 100)}%</dd></div>

@@ -154,8 +154,8 @@ export const LESSONS: Lesson[] = [
       readStep('welcome', 'Meet your Keep', 'This is your Keep. If it falls, you lose. Every 15 seconds it sends your wave down the lane, and the soldiers fight on their own.', { focus: { x: -60 } }),
       {
         id: 'add-footman',
-        objective: 'Add a footman to your wave',
-        coach: 'Tap + on the Footman card. Footmen are cheap front-line fighters who soak hits.',
+        objective: 'Add a second footman to your wave',
+        coach: 'Your wave already has one footman. Tap + on the Footman card for another: footmen are cheap front-line fighters who soak hits.',
         anchor: '.slc-unit[data-unit="footman"]',
         done: state => (state.players[0].composition.footman ?? 0) >= 2,
       },
