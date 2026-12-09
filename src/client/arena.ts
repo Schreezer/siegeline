@@ -635,7 +635,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       if (unit.hp < mesh.unit.hp) {
         mesh.hit = now
         mesh.hurt = now
-        vfx.meleeHit(unit.x, unit.z, unit.side)
+        vfx.meleeHit(unit.id, unit.x, unit.z, unit.side)
       }
       if (view.tick !== mesh.tick) {
         mesh.tick = view.tick

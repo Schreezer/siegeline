@@ -597,6 +597,11 @@ export function createBattleVfx(scene: T.Scene, camera: T.PerspectiveCamera) {
         continue
       }
       const progress = shotPosition(shot, time, shotPoint)
+      if (shot.style === 'arcane' || shot.style === 'bolt' || shot.style === 'heal') {
+        // Round halo so the orb reads at gameplay distance even when the core mesh is tiny.
+        emit(glow, shotPoint.x, shotPoint.y, shotPoint.z, 0, 0, 0, .055, .78, .58, tint(STYLE_COLOR[shot.style]), .4, 0, 0)
+        emit(glow, shotPoint.x, shotPoint.y, shotPoint.z, 0, 0, 0, .06, .34, .22, tint(0xfff4d6), .5, 0, 0)
+      }
       if (shot.ball && balls) {
         dummy.position.copy(shotPoint)
         if (shot.style === 'cannon') {
@@ -604,7 +609,7 @@ export function createBattleVfx(scene: T.Scene, camera: T.PerspectiveCamera) {
           dummy.scale.setScalar(1.05)
         } else {
           dummy.rotation.set(0, 0, 0)
-          dummy.scale.setScalar(shot.style === 'heal' ? .44 : .4)
+          dummy.scale.setScalar(shot.style === 'heal' ? 1.35 : 1.2)
         }
         dummy.updateMatrix()
         balls.setMatrixAt(shot.slot, dummy.matrix)
@@ -698,12 +703,13 @@ export function createBattleVfx(scene: T.Scene, camera: T.PerspectiveCamera) {
       return
     }
     if (shot.style === 'arrow') {
-      sparkBurst(at.x, y + .4, at.z, count(4), SPARK, 2.8, .3, .13)
+      sparkBurst(at.x, y + .4, at.z, count(5), SPARK, 2.8, .3, .13)
+      emit(glow, at.x, y + .45, at.z, 0, .2, 0, .14, .5, .85, tint(0xfff3d5), .5, 0, 0)
       dustPuff(at.x, .1, at.z, count(2), .3)
       return
     }
-    sparkBurst(at.x, y + .4, at.z, count(5), shot.style === 'arcane' ? ARCANE : FIRE, 3.4, .38, .16)
-    emit(glow, at.x, y + .4, at.z, 0, 0, 0, .22, .4, 1.0, tint(shot.style === 'arcane' ? ARCANE : FIRE), .5, 0, 0)
+    sparkBurst(at.x, y + .4, at.z, count(6), shot.style === 'arcane' ? ARCANE : FIRE, 3.4, .38, .16)
+    emit(glow, at.x, y + .4, at.z, 0, 0, 0, .24, .55, 1.15, tint(shot.style === 'arcane' ? ARCANE : FIRE), .55, 0, 0)
     dustPuff(at.x, .1, at.z, count(1), .2)
   }
 
@@ -747,8 +753,12 @@ export function createBattleVfx(scene: T.Scene, camera: T.PerspectiveCamera) {
     }
   }
 
-  function meleeHit(x: number, z: number, side: Side) {
+  function meleeHit(id: number, x: number, z: number, side: Side) {
+    const last = meleeAt.get(id) ?? -9
+    if (clock - last < .18) return
+    meleeAt.set(id, clock)
     sparkBurst(x, 1.05, z, count(3), side === 0 ? 0xfff2cc : 0xffd9b0, 2.2, .24, .11)
+    emit(glow, x, 1.15, z, 0, .3, 0, .13, .45, .7, tint(0xfff0cc), .45, 0, .6)
   }
 
   function keepHit(x: number, hp: number) {
@@ -765,6 +775,7 @@ export function createBattleVfx(scene: T.Scene, camera: T.PerspectiveCamera) {
   const keepHealth = new Map<number, number>()
   const keepLastAt = new Map<number, number>()
   const marchAt = new Map<number, number>()
+  const meleeAt = new Map<number, number>()
 
   function march(id: number, x: number, z: number) {
     const last = marchAt.get(id) ?? -9
@@ -841,6 +852,7 @@ export function createBattleVfx(scene: T.Scene, camera: T.PerspectiveCamera) {
     keepHealth.clear()
     keepLastAt.clear()
     marchAt.clear()
+    meleeAt.clear()
     liveEnd = 0
     ringEnd = 0
     scorchEnd = 0
