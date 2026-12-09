@@ -10,6 +10,7 @@ import { object, isStandingOrders } from '../game/validate.js'
 import type { GeneralReply, OrderClear, Personality, Side, StandingOrders } from '../game/types.js'
 import { dispatchDecisionOrder, deterministicOrder, type DecisionOrder } from './decision-orders.js'
 import { openAiStructured } from './openai.js'
+import { isAdviceQuestion, orderAdvice } from './order-advice.js'
 import { readback, type ReadbackContext } from './order-readback.js'
 
 export { readback } from './order-readback.js'
@@ -415,11 +416,12 @@ export async function orderWithProvider(
   config: GeneralConfig = process.env,
   deps: GeneralDeps = {},
 ) {
+  const apiKey = providerKey(provider, config)
+  if (!apiKey) throw new Error('The general is disabled.')
+  if (isAdviceQuestion(text)) return { message: orderAdvice(state, side) }
   if (provider === 'anthropic') {
     return anthropicDispatch(state, side, 'player', config.ANTHROPIC_GENERAL_MODEL?.trim() || defaultModel, text, config, personality, deps)
   }
-  const apiKey = providerKey(provider, config)
-  if (!apiKey) throw new Error('The general is disabled.')
   if (config.OPENAI_GENERAL_MODE?.trim().toLowerCase() === 'decisions') {
     reserveModelCall(config)
     const request = { text, personality, field: generalSnapshot(state, side) }

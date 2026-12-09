@@ -1,33 +1,33 @@
 import { DOCTRINE, TURRET_NAMES, UNIT, UNIT_KINDS, otherSide } from './catalog.js'
 import { counterReason, counterUnit } from './counters.js'
 import { matchView, type MatchView } from './protocol.js'
-import type { GameState, Side, UnitKind } from './types.js'
+import type { GameState, Side, Tier, UnitKind } from './types.js'
 
 export type ScoutField = GameState | MatchView
 export const scoutingView = (state: ScoutField, side: Side) => 'visibility' in state ? state : matchView(state, side)
 
 export function fieldCounts(state: Pick<GameState, 'units'>, side: Side) {
-  return Object.fromEntries(UNIT_KINDS.map(kind => [kind, state.units.filter(unit => unit.side === side && unit.kind === kind).length]))
+  return Object.fromEntries(UNIT_KINDS.map(kind => [kind, state.units.filter(unit => unit.side === side && unit.kind === kind).length])) as Record<UnitKind, number>
 }
 
 const PLURALS: Partial<Record<UnitKind, string>> = { footman: 'footmen', cavalry: 'cavalry' }
-function unitLabel(kind: UnitKind, count: number) {
+export function unitLabel(kind: UnitKind, count: number) {
   const name = UNIT[kind].name.toLowerCase()
   return count === 1 ? name : PLURALS[kind] ?? `${name}s`
 }
-function suggestedCounter(leaders: readonly UnitKind[], counts: Record<UnitKind, number>, keep: number) {
-  const dominant = leaders[0]
-  if (!dominant) return
-  const counter = counterUnit(dominant, keep as 1 | 2 | 3)
+export function suggestedCounter(counts: Record<UnitKind, number>, keep: Tier) {
+  const dominant = UNIT_KINDS.reduce((leader, kind) => counts[kind] > counts[leader] ? kind : leader)
+  if (!counts[dominant]) return
+  const unit = counterUnit(dominant, keep)
   const count = Math.max(1, Math.min(3, Math.ceil(counts[dominant] / 3)))
-  return `${count} ${unitLabel(counter, count)} to ${counterReason(dominant, counter)}`
+  return { unit, count, reason: counterReason(dominant, unit) }
 }
 
 export function scoutReport(state: ScoutField, side: Side) {
   const field = scoutingView(state, side)
   const enemy = otherSide(side)
   const troops = field.units.filter(unit => unit.side === enemy)
-  const counts = fieldCounts(field, enemy) as Record<UnitKind, number>
+  const counts = fieldCounts(field, enemy)
   const leaders = UNIT_KINDS.filter(kind => counts[kind] > 0)
     .sort((a, b) => counts[b] - counts[a] || UNIT_KINDS.indexOf(a) - UNIT_KINDS.indexOf(b))
   const first: string[] = []
@@ -65,8 +65,11 @@ export function scoutReport(state: ScoutField, side: Side) {
     ]
     second.push(`They are on ${facts.join(' with ')}`)
   }
-  const counter = suggestedCounter(leaders, counts, field.players[side].keep ?? 1)
-  if (counter) second.push(second.length ? `counter with ${counter}` : `Suggested counter: ${counter}`)
+  const counter = suggestedCounter(counts, field.own.keep)
+  if (counter) {
+    const suggestion = `${counter.count} ${unitLabel(counter.unit, counter.count)} to ${counter.reason}`
+    second.push(second.length ? `counter with ${suggestion}` : `Suggested counter: ${suggestion}`)
+  }
   return [
     ...(first.length ? [`${first.join('; ')}.`] : []),
     ...(second.length ? [`${second.join('; ')}.`] : []),
