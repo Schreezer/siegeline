@@ -35,9 +35,9 @@ export interface TrainingRunnerCallbacks {
 export interface TrainingRunner {
   readonly lesson: Lesson
   /** Player (side 0) command accepted by applyCommand. */
-  command(command: Command): void
+  command(command: Command, state: GameState): void
   /** A client-only action the sim never sees, such as 'scout'. */
-  signal(name: string): void
+  signal(name: string, state: GameState): void
   /** Called after each stepGame() tick while the lesson is running. */
   tick(state: GameState): void
   /** True while the sim should hold: a read card is open or the lesson is over. */
@@ -438,17 +438,19 @@ export function createTrainingRunner(lesson: Lesson, host: HTMLElement, options:
 
   return {
     lesson,
-    command(command) {
+    command(command, state) {
       if (over) return
       commands.push(command)
       stepCommands.push(command)
+      lastState = state
       // The clock may be held by a coach card, so check the step right away.
-      if (lastState && !readOpen) check(lastState)
+      if (!readOpen) check(state)
     },
-    signal(name) {
+    signal(name, state) {
       if (over) return
       stepSignals.push(name)
-      if (lastState && !readOpen) check(lastState)
+      lastState = state
+      if (!readOpen) check(state)
     },
     tick,
     // Any open coach card holds the battle, like the first-match guide does.

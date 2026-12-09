@@ -108,9 +108,9 @@ export interface TrainingController {
   /** Called by main.ts when the local lesson game is ready. */
   begin(lesson: Lesson, retries?: number): void
   /** An accepted player command, for LessonContext. */
-  command(command: Command): void
+  command(command: Command, state: GameState): void
   /** A client-only action, such as 'scout'. */
-  signal(name: string): void
+  signal(name: string, state: GameState): void
   /** Called after every stepGame tick. */
   tick(state: GameState): void
   paused(): boolean
@@ -288,8 +288,8 @@ export function createTraining(deps: TrainingDeps): TrainingController {
   return {
     openPicker: () => picker.open(),
     begin,
-    command: command => runner?.command(command),
-    signal: name => runner?.signal(name),
+    command: (command, state) => runner?.command(command, state),
+    signal: (name, state) => runner?.signal(name, state),
     tick: state => runner?.tick(state),
     paused: () => runner?.paused() ?? false,
     active: () => runner !== null,

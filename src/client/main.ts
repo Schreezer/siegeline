@@ -925,7 +925,7 @@ function send(command: Command) {
       if (!move) sound.play('click')
       if (command.type === 'undo') ai.message = 'Standing orders restored.'
       if (command.type === 'orders') toast('Standing orders queued for the next wave.')
-      if (training.active()) training.command(command)
+      if (training.active()) training.command(command, local)
       noteCommand(command)
       render(matchView(local, 0))
     }
@@ -956,7 +956,7 @@ function scout() {
   if (!activeView) return
   if (gameStatus.mode === 'local' || !live || !ai.enabled) {
     const message = scoutReport(activeView, activeView.side)
-    if (training.active()) training.signal('scout')
+    if (training.active() && local) training.signal('scout', local)
     ai.message = message
     showScout(message)
     toast(message)
