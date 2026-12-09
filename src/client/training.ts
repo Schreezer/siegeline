@@ -95,6 +95,8 @@ export interface TrainingDeps {
   sound: SoundController
   /** Ease the arena camera to a battlefield point. */
   focus(point: { x: number; z?: number }): void
+  /** Bring a step's anchor into view (phone drawers, console tabs). */
+  reveal?(anchor: HTMLElement): void
   /** Start the local lesson clock in main.ts. */
   launch(lesson: Lesson, retries: number): void
   /** Return to the lobby and reopen the picker. */
@@ -140,6 +142,7 @@ export function createTraining(deps: TrainingDeps): TrainingController {
         return target ? nextLesson(target)?.id ?? null : null
       },
       focus: deps.focus,
+      reveal: deps.reveal,
       sound: deps.sound,
     }, retries)
     deps.sound.play('click')

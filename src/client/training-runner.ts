@@ -27,6 +27,8 @@ export interface TrainingRunnerCallbacks {
   nextLessonId(lessonId: string): string | null
   /** Ease the camera to a battlefield point. */
   focus(point: { x: number; z?: number }): void
+  /** Bring a step's anchor into view: open the drawer or tab that holds it. */
+  reveal?(anchor: HTMLElement): void
   sound: Pick<SoundController, 'play'>
 }
 
@@ -196,6 +198,7 @@ export function createTrainingRunner(lesson: Lesson, host: HTMLElement, options:
     coach.overlay.classList.add('is-shown')
     if (step.anchor) {
       const anchor = document.querySelector<HTMLElement>(step.anchor)
+      if (anchor) options.reveal?.(anchor)
       anchor?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' })
     }
     placeCard()

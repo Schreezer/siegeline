@@ -513,3 +513,13 @@
   .te-sparks i,
   .tr-flash { animation: none !important; }
 }
+
+/* Landscape phones: the top-left corner belongs to the menu and treasury, so the
+   tracker sits centred under the clock strip and the feed line. */
+:root[data-phone="landscape"] .training-tracker {
+  top: calc(var(--pad-t, 0px) + 66px);
+  left: 50%;
+  translate: -50% 0;
+  width: min(300px, calc(100% - 24px));
+}
+:root[data-phone="landscape"] .training-tracker:not(.open) { width: min(260px, calc(100% - 24px)); }

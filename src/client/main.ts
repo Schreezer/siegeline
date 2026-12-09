@@ -304,6 +304,7 @@ const training = createTraining({
   host: element('field'),
   sound,
   focus: point => arena.focus({ x: point.x, z: point.z ?? 0 }),
+  reveal: revealAnchor,
   launch: (lesson, retries) => startTrainingLesson(lesson, retries),
   exit: () => exitTraining(),
 })
@@ -331,6 +332,16 @@ function refreshFraming() {
 }
 new ResizeObserver(refreshFraming).observe(document.querySelector('.slc-sheet')!)
 window.addEventListener('resize', refreshFraming)
+// A lesson step can point at a card on a console tab that isn't selected, or inside a
+// phone drawer that is closed. Open whatever holds it so the spotlight lands on something.
+function revealAnchor(anchor: HTMLElement) {
+  const panel = anchor.closest<HTMLElement>('[role="tabpanel"]')
+  const tab = panel ? document.querySelector<HTMLButtonElement>(`[aria-controls="${panel.id}"]`) : null
+  if (tab && tab.getAttribute('aria-selected') !== 'true') tab.click()
+  if (phone.mode() !== 'landscape') return
+  if (anchor.closest('.slc-ai')) setDrawer('general')
+  else if (anchor.closest('.slc-sheet')) setDrawer('army')
+}
 function toggleDrawer(which: 'army' | 'general') { setDrawer(drawer === which ? null : which) }
 function setMenu(open: boolean) {
   element('menu').setAttribute('aria-expanded', String(open))
