@@ -718,6 +718,11 @@
   line-height: 1.4;
 }
 
+.slc-readback.is-stale {
+  color: var(--slc-muted, var(--slc-ink));
+  opacity: .6;
+}
+
 .slc-aiform {
   position: relative;
   display: grid;

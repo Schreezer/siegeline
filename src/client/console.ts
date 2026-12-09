@@ -30,6 +30,7 @@ import {
 import { heldWaveCount } from '../game/sim.js'
 import { suggestWave, waveLabel } from './suggested-wave.js'
 import { goldNudge } from './treasury.js'
+import { replyText, stampReply, type ReplyStamp } from './general-reply.js'
 import { createVoiceInput, type VoiceRecognitionFactory } from './voice.js'
 import type { MatchView } from '../game/protocol.js'
 import type {
@@ -259,6 +260,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
 
   let view: Nullable<MatchView> = null
   let ai = { enabled: false, message: '', busy: false }
+  let replyStamp: ReplyStamp | null = null
   let activeAim: Ability | null = null
   let activeTab: Tab = 'army'
   let compositionEcho: { composition: Composition; expires: number } | null = null
@@ -982,7 +984,11 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
   function renderAi() {
     refs.aiState.textContent = ai.busy ? 'Thinking' : ai.enabled ? 'Ready' : 'Offline'
     refs.aiState.classList.toggle('is-busy', ai.busy)
-    refs.readback.textContent = ai.message || '—'
+    replyStamp = stampReply(replyStamp, ai.message, view?.tick ?? 0, view?.wave ?? 0)
+    const reply = replyText(replyStamp, TICK_RATE, view?.wave ?? 0)
+    refs.readback.textContent = reply.text
+    refs.readback.classList.toggle('is-stale', reply.stale)
+    refs.readback.title = reply.stale ? 'Sent before the latest wave deployed' : ''
     refs.personality.setAttribute('aria-disabled', String(!ai.enabled))
     refs.personality.title = ai.enabled ? 'General personality' : 'General offline'
     refs.orderText.readOnly = !ai.enabled
