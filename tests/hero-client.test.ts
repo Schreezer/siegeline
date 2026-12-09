@@ -6,6 +6,7 @@ import {
   cooldownFraction,
   detectDashTrail,
   diffDamageNumbers,
+  endMessage,
   formatFeedEvent,
   heroSpawnPoint,
   updateEnemyGhost,
@@ -222,6 +223,15 @@ test('formatFeedEvent formats own and enemy heroDown events cleanly and preserve
     formatFeedEvent({ kind: 'phase', text: 'Midgame' }, view),
     { text: 'Midgame', tone: 'normal' },
   )
+})
+
+test('victory events read from the viewing side', () => {
+  const win = { kind: 'victory' as const, side: 0 as const, text: 'The enemy Keep has fallen' }
+  assert.deepEqual(formatFeedEvent(win, { side: 0, heroes: null }), { text: 'The enemy Keep has fallen', tone: 'positive' })
+  assert.deepEqual(formatFeedEvent(win, { side: 1, heroes: null }), { text: 'Your Keep has fallen', tone: 'critical' })
+  assert.equal(endMessage({ side: 0, text: 'Decided by total damage to the enemy Keep' }, 1), 'Decided by total damage to your Keep')
+  assert.equal(endMessage({ side: undefined, text: 'Both Keeps fall together' }, 1), 'Both Keeps fall together')
+  assert.equal(endMessage({ side: 0, text: 'The opponent left the match' }, 0), 'The opponent left the match')
 })
 
 test('heroSpawnPoint matches each side gate spawn coordinate', () => {

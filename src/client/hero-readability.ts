@@ -184,6 +184,14 @@ export function updateEnemyGhost(
   }
 }
 
+/** The sim words a victory event from the winner's side; rephrase it for the viewer when they lost. */
+export function endMessage(event: Pick<GameEvent, 'side' | 'text'>, side: Side): string {
+  if (event.side === undefined || event.side === side) return event.text
+  if (event.text === 'The enemy Keep has fallen') return 'Your Keep has fallen'
+  if (event.text === 'Decided by total damage to the enemy Keep') return 'Decided by total damage to your Keep'
+  return event.text
+}
+
 export function formatFeedEvent(
   event: Pick<GameEvent, 'kind' | 'side' | 'text'>,
   view: Pick<MatchView, 'side' | 'heroes'>,
@@ -200,6 +208,7 @@ export function formatFeedEvent(
     if (event.side === view.side) return { text: `Your ${victim} fell`, tone: 'critical' }
     return { text: `Enemy ${victim} slain${bounty ? ` ${bounty}` : ''}`, tone: 'positive' }
   }
+  if (event.kind === 'victory') return { text: endMessage(event, view.side), tone: event.side === view.side ? 'positive' : 'critical' }
   const text = event.side === undefined ? event.text : `${event.side === view.side ? 'You' : 'Rival'} · ${event.text}`
   return { text, tone: event.kind === 'turretDown' ? 'critical' : 'normal' }
 }

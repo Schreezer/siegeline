@@ -19,7 +19,7 @@ import { createConfirm } from './confirm.js'
 import { createConsole } from './console.js'
 import { heroAimPreview } from './hero-effects.js'
 import { createHeroHud } from './hero-hud.js'
-import { formatFeedEvent } from './hero-readability.js'
+import { endMessage, formatFeedEvent } from './hero-readability.js'
 import { createMinimap } from './minimap.js'
 import { createPlanner } from './plans.js'
 import { recordedSpeechRecognition, recordingFormat, uploadRecording } from './recorded-speech.js'
@@ -663,7 +663,7 @@ function render(view: MatchView) {
     const won = view.winner === view.side
     text('result-title', view.winner === 'draw' ? 'Draw' : won ? 'Victory' : 'Defeat')
     const end = view.events.findLast(event => event.kind === 'victory')
-    text('result-copy', `${end?.text ?? 'The siege has ended'} · ${formatTime(second)}`)
+    text('result-copy', `${end ? endMessage(end, view.side) : 'The siege has ended'} · ${formatTime(second)}`)
     setHidden('result-damage', view.endReason !== 'tiebreak')
     if (view.endReason === 'tiebreak') {
       text('result-own-damage', damageFormat.format(keepDamageDealt(view, view.side)))
