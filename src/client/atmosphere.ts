@@ -1,7 +1,8 @@
 import * as T from 'three'
 
-// Sky, lighting, fog and floating motes live here so the arena only has to call
-// update()/render(). Two extra draw calls: the gradient dome and the motes.
+// Sky, lighting, fog, floating motes and the final screen grade live here so the
+// arena only has to call update()/render(). One extra draw call per feature:
+// sky dome, motes, and (desktop only) a single fullscreen composite pass.
 
 const compact = typeof matchMedia === 'function' ? matchMedia('(max-width: 699px)') : null
 const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null
@@ -71,6 +72,79 @@ const moteFragment = /* glsl */`
     if (d > 0.5) discard;
     float soft = smoothstep(0.5, 0.06, d);
     gl_FragColor = vec4(uColor, soft * vAlpha * uOpacity);
+  }
+`
+
+const postVertex = /* glsl */`
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`
+
+const postFragment = /* glsl */`
+  uniform sampler2D tScene;
+  uniform vec2 uTexel;
+  uniform float uExposure;
+  uniform float uGlow;
+  uniform float uSaturation;
+  uniform float uVignette;
+  uniform float uAspect;
+  varying vec2 vUv;
+
+  float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+  // Same curve three uses for ACESFilmicToneMapping, applied once for the whole frame.
+  vec3 acesFilm(vec3 color) {
+    const mat3 inputMat = mat3(
+      vec3(0.59719, 0.07600, 0.02840),
+      vec3(0.35458, 0.90834, 0.13383),
+      vec3(0.04823, 0.01566, 0.83777)
+    );
+    const mat3 outputMat = mat3(
+      vec3( 1.60475, -0.10208, -0.00327),
+      vec3(-0.53108,  1.10813, -0.07276),
+      vec3(-0.07367, -0.00605,  1.07602)
+    );
+    color *= uExposure / 0.6;
+    color = inputMat * color;
+    vec3 a = color * (color + 0.0245786) - 0.000090537;
+    vec3 b = color * (0.983729 * color + 0.4329510) + 0.238081;
+    color = a / b;
+    color = outputMat * color;
+    return clamp(color, 0.0, 1.0);
+  }
+
+  void main() {
+    vec3 color = texture2D(tScene, vUv).rgb;
+
+    // Bloom-lite: eight wide taps weighted hard toward the brightest pixels.
+    vec3 glow = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+      float angle = float(i) * 0.785398 + 0.35;
+      float radius = (i < 4) ? 2.0 : 4.6;
+      vec2 offset = vec2(cos(angle), sin(angle)) * radius * uTexel;
+      vec3 sampleColor = texture2D(tScene, vUv + offset).rgb;
+      float weight = pow(min(max(max(sampleColor.r, sampleColor.g), sampleColor.b) * 0.34, 1.0), 2.7);
+      glow += sampleColor * weight;
+    }
+    color += glow * (uGlow / 8.0);
+
+    color = acesFilm(color);
+
+    float lightness = luma(color);
+    color = mix(vec3(lightness), color, uSaturation);
+    color += vec3(0.032, 0.014, -0.017) * smoothstep(0.46, 1.0, lightness);
+    color += vec3(-0.005, 0.004, 0.017) * (1.0 - smoothstep(0.06, 0.52, lightness));
+
+    vec2 q = vUv - 0.5;
+    q.x *= uAspect;
+    float edge = smoothstep(0.34, 0.82, length(q));
+    color *= 1.0 - edge * uVignette;
+
+    gl_FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
+    #include <colorspace_fragment>
   }
 `
 
@@ -160,6 +234,46 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer, came
   const bufferSize = new T.Vector2()
   renderer.getDrawingBufferSize(bufferSize)
 
+  // One composite pass: grade + vignette + cheap bright-spot bloom.
+  let target: T.WebGLRenderTarget | null = null
+  let postScene: T.Scene | null = null
+  let postCamera: T.Camera | null = null
+  let postMaterial: T.ShaderMaterial | null = null
+  let postGeometry: T.PlaneGeometry | null = null
+  if (!low) {
+    target = new T.WebGLRenderTarget(Math.max(1, bufferSize.x), Math.max(1, bufferSize.y), {
+      type: T.HalfFloatType,
+      samples: 4,
+      depthBuffer: true,
+      stencilBuffer: false,
+      minFilter: T.LinearFilter,
+      magFilter: T.LinearFilter,
+      generateMipmaps: false,
+    })
+    postMaterial = new T.ShaderMaterial({
+      uniforms: {
+        tScene: { value: target.texture },
+        uTexel: { value: new T.Vector2(1 / bufferSize.x, 1 / bufferSize.y) },
+        uExposure: { value: EXPOSURE },
+        uGlow: { value: .12 },
+        uSaturation: { value: 1.16 },
+        uVignette: { value: .2 },
+        uAspect: { value: bufferSize.x / bufferSize.y },
+      },
+      vertexShader: postVertex,
+      fragmentShader: postFragment,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    })
+    postGeometry = new T.PlaneGeometry(2, 2)
+    const quad = new T.Mesh(postGeometry, postMaterial)
+    quad.frustumCulled = false
+    postScene = new T.Scene()
+    postScene.add(quad)
+    postCamera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+  }
+
   renderer.toneMapping = T.ACESFilmicToneMapping
   renderer.toneMappingExposure = EXPOSURE
 
@@ -175,7 +289,19 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer, came
     // Keep mote size in step with the drawing buffer and vertical field of view.
     moteUniforms.uScale.value = height / (2 * Math.tan((camera.fov * Math.PI) / 360))
     moteUniforms.uPixelRatio.value = renderer.getPixelRatio()
+    if (!target || !postScene || !postCamera || !postMaterial) {
+      renderer.render(scene, camera)
+      return
+    }
+    if (target.width !== width || target.height !== height) {
+      target.setSize(width, height)
+      postMaterial.uniforms.uTexel.value.set(1 / width, 1 / height)
+      postMaterial.uniforms.uAspect.value = width / height
+    }
+    renderer.setRenderTarget(target)
     renderer.render(scene, camera)
+    renderer.setRenderTarget(null)
+    renderer.render(postScene, postCamera)
   }
 
   return {
@@ -187,6 +313,9 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer, came
       skyMaterial.dispose()
       moteGeometry.dispose()
       moteMaterial.dispose()
+      postGeometry?.dispose()
+      postMaterial?.dispose()
+      target?.dispose()
       if (scene.fog === fog) scene.fog = null
     },
   }
