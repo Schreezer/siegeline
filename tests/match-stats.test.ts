@@ -45,3 +45,18 @@ test('result rows compare both sides and mark the better one', () => {
   assert.deepEqual(rows.find(row => row.label === 'Keep tier'), { label: 'Keep tier', you: 'III', rival: 'II', better: 'you' })
   assert.equal(rows.some(row => row.label === 'Heroes slain'), false)
 })
+
+test('turning points are recorded from the viewer side and drawn on the chart', () => {
+  const record = freshMatchRecord()
+  const keeps = [{ hp: 100, maxHp: 100, visible: true }, { hp: 100, maxHp: 100, visible: true }] as never
+  recordView(record, { tick: 600, side: 0, keeps, units: [], events: [
+    { id: 1, tick: 300, kind: 'turretDown', side: 1, text: 'Outer Arrow turret falls' },
+    { id: 2, tick: 400, kind: 'heroDown', side: 0, text: 'Vanguard hero falls' },
+    { id: 3, tick: 500, kind: 'warden', side: 0, text: "Warden's Blessing claimed (+60g)" },
+    { id: 4, tick: 550, kind: 'warden', text: 'The Warden awakens' },
+  ] })
+  assert.deepEqual(record.moments.map(moment => [moment.kind, moment.good]), [['turret', true], ['hero', false], ['warden', true]])
+  const svg = keepChart([{ second: 0, own: 100, enemy: 100 }, { second: 60, own: 90, enemy: 80 }], 420, 132, record.moments)
+  assert.equal((svg.match(/chart-moment/g) ?? []).length, 3)
+  assert.match(svg, /Enemy Outer Arrow turret destroyed/)
+})

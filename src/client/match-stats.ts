@@ -15,17 +15,26 @@ export interface MatchRecord {
   peakArmy: [number, number]
   /** What the viewer last saw of each rival turret. */
   rivalTurrets: ('up' | 'down' | 'unknown')[]
+  /** Turning points for the chart: turrets, hero kills and Warden claims. `good` is good for the viewer. */
+  moments: Moment[]
 }
+export interface Moment { second: number; kind: 'turret' | 'hero' | 'warden'; good: boolean; label: string }
 
 const SAMPLE_SECONDS = 5
 
-export const freshMatchRecord = (): MatchRecord => ({ samples: [], heroKills: [0, 0], lastEventId: 0, peakArmy: [0, 0], rivalTurrets: ['unknown', 'unknown', 'unknown'] })
+export const freshMatchRecord = (): MatchRecord => ({ samples: [], heroKills: [0, 0], lastEventId: 0, peakArmy: [0, 0], rivalTurrets: ['unknown', 'unknown', 'unknown'], moments: [] })
 
 export function recordView(record: MatchRecord, view: Pick<MatchView, 'tick' | 'side' | 'keeps' | 'events' | 'units'> & Partial<Pick<MatchView, 'turrets'>>) {
   for (const event of view.events) {
     if (event.id <= record.lastEventId) continue
     record.lastEventId = event.id
     if (event.kind === 'heroDown' && event.side !== undefined) record.heroKills[otherSide(event.side)]++
+    if (event.side === undefined) continue
+    const second = Math.floor(event.tick / TICK_RATE)
+    const ours = event.side === view.side
+    if (event.kind === 'turretDown') record.moments.push({ second, kind: 'turret', good: !ours, label: ours ? `Your ${event.text.replace(/ turret falls$/, '')} turret fell` : `Enemy ${event.text.replace(/ turret falls$/, '')} turret destroyed` })
+    else if (event.kind === 'heroDown') record.moments.push({ second, kind: 'hero', good: !ours, label: ours ? 'Your hero fell' : 'Enemy hero slain' })
+    else if (event.kind === 'warden') record.moments.push({ second, kind: 'warden', good: ours, label: ours ? "You claimed the Warden's Blessing" : "Rival claimed the Warden's Blessing" })
   }
   view.turrets?.[otherSide(view.side)]?.forEach((turret, slot) => {
     if (turret.visible) record.rivalTurrets[slot] = turret.hp > 0 ? 'up' : 'down'
@@ -66,11 +75,12 @@ export function resultRows(view: Pick<MatchView, 'side' | 'players' | 'keeps' | 
 }
 
 /** An SVG line chart of both Keeps' health; unseen stretches of the rival line are dashed. */
-export function keepChart(samples: readonly KeepSample[], width = 420, height = 120): string {
+export function keepChart(samples: readonly KeepSample[], width = 420, height = 120, moments: readonly Moment[] = []): string {
   if (samples.length < 2) return ''
   const end = Math.max(60, samples.at(-1)!.second)
+  const top = moments.length ? 18 : 0
   const x = (second: number) => (second / end * (width - 8) + 4).toFixed(1)
-  const y = (percent: number) => (height - 6 - percent / 100 * (height - 12)).toFixed(1)
+  const y = (percent: number) => (height - 6 - percent / 100 * (height - 12 - top)).toFixed(1)
   const ownPath = samples.map((sample, index) => `${index ? 'L' : 'M'}${x(sample.second)},${y(sample.own)}`).join('')
   // The rival line holds its last seen value through the fog.
   let seen: number | null = 100
@@ -89,5 +99,17 @@ export function keepChart(samples: readonly KeepSample[], width = 420, height = 
     <path d="${enemyAll}" fill="none" stroke="var(--ember)" stroke-width="1.5" stroke-dasharray="3 4" opacity=".55"/>
     <path d="${enemyKnown}" fill="none" stroke="var(--ember)" stroke-width="2.4" stroke-linejoin="round"/>
     <path d="${ownPath}" fill="none" stroke="var(--mint)" stroke-width="2.4" stroke-linejoin="round"/>
+    ${moments.filter(moment => moment.second <= end).map(moment => momentMark(moment, Number(x(moment.second)))).join('')}
   </svg>`
+}
+
+function momentMark(moment: Moment, cx: number) {
+  const color = moment.good ? 'var(--mint)' : 'var(--ember)'
+  const shape = moment.kind === 'turret'
+    ? `<rect x="${(cx - 4).toFixed(1)}" y="6" width="8" height="8" rx="1.5"/>`
+    : moment.kind === 'warden'
+      ? `<path d="M${cx.toFixed(1)} 4.5l5 5.5-5 5.5-5-5.5z"/>`
+      : `<circle cx="${cx.toFixed(1)}" cy="10" r="4"/>`
+  const minutes = `${Math.floor(moment.second / 60)}:${String(moment.second % 60).padStart(2, '0')}`
+  return `<g class="chart-moment" fill="${moment.kind === 'warden' ? (moment.good ? '#b99aff' : '#ff9a7c') : color}" stroke="#0d0b0a" stroke-width="1"><title>${minutes} · ${moment.label}</title>${shape}</g>`
 }

@@ -1113,7 +1113,7 @@ function renderResultStats(view: MatchView) {
   const cell = (value: string, win: boolean) => `<td${win ? ' class="best"' : ''}>${value}</td>`
   host.innerHTML = `<table class="result-table"><thead><tr><th></th><th class="you">You</th><th class="rival">Rival</th></tr></thead><tbody>${rows
     .map(row => `<tr><th scope="row">${row.label}</th>${cell(row.you, row.better === 'you')}${cell(row.rival, row.better === 'rival')}</tr>`).join('')}</tbody></table>
-    <figure class="result-chart">${keepChart(matchRecord.samples)}<figcaption><i class="you"></i>Your Keep <i class="rival"></i>Rival Keep <span>dashed: hidden by fog</span></figcaption></figure>`
+    <figure class="result-chart">${keepChart(matchRecord.samples, 420, 132, matchRecord.moments)}<figcaption><i class="you"></i>Your Keep <i class="rival"></i>Rival Keep <span>dashed: hidden by fog · ■ turret ● hero ◆ Warden</span></figcaption></figure>`
   setHidden('result-stats', false)
 }
 function selectedDifficulty() {
