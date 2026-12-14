@@ -7,10 +7,18 @@ import { wellInsideVision } from '../game/vision.js'
 import type { DecorationName } from './asset-manifest.js'
 import { loadFieldAssets } from './field-assets.js'
 import { createFigure, loadFigures } from './figures.js'
-import { faction, keepModel, material, piece, turretModel, unitModel } from './geometry.js'
+import { faction, keepModel, turretModel, unitModel } from './geometry.js'
+import { createStructureFx } from './structure-fx.js'
+import { createWardenModel } from './warden-model.js'
+import { WARDEN_X, WARDEN_Z } from '../game/warden.js'
 import { createBattleFog } from './battle-fog.js'
-import { battleCamera, bindBattleInput, type ArenaInput } from './camera.js'
+import { terrain } from './terrain.js'
+import { createAtmosphere } from './atmosphere.js'
+import { lightQuality } from './quality.js'
+import { displayFlag } from './display-settings.js'
+import { battleCamera, viewInsets, bindBattleInput, type ArenaInput } from './camera.js'
 import { createDamageNumbers } from './damage-numbers.js'
+import { createBattleVfx, type ShotStyle } from './battle-vfx.js'
 import { createHeroArt } from './hero-art.js'
 import { HERO_COLORS, createHeroEffects, heroAimPreview, type HeroAimPreview, type HeroMarkerState } from './hero-effects.js'
 import { createHeroMotion } from './hero-motion.js'
@@ -20,11 +28,13 @@ import { createTrack, trackMoving, trackPush, trackSample, turnToward, unitHeadi
 type Target = { x: number; slot?: TurretSlot }
 type Marker = { element: HTMLElement; em: HTMLElement | null; x: number; y: number; z: number }
 type UnitMesh = {
-  figure: ReturnType<typeof createFigure>
+  figure: ReturnType<typeof createFigure> | ReturnType<typeof unitModel>
   group: T.Group
   model: T.Group
   health: T.Mesh
   shadow: T.Mesh
+  /** Violet ring while the unit's side holds the Warden's Blessing. */
+  blessing: T.Mesh
   unit: Unit
   hit: number
   hurt: number
@@ -51,170 +61,9 @@ type HeroMesh = {
   hit: number
   defeated: number
 }
-type Projectile = { mesh: T.Mesh; start: number; duration: number; from: T.Vector3; to: T.Vector3; arc: number }
-type Pulse = { mesh: T.Mesh; material: T.MeshBasicMaterial; start: number; duration: number; x: number; scale: number }
-const stone = [0x666453, 0x756d56, 0x84765b, 0x72634e, 0x685c49, 0x8d795c, 0x615743]
-const forest = [0x293a30, 0x354737, 0x3e4c36, 0x434832, 0x4a5039, 0x536046]
-const dirt = [0x5c5745, 0x625946, 0x655c45, 0x554d40, 0x5d5344, 0x665746, 0x5f553f]
-const meadow = [0x3a4d38, 0x48553a, 0x40543d, 0x566244, 0x4b5e41]
+type Pulse = { mesh: T.Mesh; material: T.MeshBasicMaterial; start: number; duration: number; x: number; z?: number; scale: number; shrink?: boolean }
 const tint = (side: Side) => side === 0 ? 'mint' : 'ember'
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
-function seedRandom(seed: number) {
-  return () => {
-    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
-    return seed / 4294967296
-  }
-}
-function terrain(scene: T.Scene, invalidate: () => void) {
-  const rng = seedRandom(61256)
-  const sample = <TItem,>(values: TItem[]) => values[Math.floor(rng() * values.length)]
-  const groundGeometry = new T.PlaneGeometry(260, 220, 68, 56)
-  groundGeometry.rotateX(-Math.PI / 2)
-  const groundVertices = groundGeometry.attributes.position
-  const groundColors = []
-  for (let index = 0; index < groundVertices.count; index++) {
-    const x = groundVertices.getX(index)
-    const z = groundVertices.getZ(index)
-    const edge = Math.min(1, Math.max(0, (Math.abs(z) - 8) / 26))
-    const y = -.23 + edge * (Math.sin(x * .15 + z * .33) * .55 + Math.cos(z * .43 - x * .11) * .52)
-    groundVertices.setY(index, y)
-    const color = new T.Color(sample(Math.abs(z) < 9.7 ? dirt : z < -12 ? forest : meadow))
-    groundColors.push(color.r, color.g, color.b)
-  }
-  groundGeometry.setAttribute('color', new T.Float32BufferAttribute(groundColors, 3))
-  groundGeometry.computeVertexNormals()
-  const earth = new T.Mesh(groundGeometry, new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }))
-  earth.receiveShadow = true
-  scene.add(earth)
-
-  const tile = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshStandardMaterial({ roughness: 1, flatShading: true }), 420)
-  const dummy = new T.Object3D()
-  for (let i = 0; i < 420; i++) {
-    const row = i % 6
-    const x = (Math.floor(i / 6) - 34.5) * 2.25 + (row % 2) * .8
-    dummy.position.set(x, -.10 + rng() * .06, (row - 2.5) * 1.95 + (rng() - .5) * .12)
-    dummy.rotation.set(0, (rng() - .5) * .09, 0)
-    dummy.scale.set(2.15 - rng() * .10, .20, 1.83 - rng() * .21)
-    dummy.updateMatrix()
-    tile.setMatrixAt(i, dummy.matrix)
-    tile.setColorAt(i, new T.Color(sample(stone)))
-  }
-  tile.receiveShadow = true
-  scene.add(tile)
-  for (const z of [-6.12, 6.12]) {
-    piece(scene, 'box', 0x8c7550, 0, -.03, z, 153, .10, .22)
-    piece(scene, 'box', 0x392e25, 0, -.07, z * 1.065, 153, .08, .16)
-  }
-  const strata = new T.Group()
-  scene.add(strata)
-  for (let i = 0; i < 57; i++) {
-    const x = rng() * 190 - 95
-    const z = -12 - rng() * 46
-    const h = 1.1 + rng() * (z < -27 ? 8.5 : 2.7)
-    piece(strata, 'sphere', sample([0x414538, 0x4f4e3c, 0x505142, 0x383d36, 0x555344]), x, -h * .20, z, 3 + rng() * 10, h, 3 + rng() * 7, rng() * 6)
-  }
-
-  const pebbles = new T.InstancedMesh(new T.DodecahedronGeometry(1, 0), new T.MeshStandardMaterial({ flatShading: true, roughness: 1 }), 135)
-  for (let i = 0; i < pebbles.count; i++) {
-    const side = rng() < .5 ? -1 : 1
-    const x = rng() * 162 - 81
-    const z = side * (6.9 + rng() * 18)
-    const scale = .14 + rng() * .79
-    dummy.position.set(x, -.17 + scale * .12, z)
-    dummy.rotation.set(rng(), rng() * 6, rng())
-    dummy.scale.set(scale * 1.66, scale * .6, scale)
-    dummy.updateMatrix()
-    pebbles.setMatrixAt(i, dummy.matrix)
-    pebbles.setColorAt(i, new T.Color(sample(stone)))
-  }
-  pebbles.receiveShadow = true
-  scene.add(pebbles)
-  const grass = new T.InstancedMesh(
-    new T.ConeGeometry(.23, .9, 3), new T.MeshStandardMaterial({ roughness: 1, flatShading: true }), 256,
-  )
-  for (let i = 0; i < grass.count; i++) {
-    const distance = 8.15 + (i % 7) * .38 + rng() * 6.5
-    const x = (Math.floor(i / 7) * 4.15 - 75) + rng() * 2.2
-    const height = .25 + rng() * .6
-    dummy.position.set(x, -.16 + height * .25, distance * (i % 2 ? 1 : -1))
-    dummy.rotation.set(rng() * .3, rng() * Math.PI * 2, (rng() - .5) * .48)
-    dummy.scale.set(1 + rng() * .7, height, .7 + rng() * .85)
-    dummy.updateMatrix()
-    grass.setMatrixAt(i, dummy.matrix)
-    grass.setColorAt(i, new T.Color(sample(meadow)))
-  }
-  grass.receiveShadow = true
-  scene.add(grass)
-  const decorations: { name: DecorationName; x: number; z: number; h: number; a: number; fallback?: T.Group }[] = []
-  for (let i = 0; i < 62; i++) {
-    const x = rng() * 178 - 89
-    const z = i < 53 ? -11 - rng() * 42 : 15 + rng() * 11
-    if (Math.abs(x) < 8 && z > -16 && z < 16) continue
-    const h = 2.0 + rng() * (z < -24 ? 6.6 : 3.25)
-    const a = rng() * 6
-    const name = rng() < .75 ? 'pine' : 'tree'
-    const fallback = new T.Group()
-    fallback.position.set(x, -.20, z)
-    piece(fallback, 'cylinder', 0x4f3d2d, 0, h * .22, 0, h * .105, h * .44, h * .105)
-    for (let level = 0; level < 3; level++) {
-      const size = h * (.75 - level * .14)
-      piece(fallback, 'cone', sample(forest), 0, h * (.43 + .20 * level), 0, size, h * .55, size, a + level * .2)
-    }
-    scene.add(fallback)
-    decorations.push({ name, x, z, h, a, fallback })
-  }
-  for (const sx of [-1, 1]) for (let i = 0; i < 5; i++) {
-    decorations.push({ name: i < 3 ? 'wall' : 'rock', x: sx * (58 + i * 4), z: -7.9 - (i % 2) * .72, h: i < 3 ? 2.4 : 1.8, a: i < 3 ? 0 : rng() * 6 })
-  }
-  for (const sx of [-1, 1]) {
-    decorations.push(
-      { name: 'tent', x: sx * 68, z: 9.7, h: 2.4, a: sx * -.5 },
-      { name: 'barrel', x: sx * 60.4, z: 7.9, h: 1.2, a: 0 },
-      { name: 'chest', x: sx * 64.8, z: 8.1, h: 1.1, a: sx * .64 },
-      { name: 'banner', x: sx * 61.2, z: -7.25, h: 2.9, a: 0 },
-      { name: 'pine', x: sx * 57, z: 23.5, h: 5.2, a: sx * 1.3 },
-      { name: 'tree', x: sx * 62.8, z: 25.3, h: 6.2, a: sx * 3.1 },
-      { name: 'rock', x: sx * 27, z: 17.1, h: .95, a: sx * 1.7 },
-    )
-  }
-  void loadFieldAssets().then(assets => {
-    for (const { name, x, z, h, a, fallback } of decorations) {
-      const model = assets.decoration(name, h)
-      if (!model) continue
-      fallback?.removeFromParent()
-      model.position.set(x, -.15, z)
-      model.rotation.y = a
-      scene.add(model)
-    }
-    invalidate()
-  }).catch(() => undefined)
-
-  const disc = new T.Mesh(new T.CylinderGeometry(3.3, 3.3, .21, 8), material(0x635741))
-  disc.position.set(0, .10, 0)
-  disc.rotation.y = Math.PI / 8
-  disc.receiveShadow = true
-  scene.add(disc)
-  const circle = new T.Mesh(new T.RingGeometry(2.37, 2.53, 40), new T.MeshBasicMaterial({ color: 0xddba7c, transparent: true, opacity: .64, side: T.DoubleSide }))
-  circle.position.y = .234
-  circle.rotation.x = -Math.PI / 2
-  scene.add(circle)
-  piece(scene, 'box', 0xd3a96d, 0, .225, 0, 1.26, .03, 1.26, Math.PI / 4)
-  piece(scene, 'box', 0x574a39, 0, .24, 0, .89, .04, .89, Math.PI / 4)
-
-  for (const side of [0, 1] as const) {
-    const dir = side === 0 ? -1 : 1
-    for (const x of [17, 34, 51]) for (const z of [-5.62, 5.62]) {
-      piece(scene, 'box', faction[side], dir * x, .05, z, .22, .08, .52)
-    }
-    for (const z of [-7.25, 7.25]) {
-      const x = dir * 44
-      piece(scene, 'box', 0x8f7856, x, .82, z, .17, 1.65, .17)
-      piece(scene, 'box', 0x625449, x, .19, z, .61, .38, .61)
-      piece(scene, 'octa', 0xe5a460, x, 1.80, z, .24, .48, .24)
-      piece(scene, 'octa', 0xffce88, x, 1.79, z, .14, .30, .14)
-    }
-  }
-}
 
 export function createArena(root: HTMLElement, select: (target: Target) => void, controls: ArenaInput = {}) {
   let renderer: T.WebGLRenderer
@@ -226,34 +75,29 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
   renderer.domElement.className = 'arena-canvas'
   renderer.domElement.setAttribute('aria-label', 'Live battlefield')
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.55))
-  renderer.shadowMap.enabled = !matchMedia('(max-width: 600px)').matches
+  const light = lightQuality()
+  renderer.shadowMap.enabled = !light
   renderer.shadowMap.type = T.PCFShadowMap
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.needsUpdate = true
-  renderer.toneMapping = T.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.16
   renderer.outputColorSpace = T.SRGBColorSpace
   root.prepend(renderer.domElement)
   const scene = new T.Scene()
-  scene.background = new T.Color(0x44483b)
-  scene.fog = new T.FogExp2(0x555c51, .009)
-  scene.add(new T.HemisphereLight(0xffe5bd, 0x655f50, 2.25))
-  const sunlight = new T.DirectionalLight(0xffdb9b, 3.5)
-  sunlight.position.set(-36, 68, -22)
-  sunlight.castShadow = renderer.shadowMap.enabled
-  sunlight.shadow.mapSize.set(1024, 1024)
-  Object.assign(sunlight.shadow.camera, { left: -83, right: 84, top: 47, bottom: -47, near: 1, far: 150 })
-  sunlight.shadow.bias = -.00038
-  sunlight.shadow.normalBias = .09
-  scene.add(sunlight, sunlight.target)
   let dirty = true
   let markerDirty = true
-  terrain(scene, () => { dirty = true; renderer.shadowMap.needsUpdate = true })
+  const landscape = terrain(scene, () => { dirty = true; renderer.shadowMap.needsUpdate = true })
   void loadFigures()
   const fieldFog = createBattleFog(scene)
   const heroArt = createHeroArt()
   const heroEffects = createHeroEffects(scene)
   const damageNumbers = createDamageNumbers(root)
+  const structureFx = createStructureFx(scene)
+  const wardenModel = createWardenModel(scene)
+  const blessingGeometry = new T.RingGeometry(.95, 1.22, 32)
+  blessingGeometry.rotateX(-Math.PI / 2)
+  const blessingMaterial = new T.MeshBasicMaterial({ color: 0xb18cff, transparent: true, opacity: .7, depthWrite: false, blending: T.AdditiveBlending })
+  let blessedSides: [boolean, boolean] = [false, false]
+  let lastWardenStrike = -1
 
   const labels = document.createElement('div')
   labels.className = 'arena-labels'
@@ -282,10 +126,15 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       marker: marker(`<i></i><span>${TURRET_NAMES[slot]}</span><b><em></em></b>`, x, 5.3, 0, `field-turret ${tint(side)}`),
     }
   }))
-  const midpoint = marker('<i></i><span>MIDFIELD</span>', 0, .25, -5, 'field-mid')
-  const allMarkers = [midpoint, ...centers.map(center => center.marker), ...turrets.map(turret => turret.marker)]
+  const midpoint = marker('<i></i><span>MIDFIELD</span>', 0, .25, 5.2, 'field-mid')
+  const wardenMarker = marker('<i></i><span>WARDEN</span><b><em></em></b><small></small>', WARDEN_X, 4.4, WARDEN_Z, 'field-warden')
+  wardenMarker.element.hidden = true
+  const wardenTimer = wardenMarker.element.querySelector('small')!
+  const allMarkers = [midpoint, wardenMarker, ...centers.map(center => center.marker), ...turrets.map(turret => turret.marker)]
   const fieldCamera = battleCamera()
   const camera = fieldCamera.camera
+  const atmosphere = createAtmosphere(scene, renderer, camera)
+  const vfx = createBattleVfx(scene, camera)
   const projected = new T.Vector3()
   const sample = { x: 0, z: 0, t: 0 }
   const units = new Map<number, UnitMesh>()
@@ -345,20 +194,8 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     shadow.scale.setScalar(size)
     return shadow
   }
-  const projectileMaterials = new Map<number, T.MeshBasicMaterial>()
-  function projectileMaterial(color: number) {
-    let mat = projectileMaterials.get(color)
-    if (!mat) {
-      mat = new T.MeshBasicMaterial({ color })
-      projectileMaterials.set(color, mat)
-    }
-    return mat
-  }
   const pulses: Pulse[] = []
   const pulsePool: { mesh: T.Mesh; material: T.MeshBasicMaterial }[] = []
-  const projectiles: Projectile[] = []
-  const projectilePool: Projectile[] = []
-  const projectileGeometry = new T.IcosahedronGeometry(.22, 0)
   const bombardMarkers = new Map<string, T.Mesh>()
   const warningMaterial = new T.MeshBasicMaterial({ color: 0xffab72, transparent: true, opacity: .66, side: T.DoubleSide, depthWrite: false })
   const pulseGeometry = new T.RingGeometry(.77, 1, 32)
@@ -380,6 +217,9 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
   let inputTime = 0
   let animatedUntil = 0
   let disposed = false
+  let shakeX = 0
+  let shakeY = 0
+  let shakeZ = 0
 
   function fit() {
     width = Math.max(1, root.clientWidth)
@@ -415,32 +255,60 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     })
   }
   function pulse(event: GameEvent) {
-    if (event.x === undefined || (event.kind !== 'impact' && event.kind !== 'turretDown' && event.kind !== 'release' && event.kind !== 'rebuild')) return
+    if (event.x === undefined || (event.kind !== 'release' && event.kind !== 'rebuild')) return
     const slot = pulsePool.pop() ?? (() => {
       const material = new T.MeshBasicMaterial({ transparent: true, side: T.DoubleSide, depthWrite: false })
       return { mesh: new T.Mesh(pulseGeometry, material), material }
     })()
     const mesh = slot.mesh
     mesh.material = slot.material
-    slot.material.color.setHex(event.kind === 'turretDown' ? 0xff985e : event.side === undefined ? 0xe1b381 : faction[event.side])
+    slot.material.color.setHex(event.side === undefined ? 0xe1b381 : faction[event.side])
     slot.material.opacity = .86
     mesh.rotation.x = -Math.PI / 2
     scene.add(mesh)
-    pulses.push({ mesh, material: slot.material, x: event.x, start: performance.now(), duration: event.kind === 'turretDown' ? 1100 : 580, scale: event.kind === 'impact' ? 5.5 : 4.5 })
+    pulses.push({ mesh, material: slot.material, x: event.x, start: performance.now(), duration: 580, scale: 4.5 })
   }
-  function shoot(x: number, y: number, z: number, hit: Strike, color: number, arc: number) {
-    const shot = projectilePool.pop() ?? {
-      mesh: new T.Mesh(projectileGeometry), start: 0, duration: 0, from: new T.Vector3(), to: new T.Vector3(), arc: 0,
+  // A ring that closes in on the spot the hero was ordered to: green to move, red to attack.
+  function pingMove(point: HeroPoint, attack: boolean) {
+    const slot = pulsePool.pop() ?? (() => {
+      const material = new T.MeshBasicMaterial({ transparent: true, side: T.DoubleSide, depthWrite: false })
+      return { mesh: new T.Mesh(pulseGeometry, material), material }
+    })()
+    slot.mesh.material = slot.material
+    slot.material.color.setHex(attack ? 0xff6a4a : 0x8ff0c8)
+    slot.material.opacity = .9
+    slot.mesh.rotation.x = -Math.PI / 2
+    scene.add(slot.mesh)
+    pulses.push({ mesh: slot.mesh, material: slot.material, x: point.x, z: point.z, start: performance.now(), duration: 420, scale: 1.3, shrink: true })
+    dirty = true
+  }
+  function shoot(x: number, y: number, z: number, hit: Strike, style: ShotStyle, arc: number) {
+    vfx.shoot(x, y, z, hit.x, hit.z, style, arc)
+  }
+  function syncWarden(view: MatchView, inMatch: boolean, reset: boolean) {
+    const warden = inMatch ? view.warden : null
+    if (wardenModel.sync({ warden })) renderer.shadowMap.needsUpdate = true
+    if (reset) lastWardenStrike = -1
+    const hidden = !warden
+    if (wardenMarker.element.hidden !== hidden) {
+      wardenMarker.element.hidden = hidden
+      markerDirty = true
     }
-    shot.mesh.material = projectileMaterial(color)
-    shot.mesh.position.set(x, y, z)
-    shot.from.copy(shot.mesh.position)
-    shot.to.set(hit.x, .9, hit.z)
-    shot.start = performance.now()
-    shot.duration = arc > 3 ? 440 : 270
-    shot.arc = arc
-    scene.add(shot.mesh)
-    projectiles.push(shot)
+    if (!warden) return
+    const dormant = warden.respawnAt > 0
+    wardenMarker.element.classList.toggle('dormant', dormant)
+    wardenMarker.element.classList.toggle('unseen', !dormant && !warden.visible)
+    wardenMarker.element.classList.toggle('provoked', Boolean(warden.provoked))
+    const seconds = Math.max(0, Math.ceil((warden.respawnAt - view.tick) / TICK_RATE))
+    wardenTimer.textContent = dormant ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : ''
+    if (wardenMarker.em) wardenMarker.em.style.width = `${dormant ? 0 : warden.hp !== undefined && warden.maxHp ? Math.max(0, warden.hp / warden.maxHp * 100) : 100}%`
+    const y = dormant ? 2.6 : 4.4
+    if (wardenMarker.y !== y) { wardenMarker.y = y; markerDirty = true }
+    if (warden.strike && warden.strike.tick > lastWardenStrike) {
+      lastWardenStrike = warden.strike.tick
+      const from = wardenModel.muzzle()
+      if (view.tick - warden.strike.tick < 3) shoot(from.x, from.y, from.z, warden.strike, 'arcane', .8)
+    }
   }
   function syncBombards(view: MatchView) {
     const current = new Set<string>()
@@ -498,7 +366,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       if (hero.strike && hero.strike.tick !== mesh.hero.strike?.tick && view.tick - hero.strike.tick <= 2) {
         mesh.hit = performance.now()
         const attack = !view.events.some(event => event.kind === 'heroSkill' && event.side === side && event.tick === hero.strike?.tick)
-        if (attack && hero.kind !== 'vanguard') shoot(hero.x, 2.25, hero.z, hero.strike, faction[side], hero.kind === 'ranger' ? .48 : 1.35)
+        if (attack && hero.kind !== 'vanguard') shoot(hero.x, 2.25, hero.z, hero.strike, hero.kind === 'ranger' ? 'arrow' : hero.kind === 'arcanist' ? 'arcane' : 'bolt', hero.kind === 'ranger' ? .48 : 1.35)
       }
       if (hero.level !== mesh.level) {
         mesh.level = hero.level
@@ -529,6 +397,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       lastEvent = 0
       heroEffects.reset()
       damageNumbers.clear()
+      vfx.clear()
       for (const turret of turrets) turret.lastStrike = -1
       for (const [id, mesh] of [...units]) disposeUnitMesh(id, mesh)
       const hero = view.heroes?.[view.side]
@@ -540,7 +409,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
         if (dash) heroEffects.dash(dash, now)
       }
       const deltas = diffDamageNumbers(latest, view)
-      if (deltas.length) damageNumbers.push(deltas, now)
+      if (deltas.length && displayFlag('damageNumbers')) damageNumbers.push(deltas, now)
     }
     wasInMatch = inMatch
     syncBombards(view)
@@ -548,7 +417,8 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     syncHeroes(view, reset)
     heroEffects.overlays(view, now)
     dirty = true
-    if (inMatch && (view.units.length || view.heroes)) animatedUntil = now + 420
+    // The title screen's battle animates too, not only matches.
+    if (view.units.length || view.heroes) animatedUntil = now + 420
     latest = view
     for (const center of centers) {
       const side = center.anchor.position.x < 0 ? 0 : 1
@@ -565,6 +435,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
         renderer.shadowMap.needsUpdate = true
       }
       if (center.marker.em) center.marker.em.style.width = `${Math.max(0, keep.hp / keep.maxHp * 100)}%`
+      if (inMatch && keep.visible) vfx.keepHit(center.anchor.position.x, keep.hp)
     }
     for (const el of turrets) {
       const turret = view.turrets[el.side][el.slot]
@@ -593,12 +464,15 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       }
       if (turret.strike && turret.strike.tick > el.lastStrike) {
         el.lastStrike = turret.strike.tick
-        if (view.tick - turret.strike.tick < 3) shoot(el.x, 3.4, 0, turret.strike, turret.kind === 'frost' ? 0x97e5f8 : 0xffba6e, turret.kind === 'mortar' ? 5.1 : 1.0)
+        if (view.tick - turret.strike.tick < 3) shoot(el.x, 3.4, 0, turret.strike, turret.kind === 'frost' ? 'frost' : turret.kind === 'mortar' ? 'cannon' : 'arrow', turret.kind === 'mortar' ? 5.1 : 1.0)
       }
       el.marker.y = turret.hp > 0 ? 4.35 + (turret.tier - 1) * .45 : 1.18
       el.marker.element.classList.toggle('ruined', turret.hp <= 0)
       if (el.marker.em) el.marker.em.style.width = `${Math.max(0, turret.hp / turret.maxHp * 100)}%`
     }
+    structureFx.sync(view, [centers[0].anchor.scale.y, centers[1].anchor.scale.y])
+    syncWarden(view, inMatch, reset)
+    blessedSides = [0, 1].map(side => inMatch && (view.players[side as Side].blessingUntil ?? 0) > view.tick) as [boolean, boolean]
     const active = new Set<number>()
     const foes: [Unit[], Unit[]] = [[], []]
     for (const unit of view.units) if (unit.hp > 0) foes[unit.side === 0 ? 1 : 0].push(unit)
@@ -607,8 +481,8 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       let mesh = units.get(unit.id)
       if (!mesh) {
         const group = new T.Group()
-        const figure = createFigure(unit.kind, unit.side)
-        const model = figure?.model ?? unitModel(unit.kind, unit.side)
+        const figure = createFigure(unit.kind, unit.side) ?? unitModel(unit.kind, unit.side)
+        const model = figure.model
         model.scale.setScalar(unit.kind === 'ram' ? 1.2 : 1.48)
         const facing = unit.side === 0 ? 0 : Math.PI
         model.rotation.y = facing
@@ -625,9 +499,14 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
         const shadow = blobShadow(unit.kind === 'ram' ? 2.6 : 1.35)
         shadow.position.y = -.05
         group.add(shadow)
+        const blessing = new T.Mesh(blessingGeometry, blessingMaterial)
+        blessing.position.y = .02
+        blessing.scale.setScalar(unit.kind === 'ram' ? 1.8 : 1)
+        blessing.visible = false
+        group.add(blessing)
         scene.add(group)
         mesh = {
-          figure, group, model, health, shadow, unit, hit: 0, hurt: 0, tick: -1,
+          figure, group, model, health, shadow, blessing, unit, hit: 0, hurt: 0, tick: -1,
           track: createTrack(unit.x, unit.z, now), facing, walk: 0, walkTarget: 0,
           bar: 0, barTarget: 0, enemyAngle: null, removing: null,
         }
@@ -646,18 +525,19 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       if (unit.strike && unit.strike.tick !== mesh.unit.strike?.tick) {
         mesh.hit = now
         if (unit.kind === 'archer' || unit.kind === 'mage' || unit.kind === 'healer') {
-          const color = unit.kind === 'mage' ? 0xe2a0f3 : unit.kind === 'healer' ? 0xffdd89 : 0xe9ce9d
-          shoot(unit.x, 2.05, unit.z, unit.strike, color, unit.kind === 'archer' ? 1.8 : 1.1)
+          shoot(unit.x, 2.05, unit.z, unit.strike, unit.kind === 'mage' ? 'arcane' : unit.kind === 'healer' ? 'heal' : 'arrow', unit.kind === 'archer' ? 1.8 : 1.1)
         }
       }
       if (unit.hp < mesh.unit.hp) {
         mesh.hit = now
         mesh.hurt = now
+        vfx.meleeHit(unit.id, unit.x, unit.z, unit.side)
       }
       if (view.tick !== mesh.tick) {
         mesh.tick = view.tick
         trackPush(mesh.track, unit.x, unit.z, now)
         mesh.walkTarget = trackMoving(mesh.track, now) ? 1 : 0
+        if (mesh.walkTarget > .5 && (unit.kind === 'cavalry' || unit.kind === 'ram')) vfx.march(unit.id, unit.x, unit.z)
       }
       let enemyAngle: number | null = null
       let nearest = 4.4
@@ -682,11 +562,17 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       const dead = mesh.unit.side === view.side || mesh.unit.hp <= 0
         || wellInsideVision(view.visibility, mesh.unit.x, mesh.unit.z)
       mesh.removing = { mode: dead ? 'death' : 'fade', at: now }
+      if (dead) vfx.unitDeath(mesh.unit.x, mesh.unit.z, mesh.unit.side, mesh.unit.kind)
     }
     for (const event of view.events) if (event.id > lastEvent) {
       if (view.tick - event.tick < 15) {
         pulse(event)
         heroEffects.event(event, now, view)
+        vfx.event(event)
+        if (event.kind === 'warden' && event.side !== undefined) {
+          wardenModel.burst()
+          vfx.blast(WARDEN_X, WARDEN_Z, 1.2, 0xb18cff)
+        }
       }
       lastEvent = event.id
     }
@@ -698,7 +584,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     pointInput.step(time, inputDelta)
     controls.frame?.(time, inputDelta)
     inputTime = time
-    if (time - lastTime < (width < 700 ? 19 : 12)) return
+    if (time - lastTime < (light ? 19 : 12)) return
     const delta = clamp(time - lastTime, 0, 90)
     lastTime = time
     const local = latest ? heroes.get(latest.side) : undefined
@@ -717,7 +603,9 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       mesh.shadow.visible = hero.hp > 0
     }
     if (fieldCamera.update(delta / 1000, local?.motion.pose)) dirty = markerDirty = true
-    const castingFx = heroEffects.animate(time)
+    const wardenAnimating = wardenModel.update(time / 1000, delta / 1000)
+    const castingFx = heroEffects.animate(time) || wardenAnimating || blessedSides[0] || blessedSides[1]
+    vfx.update(time, height * renderer.getPixelRatio())
     const ownIntent = !heroAim && local && local.hero.hp > 0 ? local.hero.castIntent : undefined
     const focusPoint = local?.hero.hp ? local.hero.focusPoint : undefined
     const markerState = (side: Side): HeroMarkerState | null => {
@@ -750,7 +638,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
         break
       }
     }
-    if (!dirty && !castingFx && !hasMarkers && !hasDamageNumbers && !unitsAnimating && !pulses.length && !projectiles.length && !bombardMarkers.size && time > animatedUntil) return
+    if (!dirty && !castingFx && !hasMarkers && !hasDamageNumbers && !unitsAnimating && !pulses.length && !vfx.alive() && !bombardMarkers.size && time > animatedUntil) return
     dirty = false
     const preview = heroAim ?? (ownIntent && local ? heroAimPreview(local.hero.kind, HERO[local.hero.kind].skills[ownIntent.skill]) : null)
     const aimTarget = heroAim
@@ -759,8 +647,10 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     heroEffects.aim(preview, local?.motion.pose, aimTarget, Boolean(ownIntent), latest?.side ?? 0)
     heroEffects.markers(focusPoint, heroMarkers, time)
     const seconds = delta / 1000
+    blessingMaterial.opacity = .75 + Math.sin(time / 260) * .25
     for (const [id, mesh] of units) {
       const { figure, group, model, health, unit, track } = mesh
+      mesh.blessing.visible = blessedSides[unit.side] && !mesh.removing
       if (mesh.removing) {
         const duration = mesh.removing.mode === 'death' ? 340 : 190
         const progress = clamp((time - mesh.removing.at) / duration, 0, 1)
@@ -795,7 +685,6 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       mesh.facing = turnToward(mesh.facing, heading, seconds)
       model.rotation.y = mesh.facing
       figure?.animate(moving, time - mesh.hit < 110, seconds)
-      model.position.y = !figure ? Math.abs(Math.sin(time / 76 + unit.id)) * .21 * mesh.walk : 0
       model.rotation.z = time - mesh.hit < 160 ? Math.sin((time - mesh.hit) / 160 * Math.PI) * (unit.side === 0 ? -.17 : .17) : 0
       health.quaternion.copy(camera.quaternion)
       mesh.bar += (mesh.barTarget - mesh.bar) * (1 - Math.exp(-seconds / .18))
@@ -810,32 +699,43 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
         pulsePool.push({ mesh: current.mesh, material: current.material })
         pulses.splice(index, 1)
       } else {
-        current.mesh.position.set(current.x, .30, 0)
-        current.mesh.scale.setScalar(.33 + progress * current.scale)
-        current.material.opacity = (1 - progress) * .84
-      }
-    }
-    for (let index = projectiles.length - 1; index >= 0; index--) {
-      const shot = projectiles[index]
-      const progress = (time - shot.start) / shot.duration
-      if (progress >= 1) {
-        shot.mesh.removeFromParent()
-        projectilePool.push(shot)
-        projectiles.splice(index, 1)
-      } else {
-        shot.mesh.position.lerpVectors(shot.from, shot.to, progress)
-        shot.mesh.position.y += Math.sin(progress * Math.PI) * shot.arc
+        current.mesh.position.set(current.x, .30, current.z ?? 0)
+        current.mesh.scale.setScalar(current.shrink ? .25 + (1 - progress) * current.scale : .33 + progress * current.scale)
+        current.material.opacity = (1 - progress) * (current.shrink ? .95 : .84)
       }
     }
     warningMaterial.opacity = .48 + Math.sin(time / 110) * .23
-    if (markerDirty) for (const item of allMarkers) {
+    // Name tags that would land under the HUD's top strip or bottom console are hidden.
+    const insets = markerDirty ? viewInsets() : null
+    // Tags that land under a floating HUD control (zoom, minimap, buff chips) fade so neither hides the other.
+    const blockers = markerDirty && insets ? hudBlockers(renderer.domElement) : []
+    // Measure every tag before moving any, so the loop never forces a layout per tag.
+    const sizes = blockers.length ? allMarkers.map(item => [item.element.offsetWidth / 2, item.element.offsetHeight] as const) : []
+    if (markerDirty && insets) for (const [index, item] of allMarkers.entries()) {
       projected.set(item.x, item.y, item.z).project(camera)
+      const screenX = (projected.x / 2 + .5) * width
+      const screenY = (.5 - projected.y / 2) * height
       item.element.style.visibility = projected.z < -1 || projected.z > 1 || Math.abs(projected.x) > 1.06
-        || Math.abs(projected.y) > 1.08 ? 'hidden' : ''
-      item.element.style.transform = `translate3d(${(projected.x / 2 + .5) * width}px,${(.5 - projected.y / 2) * height}px,0) translate(-50%,-100%)`
+        || Math.abs(projected.y) > 1.08 || (insets.top && screenY < insets.top + 24) || (insets.bottom && screenY > height - insets.bottom) ? 'hidden' : ''
+      item.element.style.transform = `translate3d(${screenX}px,${screenY}px,0) translate(-50%,-100%)`
+      // The tag hangs centred above its anchor.
+      const [half, tall] = sizes[index] ?? [0, 0]
+      const covered = half > 0 && blockers.some(box => screenX + half > box.left && screenX - half < box.right && screenY > box.top && screenY - tall < box.bottom)
+      item.element.classList.toggle('under-hud', covered)
     }
     markerDirty = false
-    renderer.render(scene, camera)
+    landscape.update(time)
+    structureFx.update(time)
+    atmosphere.update(time)
+    const shake = displayFlag('shake') ? vfx.shake() : 0
+    if (shake > .002) {
+      shakeX = camera.position.x
+      shakeY = camera.position.y
+      shakeZ = camera.position.z
+      camera.position.set(shakeX + (Math.random() - .5) * shake, shakeY + (Math.random() - .5) * shake * .55, shakeZ + (Math.random() - .5) * shake)
+    }
+    atmosphere.render()
+    if (shake > .002) camera.position.set(shakeX, shakeY, shakeZ)
   }
   frame = requestAnimationFrame(draw)
   return {
@@ -847,6 +747,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       dirty = true
     },
     aimHero(preview: HeroAimPreview | null) { heroAim = preview; dirty = true },
+    pingMove,
     zoom: fieldCamera.zoom,
     focus: fieldCamera.focus,
     viewport: fieldCamera.viewport,
@@ -861,9 +762,15 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       disposed = true
       cancelAnimationFrame(frame)
       resize.disconnect()
+      atmosphere.dispose()
       fieldFog.dispose()
       heroEffects.dispose()
       damageNumbers.dispose()
+      structureFx.dispose()
+      wardenModel.dispose()
+      blessingGeometry.dispose()
+      blessingMaterial.dispose()
+      vfx.dispose()
       pointInput.dispose()
       for (const [id, mesh] of [...units]) disposeUnitMesh(id, mesh)
       for (const mesh of heroes.values()) mesh.art.dispose()
@@ -878,8 +785,6 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       blobTexture.dispose()
       blobGeometry.dispose()
       blobMaterial.dispose()
-      projectileGeometry.dispose()
-      for (const mat of projectileMaterials.values()) mat.dispose()
       for (const slot of pulsePool) slot.material.dispose()
       for (const ring of bombardMarkers.values()) ring.removeFromParent()
       bombardMarkers.clear()
@@ -1217,7 +1122,7 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
           if (segment) trails.push({ segment, start: now })
         }
         const deltas = diffDamageNumbers(view, next)
-        if (deltas.length) damageNumbers.push(deltas, now)
+        if (deltas.length && displayFlag('damageNumbers')) damageNumbers.push(deltas, now)
       }
       inMatch = match
       for (const side of [0, 1] as const) {
@@ -1233,6 +1138,7 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
     },
     aim(active: boolean) { aiming = active; root.classList.toggle('aiming', active) },
     aimHero(preview: HeroAimPreview | null) { heroAim = preview; dirty = true },
+    pingMove(_point: HeroPoint, _attack: boolean) {},
     zoom: fieldCamera.zoom,
     focus: fieldCamera.focus,
     viewport: fieldCamera.viewport,
@@ -1245,4 +1151,17 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
     queueHeroMove(point: HeroPoint, sequence: number) { if (view) actors.get(view.side)?.queue(point, sequence) },
     dispose() { cancelAnimationFrame(frame); input.dispose(); resize.disconnect(); damageNumbers.dispose(); canvas.remove() },
   }
+}
+
+const HUD_BLOCKERS = '.field-control:not([hidden]), .buff-strip:not([hidden]), .minimap:not([hidden]), .rail-button'
+/** Floating HUD controls as rectangles in the canvas's own coordinates. */
+function hudBlockers(canvas: HTMLCanvasElement) {
+  const frame = canvas.getBoundingClientRect()
+  const boxes: { left: number; right: number; top: number; bottom: number }[] = []
+  for (const element of document.querySelectorAll<HTMLElement>(HUD_BLOCKERS)) {
+    const box = element.getBoundingClientRect()
+    if (!box.width || !box.height) continue
+    boxes.push({ left: box.left - frame.left, right: box.right - frame.left, top: box.top - frame.top, bottom: box.bottom - frame.top })
+  }
+  return boxes
 }

@@ -14,7 +14,7 @@ Sources and verification dates are listed by pack. This file covers every third-
 
 License: [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). The official pack pages identify the license as "Creative Commons CC0"; Kenney's [support page](https://kenney.nl/support) states that its asset-page downloads are public-domain/CC0, commercial use is allowed, and attribution is not required. Credit is nevertheless given here.
 
-The zips were obtained through the official Kenney pack pages' Download buttons on 2026-11-30. The installed GLBs were repacked only to embed their original `Models/GLB format/Textures/colormap.png` texture into each binary GLB, making every installed GLB self-contained. No geometry, animation, material, or texture artwork was changed.
+The zips were obtained through the official Kenney pack pages' Download buttons on 2026-11-30. The installed GLBs were repacked only to embed their original `Models/GLB format/Textures/colormap.png` texture into each binary GLB, making every installed GLB self-contained. No geometry, animation, material, or texture artwork was changed. At runtime the client repaints the unit palette's cloth swatches in each team's colour; the files themselves are unchanged.
 
 | Installed file | Exact original file in official zip | Official source pack | License |
 | --- | --- | --- | --- |
@@ -129,6 +129,14 @@ Pack licence copies: `public/assets/licenses/kenney-impact-sounds-license.txt`, 
 | `public/assets/audio/events/wave-horn.ogg` | `theircoming3.ogg` | [Their Coming (generic horn sound)](https://opengameart.org/content/their-coming-generic-horn-sound) | StumpyStrust | CC0 1.0 |
 | `public/assets/audio/music/battle.ogg` | `battleThemeA.mp3` | [Battle Theme A](https://opengameart.org/content/battle-theme-a) | cynicmusic | CC0 1.0 |
 | `public/assets/audio/music/tense.ogg` | `battleThemeB.mp3` | [Battle Theme B (for RPG)](https://opengameart.org/content/battle-theme-b-for-rpg) | cynicmusic | CC0 1.0 |
+
+## Announcer voice (added 2026-12-14)
+
+The twenty-one lines in `public/assets/audio/announcer/` are AI-generated speech, not a recording of a person. They were produced with OpenAI's `gpt-4o-mini-tts` model (voice `onyx`) from short scripted lines ("First blood!", "Enemy turret destroyed.", and so on), then processed with FFmpeg (a bass shelf, a short echo, loudness normalisation) and encoded as Ogg Opus. Under OpenAI's terms the output belongs to the project; OpenAI's usage policies ask that players be told the voice is AI-generated, which this note does.
+
+## Hero voices (added 2026-12-14)
+
+The eight lines in `public/assets/audio/heroes-voice/` (a pick quote and an ultimate battle cry for each hero) are AI-generated speech from the same `gpt-4o-mini-tts` model, with one voice per hero: `ash` for Aldric Vowshield, `nova` for Mira Thornwake, `shimmer` for Sera Nyx and `verse` for Brass Tessel. They were loudness-normalised with FFmpeg and encoded as Ogg Opus. They are not recordings of any person.
 
 ## Fonts
 

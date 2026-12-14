@@ -13,8 +13,10 @@ const TEAM = ['#9ce3c9', '#ff9677']
 
 export function createMinimap(host: HTMLButtonElement, focus: (point: HeroPoint) => void) {
   const canvas = document.createElement('canvas')
-  canvas.width = WIDTH
-  canvas.height = HEIGHT
+  // Drawn at the screen's pixel density (up to 2×) so the map stays crisp on high-DPI displays.
+  const density = Math.min(2, Math.max(1, Math.round(globalThis.devicePixelRatio || 1)))
+  canvas.width = WIDTH * density
+  canvas.height = HEIGHT * density
   canvas.setAttribute('aria-hidden', 'true')
   host.append(canvas)
   const ctx = canvas.getContext('2d')
@@ -26,6 +28,7 @@ export function createMinimap(host: HTMLButtonElement, focus: (point: HeroPoint)
 
   function draw(center?: HeroPoint) {
     if (!ctx || !view || host.hidden) return
+    ctx.setTransform(density, 0, 0, density, 0, 0)
     ctx.globalAlpha = 1
     ctx.fillStyle = '#101613'
     ctx.fillRect(0, 0, WIDTH, HEIGHT)
@@ -80,6 +83,20 @@ export function createMinimap(host: HTMLButtonElement, focus: (point: HeroPoint)
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
       ctx.fillText('?', gx, gz + .5)
+      ctx.restore()
+    }
+    if (view.warden) {
+      // The Warden: a violet diamond, hollow while it sleeps.
+      const wx = xPixel(view.warden.x)
+      const wz = zPixel(view.warden.z)
+      const awake = view.warden.respawnAt === 0
+      ctx.save()
+      ctx.translate(wx, wz)
+      ctx.rotate(Math.PI / 4)
+      ctx.fillStyle = ctx.strokeStyle = view.warden.provoked ? '#ff9a7c' : '#b99aff'
+      ctx.lineWidth = 1.5
+      if (awake) ctx.fillRect(-4, -4, 8, 8)
+      else ctx.strokeRect(-3.5, -3.5, 7, 7)
       ctx.restore()
     }
     for (const hero of view.heroes ?? []) {

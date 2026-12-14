@@ -1,0 +1,517 @@
+/*
+ * Desktop battle HUD. A desktop or tablet window large enough to play in gets the battlefield as the
+ * whole screen during a match, with the controls floating over it like any real-time strategy game:
+ *
+ *   top-left      treasury, next wave, slot meter, field dispatch
+ *   top-centre    your Keep · clock and phase · rival Keep
+ *   top-right     menu buttons
+ *   bottom-left   hero portrait, skills and recall (hero matches)
+ *   bottom-centre formation commands above the Army / Keep / Defenses console
+ *   right         the General above the camera buttons and the minimap
+ *
+ * main.ts reads the same media query (BATTLE_HUD_QUERY) to frame the lane between the top strip and
+ * the console. Phones never match it: they have their own landscape HUD in phone.css.
+ */
+@media (min-width: 1100px) and (min-height: 640px) {
+  :root:not([data-phone]):has(#app.in-match),
+  :root:not([data-phone]) body:has(#app.in-match) {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  :root:not([data-phone]) #app.in-match {
+    --hud-pad: 14px;
+    --hud-gap: 10px;
+    --side-w: 304px;
+    --left-w: 252px;
+    --hero-w: 0px;
+    --console-h: 268px;
+    --hud-glass: #14110fde;
+    --hud-glass-strong: #14110ff2;
+    --hud-edge: #e7c69838;
+    --console-left: calc(var(--hud-pad) + var(--hero-w));
+    --console-right: calc(var(--hud-pad) + var(--side-w) + var(--hud-gap));
+
+    &.has-hero { --hero-w: calc(338px + var(--hud-gap)); }
+
+    & .stage { width: 100%; max-width: none; padding: 0; margin: 0; }
+    & .field-layout { display: block; }
+
+    /* The battlefield is the screen. */
+    & .field {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+      border: 0;
+      border-radius: 0;
+    }
+    & .field::after {
+      background:
+        radial-gradient(ellipse 75% 70% at 50% 46%, transparent 52%, #120d0b8c 100%),
+        linear-gradient(0deg, #120d0bb0, transparent 24%, transparent 86%, #120d0b80);
+    }
+    & .field:has(.result:not([hidden]), .pause-veil:not([hidden]), .versus:not([hidden])) { z-index: 40; }
+    & .map-name, & .field-bottom { display: none; }
+
+    /* Menu buttons: a quiet row in the top-right corner. */
+    & .topbar {
+      position: fixed;
+      z-index: 30;
+      top: 10px;
+      right: var(--hud-pad);
+      left: auto;
+      height: auto;
+      padding: 0;
+      border: 0;
+      background: none;
+    }
+    & .brand { display: none; }
+    & .tools { gap: 4px; }
+    & .tools .utility {
+      min-height: 30px;
+      padding: 0 10px;
+      color: #e9d8bd;
+      background: var(--hud-glass);
+      border: 1px solid var(--hud-edge);
+      border-radius: 8px;
+      font-size: 10px;
+      letter-spacing: .04em;
+      box-shadow: 0 3px 14px #0006;
+    }
+    & .tools .utility:hover { color: #fff3dd; border-color: #e7c69880; }
+    & .tools .utility.back { color: #ffc7ad; border-color: #fa936c66; }
+    & .long-label { display: none; }
+    & .short-label { display: inline; }
+
+    /* Top strip: two Keeps and the clock, hanging from the top edge. */
+    & .match-header {
+      position: fixed;
+      z-index: 10;
+      top: 0;
+      left: 50%;
+      translate: -50% 0;
+      width: min(700px, calc(100vw - 2 * (var(--left-w) + var(--hud-pad) + var(--hud-gap)) - 120px));
+      min-height: 0;
+      margin: 0;
+      padding: 7px 18px 9px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 118px minmax(0, 1fr);
+      column-gap: 16px;
+      align-items: center;
+      border: 1px solid #e7c69840;
+      border-top: 0;
+      border-radius: 0 0 16px 16px;
+      background:
+        linear-gradient(180deg, #1d1813f5, #14110fe6);
+      box-shadow: 0 8px 30px #0009, inset 0 -1px 0 #ffffff0d;
+      pointer-events: none;
+    }
+    & .faction { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 10px; }
+    & .faction-icon { grid-column: 1; grid-row: 1 / 3; width: 34px; height: 34px; }
+    & .faction > div:not(.keep-health) { grid-column: 2; grid-row: 1; min-width: 0; }
+    & .faction .eyebrow { margin: 0; font-size: 8px; letter-spacing: .12em; }
+    & .faction strong { font-size: 16px; overflow: hidden; text-overflow: ellipsis; }
+    & .keep-health {
+      grid-column: 2;
+      grid-row: 2;
+      height: 12px;
+      margin: 0;
+      border-radius: 6px;
+      background: #ffffff17;
+      box-shadow: inset 0 1px 2px #0008;
+      overflow: hidden;
+    }
+    & .keep-health b { border-radius: 6px; box-shadow: 0 0 10px currentColor; }
+    & .keep-health span {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 0;
+      color: #fff;
+      font: 700 9px/1 var(--mono);
+      text-shadow: 0 1px 2px #000;
+    }
+    /* The strip lets clicks through to the field, except where its fog and phase hints live. */
+    & .match-header .keep-health, & .match-header .phases li { pointer-events: auto; }
+    & .match-clock strong { font-size: 26px; }
+    & .match-clock .eyebrow { font-size: 9px; }
+    & .phases { margin-top: 4px; }
+
+    & .endgame-banner {
+      position: fixed;
+      z-index: 9;
+      top: 92px;
+      left: 50%;
+      translate: -50% 0;
+      width: min(560px, 60vw);
+      margin: 0;
+      padding: 6px 14px;
+      border-radius: 10px;
+      box-shadow: 0 6px 24px #0008;
+      pointer-events: none;
+    }
+    & .endgame-banner strong { font-size: 14px; }
+    & .endgame-banner span { font-size: 11px; }
+
+    /* The ticker repeats the feed, which the dispatch column already shows. */
+    & .field-ticker { display: none; }
+    & .toast {
+      top: 98px;
+      right: auto;
+      bottom: auto;
+      left: 50%;
+      z-index: 16;
+      translate: -50% 0;
+      max-width: min(52vw, 520px);
+      padding: 8px 16px;
+      border-radius: 10px;
+      text-align: center;
+      pointer-events: none;
+    }
+    &:has(.endgame-banner:not([hidden])) .toast { top: 138px; }
+    & .connection-banner {
+      position: fixed;
+      z-index: 25;
+      top: 98px;
+      left: 50%;
+      translate: -50% 0;
+      margin: 0;
+      white-space: nowrap;
+    }
+
+    /* Left column: gold, the next wave and the field dispatch. */
+    & .dispatch {
+      position: fixed;
+      z-index: 9;
+      top: var(--hud-pad);
+      left: var(--hud-pad);
+      width: var(--left-w);
+      max-height: calc(100dvh - var(--hud-pad) - var(--console-h) - 2 * var(--hud-gap));
+      padding: 0;
+      gap: 6px;
+      border: 0;
+      background: none;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    & .dispatch > * { pointer-events: auto; }
+    & .dispatch-heading { display: none; }
+    & .income, & .next-wave, & .slc-glance, & .wave-warning, & .scout-line, & .rival-line {
+      margin: 0;
+      padding: 8px 11px;
+      border: 1px solid var(--hud-edge);
+      border-radius: 11px;
+      background: var(--hud-glass);
+      box-shadow: 0 4px 18px #0007;
+    }
+    & .income { display: flex; align-items: center; justify-content: space-between; }
+    & .income .eyebrow { font-size: 8px; }
+    & .income strong { font-size: 26px; text-shadow: 0 0 18px #e6b97744; }
+    & .next-wave strong { font-size: 16px; }
+    & .wave-warning { color: var(--ember); font: 600 10px/1.35 var(--mono); }
+    & .slc-glance {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      gap: 4px 8px;
+      color: var(--ink);
+    }
+    & .slc-glancebar { height: 6px; overflow: hidden; border-radius: 99px; background: #ffffff1c; }
+    & .slc-glancebar > span { display: block; height: 100%; border-radius: inherit; background: var(--mint); transition: width .18s ease; }
+    & .slc-glancetext { font: 600 10px/1 var(--mono); color: var(--muted); white-space: nowrap; }
+    & .slc-glance.is-over .slc-glancetext { color: var(--ember); }
+    & .slc-glancenudge { grid-column: 1 / -1; margin: 0; color: var(--ember); font: 500 10px/1.35 var(--mono); }
+    & .scout-line { border-left: 3px solid var(--mint); }
+    & .rival-line { margin-top: 0; border-left: 3px solid var(--ember); order: 5; }
+    & .feed {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      overflow: hidden;
+      mask-image: linear-gradient(180deg, #000 70%, transparent);
+    }
+    & .feed li {
+      flex: 0 0 auto;
+      padding: 5px 9px;
+      border: 0;
+      border-radius: 8px;
+      background: #14110fb3;
+      font-size: 11px;
+      text-shadow: 0 1px 2px #000;
+    }
+    & .feed li:nth-child(n + 9) { display: none; }
+    & .feed li.critical { background: #3a1a12c4; }
+    & .feed li.positive { background: #12302599; }
+    & .feed .dispatch-empty { display: none; }
+
+    /* Right column, bottom up: the minimap, the camera buttons, then the General. */
+    & .minimap {
+      position: fixed;
+      z-index: 12;
+      right: var(--hud-pad);
+      bottom: var(--hud-pad);
+      width: var(--side-w);
+      padding: 4px;
+      border: 1px solid #e7c6985c;
+      border-radius: 12px;
+      background: var(--hud-glass-strong);
+      box-shadow: 0 6px 24px #000a;
+    }
+    & .minimap canvas { border-radius: 8px; }
+    & .field-top {
+      position: fixed;
+      z-index: 12;
+      top: auto;
+      right: var(--hud-pad);
+      bottom: calc(var(--hud-pad) + var(--side-w) * 82 / 320 + 8px + 8px);
+      left: auto;
+      width: var(--side-w);
+      justify-content: flex-end;
+    }
+    & .camera-controls { display: flex; gap: 4px; }
+    & .field-control { padding: 8px 10px; border-radius: 8px; background: var(--hud-glass); border-color: var(--hud-edge); }
+
+    & .target-hint {
+      position: fixed;
+      bottom: calc(var(--console-h) + 2 * var(--hud-gap));
+      left: calc((var(--console-left) + 100vw - var(--console-right)) / 2);
+      z-index: 14;
+      padding: 9px 16px;
+      border-radius: 10px;
+      font-size: 12px;
+      box-shadow: 0 6px 22px #0009;
+    }
+
+    /* Hero: portrait, health and skills in the bottom-left corner. */
+    & .hero-hud .rank-auto { bottom: calc(100% + 94px); right: -2px; font-size: 10px; padding: 3px 8px; }
+    & .hero-hud {
+      position: fixed;
+      z-index: 12;
+      left: var(--hud-pad);
+      bottom: var(--hud-pad);
+      width: 338px;
+      padding: 10px;
+      border: 1px solid #e7c6985c;
+      border-radius: 14px;
+      background: var(--hud-glass-strong);
+      box-shadow: 0 8px 30px #000b;
+    }
+    & .hero-vitals { grid-template-columns: 1fr auto auto; }
+    & .hero-crest { width: 40px; height: 40px; border-width: 2px; box-shadow: 0 0 12px color-mix(in srgb, var(--hero-glow) 35%, transparent); }
+    & .hero-identity { position: relative; gap: 9px; }
+    & .hero-level { position: absolute; left: 22px; top: 25px; padding: 1px 4px; font-size: 9px; background: #1b1610; box-shadow: 0 1px 4px #000; }
+    & .hero-vitals strong { font-size: 14px; }
+    /* Health numbers sit inside the bar, which leaves the top row to the hero's full name. */
+    & .hero-identity { grid-column: 1; grid-row: 1; min-width: 0; }
+    & .hero-flash { grid-column: 2; grid-row: 1; padding: 3px 7px 3px 3px; border-radius: 8px; }
+    & .hero-flash .recall-art { width: 20px; height: 20px; border-radius: 5px; }
+    & .hero-recall { grid-column: 3; grid-row: 1; }
+    & .hero-vitals > span { grid-column: 1 / -1; grid-row: 2; z-index: 1; justify-self: center; align-self: center; color: #fff; font: 700 9px/1 var(--mono); text-shadow: 0 1px 2px #000; pointer-events: none; }
+    & .hero-health { grid-column: 1 / -1; grid-row: 2; height: 13px; border-radius: 6px; overflow: hidden; background: #ffffff14; box-shadow: inset 0 1px 2px #0009; }
+    & .hero-xp { grid-row: 3; }
+    & .hero-recall-bar { grid-row: 4; }
+    & .hero-health i { background: linear-gradient(180deg, #b6f0d2, #5fb991); }
+    & .hero-xp { height: 4px; border-radius: 2px; }
+    & .hero-skills { grid-template-columns: repeat(4, 66px); justify-content: space-between; gap: 6px; margin-top: 8px; }
+    & .hero-skills button { height: 66px; min-height: 0; padding: 0; font-size: 9px; border-radius: 10px; border-width: 2px; }
+    & .hero-skills button span { opacity: 0; transition: opacity .12s; }
+    & .hero-skills button:hover span, & .hero-skills button.locked span { opacity: 1; }
+    & .hero-skills button kbd { font-size: 10px; }
+    & .hero-skills .rank-up { width: 26px; height: 20px; border-width: 1px; border-radius: 6px; font-size: 15px; }
+    & .hero-gear { grid-template-columns: repeat(4, 66px); justify-content: space-between; gap: 6px; margin-top: 6px; }
+    & .hero-recall { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px 3px 3px; border-radius: 8px; }
+    /* Both hero keys go compact so the hero's full name keeps the top row. */
+    & .hero-recall span { display: none; }
+    & .recall-art { display: block; width: 20px; height: 20px; border-radius: 5px; overflow: hidden; }
+    & .hero-statuses { position: absolute; left: 0; bottom: calc(100% + 6px); margin: 0; }
+
+    /* Console: the formation commands sit on top of the Army / Keep / Defenses sheet. */
+    & #orders {
+      position: fixed;
+      z-index: 11;
+      left: var(--console-left);
+      right: var(--console-right);
+      bottom: var(--hud-pad);
+      width: auto;
+      margin: 0;
+      min-height: 0;
+      height: auto;
+    }
+    & .slc {
+      height: auto;
+      min-height: 0;
+      overflow: visible;
+      gap: 6px;
+      background: none;
+      border: 0;
+      box-shadow: none;
+    }
+    & .slc-commandbar {
+      align-self: flex-start;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      padding: 6px;
+      border: 1px solid var(--hud-edge);
+      border-radius: 12px;
+      background: var(--hud-glass);
+      box-shadow: 0 6px 22px #0008;
+    }
+    & .slc-posture button, & .slc-release, & .slc-ability { min-height: 36px; border-radius: 8px; }
+    & .slc-aim:empty { display: none; }
+    & .slc-sheet {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid #e7c69847;
+      border-radius: 14px;
+      background: linear-gradient(180deg, #ffffff08, transparent 40%), var(--hud-glass-strong);
+      box-shadow: 0 10px 36px #000c, inset 0 1px 0 #ffffff0d;
+      overflow: hidden;
+    }
+    & .slc-top { padding: 5px 8px; gap: 8px; }
+    & .slc-tab { min-height: 32px; }
+    & .slc-body { display: block; padding: 0 8px 8px; }
+    & .slc-panels { display: block; }
+    & .slc-panel { max-height: 190px; padding: 7px; }
+
+    /* Army: one row of unit cards beside the suggested wave. */
+    & .slc-panel-army { display: flex; align-items: stretch; gap: 6px; }
+    & .slc-armyhead, & .slc-composition, & .slc-nudge, & .slc-nextwave { display: none; }
+    & .slc-suggestrow { flex: 0 0 auto; order: -1; display: flex; margin: 0; }
+    & .slc-suggest { width: 84px; padding: 6px; white-space: normal; line-height: 1.25; text-align: center; color: #ffe4ad; border-color: #e6b97799; background: #3a2c1a99; }
+    & .slc-suggest:hover { background: #4d3a20; }
+    /* All eight unit cards stay in view: compact cards that wrap into rows. Role, stats and why a
+       card is blocked live in its hover card. */
+    & .slc-unitgrid {
+      flex: 1;
+      min-width: 0;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 5px;
+    }
+    & .slc-unit { position: relative; min-height: 0; padding: 5px 6px; container-type: inline-size; }
+    & .slc-unithead { gap: 0; }
+    & .slc-unitbadge { width: 24px; height: 24px; margin-right: 6px; }
+    & .slc-unitbadge svg { width: 16px; height: 16px; }
+    & .slc-unitidentity strong { font-size: min(12.5px, 7.4cqi); letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+    & .slc-unitidentity span, & .slc-unitmeta, & .slc-unitnote { display: none; }
+    & .slc-unitcontrols { margin-top: 4px; grid-template-columns: 30px 1fr 30px; }
+    & .slc-step { width: 30px; height: 26px; }
+    & .slc-count { font-size: 15px; }
+    & .slc-unit.is-locked { opacity: .55; }
+
+    & .slc-keepgrid { display: flex; gap: 6px; }
+    & .slc-group { flex: 1 1 0; min-width: 0; }
+    & .slc-turretgrid { display: flex; gap: 6px; }
+    & .slc-turret { flex: 1 1 0; min-width: 220px; }
+
+    /* General: a panel in the right column, above the camera buttons. */
+    & .slc-ai {
+      position: fixed;
+      z-index: 12;
+      right: var(--hud-pad);
+      bottom: calc(var(--hud-pad) + var(--side-w) * 82 / 320 + 8px + 8px + 44px);
+      width: var(--side-w);
+      max-height: calc(100dvh - 140px - var(--side-w) * 82 / 320 - 60px);
+      padding: 10px;
+      overflow: auto;
+      border: 1px solid #e7c69847;
+      border-radius: 14px;
+      background: var(--hud-glass-strong);
+      box-shadow: 0 8px 30px #000b;
+    }
+    & .slc-orderlines { display: none; }
+    /* Folded: header and latest reply only; click the header or press Enter to open it. */
+    &:not(.general-open) .slc-ai :is(.slc-aiform, .slc-voicestatus) { display: none; }
+    & .slc-aihead { cursor: pointer; }
+    &:not(.general-open) .slc-aihead::after { content: "Enter ↵"; margin-left: auto; color: var(--muted); font: 600 9px/1 var(--mono); letter-spacing: .08em; }
+    &:not(.general-open) .slc-readback { max-height: 64px; overflow: hidden; }
+    & .slc-status {
+      position: fixed;
+      right: auto;
+      bottom: calc(var(--console-h) + 2 * var(--hud-gap));
+      left: calc((var(--console-left) + 100vw - var(--console-right)) / 2);
+      translate: -50% 0;
+      z-index: 16;
+      max-width: 520px;
+      transform: none;
+      text-align: center;
+    }
+
+    /* Training's objective card sits beside the treasury column instead of under it. */
+    & .training-tracker { top: 92px; left: calc(var(--hud-pad) + var(--left-w) + var(--hud-gap)); }
+
+    /* Result and pause cover the whole screen. */
+    & .result h2 { font-size: clamp(64px, 9vw, 128px); }
+  }
+
+  /* Narrower desktop windows: a slimmer right column and hero panel, icon-only abilities. */
+  @media (max-width: 1399px) {
+    :root:not([data-phone]) #app.in-match {
+      --side-w: 252px;
+      --left-w: 228px;
+      &.has-hero { --hero-w: calc(282px + var(--hud-gap)); }
+      & .hero-hud { width: 282px; padding: 8px; }
+      & .hero-vitals strong { font-size: 12px; }
+      & .hero-identity { gap: 6px; }
+      & .hero-skills { grid-template-columns: repeat(4, 56px); }
+      & .hero-skills button { height: 56px; }
+      & .hero-gear { grid-template-columns: repeat(4, 56px); }
+      & .hero-gear button { gap: 2px; padding-right: 3px; }
+      & .hero-gear .gear-pips { display: none; }
+      & .slc-abilityname { display: none; }
+      & .slc-ability { min-width: 0; padding: 0 8px; }
+      & .slc-posture button { min-width: 50px; }
+      & .faction strong { font-size: 14px; }
+      & .match-header { column-gap: 10px; padding-inline: 12px; }
+      & .field-control { padding: 7px 7px; font-size: 9px; letter-spacing: .02em; }
+      & .camera-controls { gap: 3px; }
+    }
+  }
+
+  /* Short desktop windows: a slimmer console. */
+  @media (max-height: 820px) {
+    :root:not([data-phone]) #app.in-match {
+      & .slc-panel { max-height: 138px; }
+      & .slc-unitidentity span { display: none; }
+      & .slc-unitmeta { display: none; }
+    }
+  }
+}
+
+@media (min-width: 1100px) and (min-height: 640px) {
+  :root:not([data-phone]) #app.in-match.without-general .slc-ai { display: none; }
+}
+
+/* Title screen: the lobby floats over the whole battlefield. */
+@media (min-width: 1100px) and (min-height: 640px) {
+  :root:not([data-phone]) #app:not(.in-match) {
+    & .topbar { position: fixed; z-index: 30; inset: 0 0 auto; background: linear-gradient(180deg, #120e0cd0, transparent); border: 0; }
+    & .stage { width: 100%; max-width: none; padding: 0; margin: 0; }
+    & .match-header, & .map-name { display: none; }
+    & .field {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      height: 100vh;
+      height: 100dvh;
+      border: 0;
+      border-radius: 0;
+    }
+    & .lobby { background: radial-gradient(ellipse 60% 62% at 50% 50%, #1d1812e0 0%, #1d1812a6 45%, #1d18122e 80%, transparent 100%); }
+    & .lobby h1 { font-size: clamp(96px, 11vw, 170px); }
+    & .lobby-footer { position: fixed; z-index: 5; left: 0; right: 0; bottom: 18px; padding: 0; }
+  }
+}
+
+/* Call-outs sit just under the top strip, clear of the hero the camera follows. */
+@media (min-width: 1100px) and (min-height: 640px) {
+  :root:not([data-phone]) #app.in-match .announcer { top: 112px; }
+}

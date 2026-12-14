@@ -4,10 +4,10 @@ import { compositionCost, compositionSlots, waveSlots } from '../src/game/catalo
 import { readback } from '../src/server/order-readback.js'
 import type { StandingOrders } from '../src/game/types.js'
 
-test('the readback states slot use, per-wave cost and the next-wave ETA', () => {
+test('the readback states slot use, per-wave cost and when the order starts', () => {
   const orders: StandingOrders = { composition: { archer: 4, shieldbearer: 1 }, posture: 'hold', releaseAt: 2 }
-  const line = readback(orders, { keep: 1, doctrine: null, phase: 'opening', secondsUntilWave: 8 })
-  assert.match(line, /Next wave in 8s/)
+  const line = readback(orders, { keep: 1, doctrine: null, phase: 'opening' })
+  assert.match(line, /^From the next wave, field /)
   assert.match(line, new RegExp(`${compositionSlots(orders.composition!)}/${waveSlots(1)} slots`))
   assert.match(line, new RegExp(`${compositionCost(orders.composition!, null, 'opening')}g/wave`))
   assert.match(line, /4 Archer, 1 Shieldbearer/)
@@ -26,10 +26,10 @@ test('the readback names the standing fields a new order replaced or dropped', (
   const replaced = readback({
     composition: { archer: 4 },
     buyQueue: [{ kind: 'upgrade', upgrade: 'armor' }],
-  }, { keep: 1, previous, secondsUntilWave: 4 })
+  }, { keep: 1, previous })
   assert.match(replaced, /Changed: replaced the draft, replaced the buy queue with 1 step, dropped 1 rule, dropped the rebuild list\./)
 
-  const dropped = readback({ conditions: [] }, { keep: 1, previous, secondsUntilWave: 4 })
+  const dropped = readback({ conditions: [] }, { keep: 1, previous })
   assert.match(dropped, /dropped 1 rule/)
   assert.match(dropped, /clear standing instructions|dropped/)
 })
@@ -37,7 +37,7 @@ test('the readback names the standing fields a new order replaced or dropped', (
 test('a merge that keeps the queue reports no replacement', () => {
   const previous: StandingOrders = { buyQueue: [{ kind: 'upgrade', upgrade: 'mine' }], conditions: [{ unit: 'mage', atLeast: 3, composition: { cavalry: 2 } }] }
   const merged: StandingOrders = { ...previous, posture: 'march' }
-  const line = readback(merged, { keep: 1, previous, secondsUntilWave: 6 })
+  const line = readback(merged, { keep: 1, previous })
   assert.doesNotMatch(line, /Changed:/)
   assert.match(line, /march through midfield/)
 })

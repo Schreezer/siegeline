@@ -6,6 +6,12 @@ export const soundCues = [
   'turret-arrow', 'mortar-fire', 'mortar-blast', 'frost-hit', 'turret-destroyed', 'keep-hit',
   'wave-horn', 'hero-vanguard', 'hero-ranger', 'hero-arcanist', 'hero-engineer',
   'level-up', 'low-keep',
+  'voice-first-blood', 'voice-enemy-slain', 'voice-ally-slain', 'voice-turret-destroyed', 'voice-turret-lost',
+  'voice-armies-march', 'voice-late-game', 'voice-overtime', 'voice-sudden-death', 'voice-keep-siege',
+  'voice-enemy-keep', 'voice-ultimate', 'voice-victory', 'voice-defeat',
+  'voice-warden-awakens', 'voice-warden-ally', 'voice-warden-enemy',
+  'voice-killing-spree', 'voice-rampage', 'voice-unstoppable', 'voice-shutdown',
+  'voice-hero-vanguard-pick', 'voice-hero-vanguard-ult', 'voice-hero-ranger-pick', 'voice-hero-ranger-ult', 'voice-hero-arcanist-pick', 'voice-hero-arcanist-ult', 'voice-hero-engineer-pick', 'voice-hero-engineer-ult',
 ] as const
 export type SoundCue = typeof soundCues[number]
 export const musicMoods = ['battle', 'tense'] as const

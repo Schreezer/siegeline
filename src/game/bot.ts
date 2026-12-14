@@ -4,8 +4,9 @@ import {
 } from './catalog.js'
 import { applyCommand, compositionError, heldWaveCount } from './sim.js'
 import type { Difficulty } from './difficulty.js'
-import type { Composition, Doctrine, GameState, Phase, Player, Purchase, Side, Turret, TurretKind, TurretSlot, UnitKind } from './types.js'
+import type { Composition, Doctrine, GameState, HeroGear, HeroKind, Phase, Player, Purchase, Side, Turret, TurretKind, TurretSlot, UnitKind } from './types.js'
 import { inVision, visibleEnemies, visionFor } from './vision.js'
+import { gearRank, heroAtShop, heroGearCost, suggestedRank } from './heroes.js'
 import { createHeroBotMemory, driveHero, observeHeroField, type HeroBotMemory, type HeroCommandDispatcher } from './hero-bot.js'
 
 type Archetype = 'swarm' | 'siege' | 'fortress'
@@ -30,10 +31,25 @@ interface Tuning {
   rallyUnits: number
   swapDelay: number
   defense: number
+  /** Strategic judgement when picking a plan (see pickArchetype); not monotone at the bottom because match length also had to stay put. */
+  insight: number
   heroThinkInterval: number
   heroReactionDelay: number
   heroAimError: number
   heroDodgeChance: number
+  /** Beginner pacing: ticks between voluntary purchases (rebuilds excepted). */
+  purchaseGap?: number
+  /** Highest Keep tier this level builds toward. */
+  maxKeep?: number
+  /** Whether this level commits to a doctrine and refits its turrets. */
+  doctrines?: boolean
+  turretUpgrades?: boolean
+  /** Highest Weapons and Armor level this level buys. */
+  maxForge?: number
+  /** Highest gear rank the bot buys for its hero (default 3). */
+  heroGear?: number
+  /** Whether the hero contests the Warden (default true). */
+  heroObjectives?: boolean
 }
 
 interface Memory {
@@ -55,38 +71,41 @@ interface Memory {
   turretSignalSince: number
   lastSwapAt: number
   lastRecallAt: number
+  lastPurchaseAt: number
 }
 
 const TUNING: Record<Difficulty, Tuning> = {
   recruit: {
-    thinkInterval: 55, adaptation: .18, anticipation: .1, variationWaves: 3, draftFill: .78,
+    thinkInterval: 55, adaptation: .18, anticipation: .1, variationWaves: 3, draftFill: .65,
     noise: .58, reserve: 115, tech: -.42, openingUpgradeDelay: 5, hold: .15, minCompWaves: 4,
     repairAt: .25, bombardScore: 155, rallyUnits: 10, swapDelay: 140 * TICK_RATE, defense: .24,
-    heroThinkInterval: 6, heroReactionDelay: 6, heroAimError: 2.0, heroDodgeChance: .15,
+    insight: -.3, heroThinkInterval: 6, heroReactionDelay: 6, heroAimError: 2.0, heroDodgeChance: .15,
+    purchaseGap: 90 * TICK_RATE, maxKeep: 2, doctrines: false, turretUpgrades: false, maxForge: 1, heroGear: 0, heroObjectives: false,
   },
   scout: {
-    thinkInterval: 34, adaptation: .42, anticipation: .25, variationWaves: 2, draftFill: 1,
+    thinkInterval: 34, adaptation: .42, anticipation: .25, variationWaves: 2, draftFill: .7,
     noise: .44, reserve: 72, tech: -.15, openingUpgradeDelay: 2, hold: .35, minCompWaves: 3,
     repairAt: .42, bombardScore: 93, rallyUnits: 8, swapDelay: 80 * TICK_RATE, defense: .45,
-    heroThinkInterval: 5, heroReactionDelay: 4, heroAimError: 1.25, heroDodgeChance: .35,
+    insight: -.6, heroThinkInterval: 5, heroReactionDelay: 4, heroAimError: 1.25, heroDodgeChance: .35,
+    purchaseGap: 75 * TICK_RATE, maxForge: 2, maxKeep: 2, heroGear: 1, heroObjectives: false,
   },
   captain: {
-    thinkInterval: 20, adaptation: .72, anticipation: .55, variationWaves: 2, draftFill: 1,
+    thinkInterval: 20, adaptation: .6, anticipation: .4, variationWaves: 2, draftFill: 1,
     noise: .25, reserve: 42, tech: 0, openingUpgradeDelay: 0, hold: .65, minCompWaves: 2,
     repairAt: .62, bombardScore: 63, rallyUnits: 6, swapDelay: 50 * TICK_RATE, defense: .72,
-    heroThinkInterval: 4, heroReactionDelay: 2, heroAimError: .65, heroDodgeChance: .5,
+    insight: .1, heroThinkInterval: 4, heroReactionDelay: 2, heroAimError: .65, heroDodgeChance: .5, heroGear: 2,
   },
   marshal: {
-    thinkInterval: 10, adaptation: 1, anticipation: .8, variationWaves: 1, draftFill: 1,
+    thinkInterval: 10, adaptation: .6, anticipation: .4, variationWaves: 1, draftFill: 1,
     noise: .12, reserve: 22, tech: .18, openingUpgradeDelay: 0, hold: .9, minCompWaves: 1,
     repairAt: .76, bombardScore: 43, rallyUnits: 5, swapDelay: 32 * TICK_RATE, defense: 1,
-    heroThinkInterval: 3, heroReactionDelay: 1, heroAimError: .25, heroDodgeChance: .65,
+    insight: 1.3, heroThinkInterval: 3, heroReactionDelay: 1, heroAimError: .25, heroDodgeChance: .65,
   },
   warlord: {
-    thinkInterval: 5, adaptation: 1.28, anticipation: 1, variationWaves: 1, draftFill: 1,
+    thinkInterval: 5, adaptation: .6, anticipation: .4, variationWaves: 1, draftFill: 1,
     noise: .03, reserve: 12, tech: .4, openingUpgradeDelay: -1, economyFloor: .58, hold: .88, minCompWaves: 1,
     repairAt: .84, bombardScore: 34, supportSieges: true, rallyUnits: 4, swapDelay: 20 * TICK_RATE, defense: 1.15,
-    heroThinkInterval: 2, heroReactionDelay: 0, heroAimError: .05, heroDodgeChance: .7,
+    insight: 3, heroThinkInterval: 2, heroReactionDelay: 0, heroAimError: .05, heroDodgeChance: .7,
   },
 }
 
@@ -116,6 +135,21 @@ function hash01(seed: number, ...values: (string | number)[]) {
   h = Math.imul(h, 3266489909)
   h ^= h >>> 16
   return (h >>> 0) / 4294967296
+}
+
+// In bot-vs-bot play fortress outplays swarm and swarm outplays siege, and that choice decides most matches, so
+// picking the plan that holds up is part of skill. Each plan's chance is weighted by its edge scaled by the level's
+// insight: 0 is a blind draw, positive favours fortress, negative favours siege (a novice's weak pick).
+const ARCHETYPE_EDGE: Record<Archetype, number> = { fortress: 1.2, swarm: .5, siege: -1.2 }
+function pickArchetype(seed: number, insight: number): Archetype {
+  const kinds: Archetype[] = ['swarm', 'siege', 'fortress']
+  const weights = kinds.map(kind => Math.exp(ARCHETYPE_EDGE[kind] * insight))
+  let roll = hash01(seed, 'archetype') * weights.reduce((a, b) => a + b, 0)
+  for (let index = 0; index < kinds.length; index++) {
+    roll -= weights[index]
+    if (roll < 0) return kinds[index]
+  }
+  return 'swarm'
 }
 
 function compositionKey(composition: Composition) {
@@ -364,10 +398,12 @@ function rebuildDefense(state: GameState, side: Side, tuning: Tuning) {
 function managePurchases(state: GameState, side: Side, memory: Memory, tuning: Tuning) {
   const player = state.players[side]
   if (rebuildDefense(state, side, tuning)) return
+  if (tuning.purchaseGap && state.tick - memory.lastPurchaseAt < tuning.purchaseGap) return
 
   interface Candidate { purchase: Purchase; cost: number; priority: number }
   const candidates: Candidate[] = []
   const addUpgrade = (upgrade: 'keep' | 'mine' | 'weapons' | 'armor', priority: number) => {
+    if (upgrade === 'keep' && player.keep >= (tuning.maxKeep ?? 4)) return
     const cost = upgradeAvailable(player, upgrade)
     if (cost !== undefined) candidates.push({ purchase: { kind: 'upgrade', upgrade }, cost, priority })
   }
@@ -377,24 +413,25 @@ function managePurchases(state: GameState, side: Side, memory: Memory, tuning: T
     addUpgrade('mine', 92 + memory.economy * 32 - state.wave * 2 + tuning.tech * 30)
   if (player.keep === 1 && state.wave >= 2 + waveDelay)
     addUpgrade('keep', 100 + state.wave * 2 + tuning.tech * 35)
-  if (player.keep >= 2 && !player.doctrine) {
+  if (player.keep >= 2 && !player.doctrine && tuning.doctrines !== false) {
     const doctrine: Doctrine = memory.archetype
     candidates.push({ purchase: { kind: 'doctrine', doctrine }, cost: 135, priority: 96 + tuning.tech * 30 })
   }
-  if (player.weapons < player.keep)
+  const forgeCap = tuning.maxForge ?? 4
+  if (player.weapons < player.keep && player.weapons < forgeCap)
     addUpgrade('weapons', 58 + memory.aggression * 28 + (memory.archetype === 'siege' ? 10 : 0) + tuning.tech * 25)
-  if (player.armor < player.keep)
+  if (player.armor < player.keep && player.armor < forgeCap)
     addUpgrade('armor', 52 + (memory.archetype === 'fortress' ? 18 : 0) + tuning.defense * 12 + tuning.tech * 20)
   if (player.mine === 1 && state.tick < 11 * 60 * TICK_RATE && memory.economy > .23)
     addUpgrade('mine', 48 + memory.economy * 30 + tuning.tech * 25)
   if (player.mine === 2 && state.tick < 14 * 60 * TICK_RATE && memory.economy > .5)
     addUpgrade('mine', 44 + memory.economy * 28 + tuning.tech * 25)
-  if (player.keep === 2 && (state.tick > 7 * 60 * TICK_RATE || player.weapons + player.armor >= 3))
+  if (player.keep === 2 && (state.tick > 7 * 60 * TICK_RATE || player.weapons + player.armor >= Math.min(3, 2 * forgeCap)))
     addUpgrade('keep', 82 + tuning.tech * 35 + (state.phase === 'late' ? 8 : 0))
 
   for (const slot of SLOTS) {
     const turret = state.turrets[side][slot]
-    if (turret.destroyedAt !== null || turret.swap || turret.tier >= player.keep) continue
+    if (tuning.turretUpgrades === false || turret.destroyedAt !== null || turret.swap || turret.tier >= player.keep) continue
     const forwardBonus = slot === 0 ? 10 : slot === 1 ? 4 : 0
     const threatened = pressureScore(state, side) > 55 ? 18 : 0
     candidates.push({
@@ -405,7 +442,12 @@ function managePurchases(state: GameState, side: Side, memory: Memory, tuning: T
   }
 
   candidates.sort((a, b) => b.priority - a.priority)
-  for (const candidate of candidates) if (buy(state, side, candidate.purchase, tuning, candidate.cost)) return
+  for (const candidate of candidates) {
+    if (buy(state, side, candidate.purchase, tuning, candidate.cost)) {
+      memory.lastPurchaseAt = state.tick
+      return
+    }
+  }
 }
 
 function desiredTurretKind(slot: TurretSlot, enemy: Counts, current: TurretKind, memory: Memory) {
@@ -588,11 +630,10 @@ export function createBot(
   heroDispatch?: HeroCommandDispatcher,
 ): (state: GameState, side: Side) => void {
   const tuning = TUNING[difficulty]
-  const archetypes: Archetype[] = ['swarm', 'siege', 'fortress']
   const memory: Memory = {
     seed: seed >>> 0,
     hero: createHeroBotMemory(seed),
-    archetype: archetypes[Math.floor(hash01(seed, 'archetype') * archetypes.length)] ?? 'swarm',
+    archetype: pickArchetype(seed, tuning.insight),
     aggression: hash01(seed, 'aggression'),
     economy: Math.max(tuning.economyFloor ?? 0, hash01(seed, 'economy')),
     nextThink: 0,
@@ -608,10 +649,17 @@ export function createBot(
     turretSignalSince: 0,
     lastSwapAt: -100000,
     lastRecallAt: -100000,
+    lastPurchaseAt: -100000,
   }
 
   return (state, side) => {
     if (state.winner !== null) return
+    // Bots spend skill points as soon as they have them.
+    const ownHero = state.heroes?.[side]
+    while (ownHero?.points) {
+      const skill = suggestedRank(ownHero)
+      if (skill === null || !applyCommand(state, side, { type: 'hero-rank', skill }).ok) break
+    }
     if (state.heroes && state.tick % tuning.heroThinkInterval === 0) {
       driveHero(state, side, observation(state, side).heroField, {
         tuning: {
@@ -619,6 +667,7 @@ export function createBot(
           reactionDelay: tuning.heroReactionDelay,
           aimError: tuning.heroAimError,
           dodgeChance: tuning.heroDodgeChance,
+          objectives: tuning.heroObjectives ?? true,
         },
         memory: memory.hero,
         dispatch: heroDispatch,
@@ -637,5 +686,29 @@ export function createBot(
     manageHolding(state, side, memory, tuning)
     manageTurretSwaps(state, side, memory, tuning)
     managePurchases(state, side, memory, tuning)
+    manageHeroGear(state, side, tuning)
+  }
+}
+
+const GEAR_ORDER: Record<HeroKind, readonly HeroGear[]> = {
+  vanguard: ['plate', 'blade', 'boots', 'sigil'],
+  ranger: ['blade', 'boots', 'plate', 'sigil'],
+  arcanist: ['sigil', 'boots', 'plate', 'blade'],
+  engineer: ['sigil', 'plate', 'boots', 'blade'],
+}
+
+/** Buys one gear rank when the hero is at the gate (or down) and the next wave stays funded. */
+function manageHeroGear(state: GameState, side: Side, tuning: Tuning) {
+  const hero = state.heroes?.[side]
+  const cap = tuning.heroGear ?? 3
+  if (!hero || cap <= 0 || !heroAtShop(state, hero)) return
+  for (let rank = 0; rank < cap; rank++) {
+    for (const gear of GEAR_ORDER[hero.kind]) {
+      if (gearRank(hero, gear) !== rank) continue
+      const cost = heroGearCost(hero, gear)
+      if (cost === undefined || !affordable(state, side, cost, tuning)) return
+      applyCommand(state, side, { type: 'hero-gear', gear })
+      return
+    }
   }
 }

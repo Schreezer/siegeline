@@ -97,13 +97,20 @@ export function diffSnapshots(prev: MatchView | null, next: MatchView): CueEvent
     } else if (event.kind === 'heroSkill') {
       const hero = event.side === undefined ? undefined : next.heroes?.[event.side]
       if (hero) cues.push({ cue: heroCue(hero.kind), x: event.x, z: event.z, side: event.side, gain: .9 })
+    } else if (event.kind === 'heroFlash') {
+      cues.push({ cue: 'magic-hit', x: event.x, z: event.z, side: event.side, gain: .6 })
     } else if (event.kind === 'heroDown') {
       cues.push({ cue: 'death', x: event.x, z: event.z, side: event.side, gain: 1 })
     } else if (event.kind === 'heroLevel') {
       cues.push({ cue: 'level-up', x: next.keeps[event.side ?? next.side].x, side: event.side, gain: .85 })
-    } else if (event.kind === 'upgrade') {
+    } else if (event.kind === 'upgrade' || event.kind === 'heroGear') {
       cues.push({ cue: 'upgrade', x: next.keeps[event.side ?? next.side].x, side: event.side, gain: .8 })
     }
+  }
+
+  const wardenStrike = next.warden?.strike
+  if (wardenStrike && wardenStrike.tick !== prev.warden?.strike?.tick && next.tick - wardenStrike.tick < 3) {
+    cues.push({ cue: 'magic-hit', x: wardenStrike.x, z: wardenStrike.z, gain: .9 })
   }
 
   const waveAnnounced = newEvents.some(event => event.kind === 'wave')

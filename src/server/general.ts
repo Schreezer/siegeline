@@ -10,6 +10,7 @@ import { object, isStandingOrders } from '../game/validate.js'
 import type { GeneralReply, OrderClear, Personality, Side, StandingOrders } from '../game/types.js'
 import { dispatchDecisionOrder, deterministicOrder, type DecisionOrder } from './decision-orders.js'
 import { openAiStructured } from './openai.js'
+import { isAdviceQuestion, orderAdvice } from './order-advice.js'
 import { readback, type ReadbackContext } from './order-readback.js'
 
 export { readback } from './order-readback.js'
@@ -245,7 +246,6 @@ function planContext(state: ScoutField, side: Side, patch: StandingOrders, clear
     phase: field.phase,
     composition: field.own.composition,
     previous,
-    secondsUntilWave: Math.max(0, Math.ceil((field.nextWaveAt - field.tick) / TICK_RATE)),
   }
   return { merged, context }
 }
@@ -289,10 +289,11 @@ function groundedReply(input: unknown, state: ScoutField, side: Side, mode: 'pla
 function replyFromDecision(result: DecisionOrder, state: ScoutField, side: Side): GeneralReply {
   if (result.intent === 'order') {
     const { merged, context } = planContext(state, side, result.orders, result.clear)
+    const confirmation = readback(merged, context)
     return {
       orders: result.orders,
       ...(result.clear ? { clear: result.clear } : {}),
-      message: readback(merged, context),
+      message: result.notice ? `${result.notice} ${confirmation}` : confirmation,
     }
   }
   if (result.intent === 'scout') return { message: focusedScoutReport(state, side, result.scoutFocus) }
@@ -415,11 +416,12 @@ export async function orderWithProvider(
   config: GeneralConfig = process.env,
   deps: GeneralDeps = {},
 ) {
+  const apiKey = providerKey(provider, config)
+  if (!apiKey) throw new Error('The general is disabled.')
+  if (isAdviceQuestion(text)) return { message: orderAdvice(state, side) }
   if (provider === 'anthropic') {
     return anthropicDispatch(state, side, 'player', config.ANTHROPIC_GENERAL_MODEL?.trim() || defaultModel, text, config, personality, deps)
   }
-  const apiKey = providerKey(provider, config)
-  if (!apiKey) throw new Error('The general is disabled.')
   if (config.OPENAI_GENERAL_MODE?.trim().toLowerCase() === 'decisions') {
     reserveModelCall(config)
     const request = { text, personality, field: generalSnapshot(state, side) }

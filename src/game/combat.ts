@@ -20,9 +20,10 @@ import {
   unitCost,
   unitStructureDamage,
 } from './catalog.js'
-import { awardUnitDeathXp, clearHeroStatuses, grantHeroXp, heroBountyGold, heroKillXp, heroRespawnTicks, isHeroTaunting } from './heroes.js'
+import { awardUnitDeathXp, clearHeroStatuses, grantHeroXp, heroBountyGold, heroKillXp, heroRespawnTicks, heroShutdownGold, isHeroTaunting } from './heroes.js'
 import { finishGame } from './outcome.js'
 import type { GameState, Hero, Keep, Side, Turret, Unit } from './types.js'
+import { WARDEN_BLESSING_DAMAGE, blessed, damageWarden, wardenAlive } from './warden.js'
 
 const RAM_STRUCTURE_DAMAGE = 1.25
 const SAPPER_STRUCTURE_DAMAGE = 1.25
@@ -63,12 +64,34 @@ interface CombatContext {
 }
 
 type DamageIntent = {
-  target: StructureTarget | { type: 'unit'; unit: Unit } | { type: 'hero'; hero: Hero }
+  target: StructureTarget | { type: 'unit'; unit: Unit } | { type: 'hero'; hero: Hero } | { type: 'warden' }
   amount: number
   sourceSide: Side
   slowUntil?: number
+  /** What dealt it, for the death recap; see HurtEntry. */
+  source?: string
 }
 export type HeroDamageIntent = DamageIntent
+
+const HURT_WINDOW = 10 * TICK_RATE
+/** Adds a hit to the hero's recent-damage log, merging repeat hits from one source within a second. */
+function logHurt(state: GameState, hero: Hero, source: string, amount: number) {
+  const log = (hero.hurtLog ?? []).filter(entry => state.tick - entry.tick <= HURT_WINDOW)
+  const last = log.findLast(entry => entry.source === source)
+  if (last && state.tick - last.tick < TICK_RATE) last.amount = quantize(last.amount + amount)
+  else log.push({ source, amount: quantize(amount), tick: state.tick })
+  hero.hurtLog = log.slice(-24)
+}
+
+function deathRecap(state: GameState, hero: Hero) {
+  const totals = new Map<string, number>()
+  for (const entry of hero.hurtLog ?? []) {
+    if (state.tick - entry.tick > HURT_WINDOW) continue
+    totals.set(entry.source, (totals.get(entry.source) ?? 0) + entry.amount)
+  }
+  return [...totals].map(([source, amount]) => ({ source, amount: Math.round(amount), tick: state.tick }))
+    .sort((a, b) => b.amount - a.amount || a.source.localeCompare(b.source)).slice(0, 5)
+}
 
 type UnitHealIntent = { unit: Unit; amount: number }
 
@@ -89,7 +112,7 @@ const liveEnemyHero = (state: GameState, side: Side) => {
 const heroTitle = (hero: Hero) => `${hero.kind[0].toUpperCase()}${hero.kind.slice(1)} hero`
 
 function weaponsMultiplier(state: GameState, side: Side) {
-  return 1 + WEAPONS_STEP * state.players[side].weapons
+  return (1 + WEAPONS_STEP * state.players[side].weapons) * (blessed(state, side) ? 1 + WARDEN_BLESSING_DAMAGE : 1)
 }
 
 function rallyActive(state: GameState, unit: Unit) {
@@ -297,7 +320,7 @@ function addUnitDamage(state: GameState, damage: DamageIntent[], attacker: Unit,
 
 function addHeroDamage(state: GameState, damage: DamageIntent[], attacker: Unit, target: Hero, scale = 1) {
   const amount = quantize(unitDamageAgainstHero(state, attacker) * scale)
-  if (amount > 0) damage.push({ target: { type: 'hero', hero: target }, amount, sourceSide: attacker.side })
+  if (amount > 0) damage.push({ target: { type: 'hero', hero: target }, amount, sourceSide: attacker.side, source: `unit:${attacker.kind}` })
 }
 
 function heroTargetForUnit(state: GameState, unit: Unit) {
@@ -449,6 +472,7 @@ function collectTurretActions(state: GameState, context: CombatContext, damage: 
         amount,
         sourceSide: side,
         slowUntil: target.type === 'unit' && turret.kind === 'frost' ? state.tick + FROST_SLOW_TICKS + (turret.tier - 1) * 5 : undefined,
+        source: `turret:${turret.kind}`,
       })
       if (turret.kind === 'mortar') {
         for (const splash of enemies) {
@@ -459,7 +483,7 @@ function collectTurretActions(state: GameState, context: CombatContext, damage: 
         const splashHero = liveEnemyHero(state, side)
         if (splashHero && (target.type !== 'hero' || splashHero !== target.hero)
           && pointDistance(splashHero.x, splashHero.z, centerX, centerZ) <= MORTAR_SPLASH_RADIUS + EPSILON) {
-          damage.push({ target: { type: 'hero', hero: splashHero }, amount: quantize(amount * MORTAR_SPLASH_DAMAGE), sourceSide: side })
+          damage.push({ target: { type: 'hero', hero: splashHero }, amount: quantize(amount * MORTAR_SPLASH_DAMAGE), sourceSide: side, source: `turret:${turret.kind}` })
         }
       }
       turret.strike = { x: centerX, z: centerZ, tick: state.tick }
@@ -483,7 +507,7 @@ function collectEffectActions(state: GameState, context: CombatContext, damage: 
       const gap = pointDistance(hero.x, hero.z, x, 0)
       if (gap <= BOMBARD_RADIUS + EPSILON) {
         const falloff = 1 - .45 * gap / BOMBARD_RADIUS
-        damage.push({ target: { type: 'hero', hero }, amount: quantize(BOMBARD_DAMAGE * falloff), sourceSide: effect.side })
+        damage.push({ target: { type: 'hero', hero }, amount: quantize(BOMBARD_DAMAGE * falloff), sourceSide: effect.side, source: 'bombard' })
       }
     }
     const bombardDamage = isEndgame(state.phase) ? ENDGAME_BOMBARD_STRUCTURE_DAMAGE : BOMBARD_STRUCTURE_DAMAGE
@@ -530,8 +554,11 @@ function creditHeroKill(
   victimLevel: number,
   damageBySide: Map<Side, number> | undefined,
   pendingKillXp: Array<{ side: Side; amount: number }>,
+  /** Streaks as they stood before this tick's deaths, and the heroes dying in it (trade kills). */
+  streakBefore: ReadonlyMap<Hero, number>,
+  dying: ReadonlySet<Hero>,
 ) {
-  if (!damageBySide) return 0
+  if (!damageBySide) return { bounty: 0, shutdown: 0, streak: 0 }
   let credit: Side | null = null
   let best = 0
   for (const side of SIDES) {
@@ -541,13 +568,18 @@ function creditHeroKill(
       credit = side
     }
   }
-  if (credit === null || credit === hero.side) return 0
+  if (credit === null || credit === hero.side) return { bounty: 0, shutdown: 0, streak: 0 }
   const player = state.players[credit]
-  const bounty = heroBountyGold(victimLevel)
+  const shutdown = heroShutdownGold(streakBefore.get(hero))
+  const bounty = heroBountyGold(victimLevel) + shutdown
   player.stats.kills += 1
   player.gold = quantize(player.gold + bounty)
   pendingKillXp.push({ side: credit, amount: heroKillXp(victimLevel) })
-  return bounty
+  // A hero that dies in the same instant gets no streak for the trade.
+  const killer = state.heroes?.[credit]
+  const streak = killer && !dying.has(killer) ? (streakBefore.get(killer) ?? 0) + 1 : 0
+  if (killer && streak) killer.streak = streak
+  return { bounty, shutdown, streak }
 }
 
 function resolveDamage(
@@ -565,6 +597,7 @@ function resolveDamage(
   const damageByKeep = new Map<Keep, number>()
   const slowByUnit = new Map<Unit, number>()
   const healingByUnit = new Map<Unit, number>()
+  const damageToWarden = new Map<Side, number>()
   const heroWasAlive = new Map<Hero, boolean>((state.heroes ?? []).map(hero => [hero, hero.hp > EPSILON]))
 
   for (const intent of damage) {
@@ -573,6 +606,9 @@ function resolveDamage(
       if (intent.slowUntil !== undefined) slowByUnit.set(intent.target.unit, Math.max(slowByUnit.get(intent.target.unit) ?? 0, intent.slowUntil))
     } else if (intent.target.type === 'hero') {
       addDamage(damageByHero, intent.target.hero, intent.sourceSide, intent.amount)
+      if (intent.source && intent.amount > 0 && intent.target.hero.hp > EPSILON) logHurt(state, intent.target.hero, intent.source, intent.amount)
+    } else if (intent.target.type === 'warden') {
+      damageToWarden.set(intent.sourceSide, (damageToWarden.get(intent.sourceSide) ?? 0) + intent.amount)
     } else if (intent.target.type === 'turret') {
       damageByTurret.set(intent.target.turret, (damageByTurret.get(intent.target.turret) ?? 0) + intent.amount)
     } else {
@@ -611,6 +647,8 @@ function resolveDamage(
     }
   }
 
+  if (damageToWarden.size) damageWarden(state, damageToWarden)
+
   for (const side of SIDES) {
     for (const turret of state.turrets[side]) {
       const total = damageByTurret.get(turret) ?? 0
@@ -631,11 +669,16 @@ function resolveDamage(
 
   const heroLevels = new Map<Hero, number>((state.heroes ?? []).map(hero => [hero, hero.level]))
   const pendingKillXp: Array<{ side: Side; amount: number }> = []
+  const dying = new Set((state.heroes ?? []).filter(hero => heroWasAlive.get(hero) && hero.hp <= EPSILON))
+  const streakBefore = new Map<Hero, number>((state.heroes ?? []).map(hero => [hero, hero.streak ?? 0]))
   for (const hero of state.heroes ?? []) {
-    if (!heroWasAlive.get(hero) || hero.hp > EPSILON) continue
+    if (!dying.has(hero)) continue
     const victimLevel = heroLevels.get(hero) ?? hero.level
     hero.hp = 0
-    const bounty = creditHeroKill(state, hero, victimLevel, damageByHero.get(hero), pendingKillXp)
+    const { bounty, shutdown, streak } = creditHeroKill(state, hero, victimLevel, damageByHero.get(hero), pendingKillXp, streakBefore, dying)
+    delete hero.streak
+    hero.deathRecap = deathRecap(state, hero)
+    delete hero.hurtLog
     hero.respawnAt = state.tick + heroRespawnTicks(victimLevel)
     hero.destination = { x: hero.x, z: hero.z }
     delete hero.pendingCast
@@ -646,6 +689,9 @@ function resolveDamage(
     clearHeroStatuses(hero)
     delete hero.strike
     emit(state, 'heroDown', bounty > 0 ? `${heroTitle(hero)} slain (+${bounty}g)` : `${heroTitle(hero)} falls`, hero.side, hero.x, hero.z)
+    const downed = state.events[state.events.length - 1]
+    if (streak) downed.streak = streak
+    if (shutdown) downed.shutdown = shutdown
   }
   for (const reward of pendingKillXp) {
     const killerHero = state.heroes?.[reward.side]
@@ -657,7 +703,9 @@ function resolveDamage(
     if (hero.hp <= 0 || !focus) continue
     const deadFocus = focus.type === 'hero'
       ? (state.heroes?.[otherSide(hero.side)].hp ?? 0) <= 0
-      : !state.units.some(unit => unit.id === focus.id && unit.hp > 0)
+      : focus.type === 'warden'
+        ? !wardenAlive(state.warden)
+        : !state.units.some(unit => unit.id === focus.id && unit.hp > 0)
     if (deadFocus) {
       delete hero.focus
       hero.destination = { x: hero.x, z: hero.z }

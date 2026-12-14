@@ -6,7 +6,10 @@ import {
   cooldownFraction,
   detectDashTrail,
   diffDamageNumbers,
+  endMessage,
   formatFeedEvent,
+  keepAlertLevel,
+  turretFallToast,
   heroSpawnPoint,
   updateEnemyGhost,
   windupProgress,
@@ -216,7 +219,11 @@ test('formatFeedEvent formats own and enemy heroDown events cleanly and preserve
   // Non-heroDown events stay intact.
   assert.deepEqual(
     formatFeedEvent({ kind: 'turretDown', side: 1, text: 'Outer Arrow turret falls' }, view),
-    { text: 'Rival · Outer Arrow turret falls', tone: 'critical' },
+    { text: 'Enemy Outer Arrow turret destroyed', tone: 'positive' },
+  )
+  assert.deepEqual(
+    formatFeedEvent({ kind: 'turretDown', side: 0, text: 'Outer Arrow turret falls' }, view),
+    { text: 'Your Outer Arrow turret fell', tone: 'critical' },
   )
   assert.deepEqual(
     formatFeedEvent({ kind: 'phase', text: 'Midgame' }, view),
@@ -224,7 +231,31 @@ test('formatFeedEvent formats own and enemy heroDown events cleanly and preserve
   )
 })
 
+test('victory events read from the viewing side', () => {
+  const win = { kind: 'victory' as const, side: 0 as const, text: 'The enemy Keep has fallen' }
+  assert.deepEqual(formatFeedEvent(win, { side: 0, heroes: null }), { text: 'The enemy Keep has fallen', tone: 'positive' })
+  assert.deepEqual(formatFeedEvent(win, { side: 1, heroes: null }), { text: 'Your Keep has fallen', tone: 'critical' })
+  assert.equal(endMessage({ side: 0, text: 'Decided by total damage to the enemy Keep' }, 1), 'Decided by total damage to your Keep')
+  assert.equal(endMessage({ side: undefined, text: 'Both Keeps fall together' }, 1), 'Both Keeps fall together')
+  assert.equal(endMessage({ side: 0, text: 'The opponent left the match' }, 0), 'The opponent left the match')
+})
+
 test('heroSpawnPoint matches each side gate spawn coordinate', () => {
   assert.deepEqual(heroSpawnPoint(0), { x: -55, z: 0 })
   assert.deepEqual(heroSpawnPoint(1), { x: 55, z: 0 })
+})
+
+test('own fallen turret toasts with a rebuild hint outside endgame', () => {
+  const own = { kind: 'turretDown' as const, side: 0 as const, text: 'Outer Arrow turret falls' }
+  assert.equal(turretFallToast(own, { side: 0, phase: 'mid' }), 'Your Outer turret fell — rebuild it in Defenses once the lane is clear')
+  assert.equal(turretFallToast(own, { side: 0, phase: 'overtime' }), 'Your Outer turret fell')
+  assert.equal(turretFallToast({ ...own, side: 1 }, { side: 0, phase: 'mid' }), null)
+})
+
+test('keep alerts fire once per level crossed', () => {
+  assert.equal(keepAlertLevel(80, 100, 100), null)
+  assert.equal(keepAlertLevel(74, 100, 100), 75)
+  assert.equal(keepAlertLevel(74, 100, 75), null)
+  assert.equal(keepAlertLevel(49, 100, 75), 50)
+  assert.equal(keepAlertLevel(10, 100, 100), 25)
 })

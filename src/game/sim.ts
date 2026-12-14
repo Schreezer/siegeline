@@ -5,10 +5,11 @@ import {
   turretSafe, turretUpgradeCost, unitCost, upgradeCost, waveSlots, waveTicks,
 } from './catalog.js'
 import { stepCombat } from './combat.js'
-import { HERO_MAX_LEVEL, HERO_XP_THRESHOLDS, applyHeroCommand, createHero, heroMaxHp, stepHeroes } from './heroes.js'
+import { createWarden } from './warden.js'
+import { HERO_GEAR, HERO_MAX_LEVEL, HERO_XP_THRESHOLDS, applyHeroCommand, createHero, gearRank, heroMaxHp, stepHeroes } from './heroes.js'
 import { activatePendingOrders, pushUndo, restoreUndo, snapshotOrders, stagePendingOrders } from './orders.js'
 import { finishByDamage } from './outcome.js'
-import type { Ability, CommandResult, Composition, GameState, HeroKind, Pair, Player, Purchase, Side, Tier, Turret, TurretSlot, UnitKind } from './types.js'
+import type { Ability, CommandResult, Composition, GameState, HeroGearRanks, HeroKind, Pair, Player, Purchase, Side, Tier, Turret, TurretSlot, UnitKind } from './types.js'
 import { isCommand } from './validate.js'
 import { visibleEnemies } from './vision.js'
 
@@ -36,11 +37,15 @@ export function createGame(settings: { heroes?: boolean; heroClasses?: Pair<Hero
     turrets: [[createTurret(0, 0), createTurret(0, 1), createTurret(0, 2)], [createTurret(1, 0), createTurret(1, 1), createTurret(1, 2)]],
     heroes: settings.heroes ? [createHero(0, heroClasses[0]), createHero(1, heroClasses[1])] : null,
     heroZones: [],
+    warden: settings.heroes ? createWarden() : null,
     units: [], events: [], effects: [], nextId: 1, nextVisibleEventId: [1, 1],
   }
 }
 export function normalizeGame(state: GameState): GameState {
   if (!Array.isArray(state.heroZones)) state.heroZones = []
+  if (state.heroes && !state.warden) state.warden = createWarden()
+  if (!state.heroes) state.warden = null
+  if (state.warden && !Array.isArray(state.warden.claims)) state.warden.claims = [0, 0]
   for (const player of state.players) {
     if (!Array.isArray(player.undoStack)) player.undoStack = player.undoOrders ? [player.undoOrders] : []
     player.undoOrders = player.undoStack[player.undoStack.length - 1] ?? null
@@ -60,7 +65,18 @@ export function normalizeGame(state: GameState): GameState {
       if (typeof hero.xp !== 'number' || !Number.isFinite(hero.xp) || hero.xp < 0) {
         hero.xp = HERO_XP_THRESHOLDS[hero.level - 1]
       }
-      const expectedMaxHp = heroMaxHp(hero.kind, hero.level)
+      // Heroes saved before skill ranks existed get the points their level earned.
+      if (hero.ranks === undefined && hero.points === undefined && hero.level > 1) {
+        hero.points = hero.level - 1
+        hero.pointSince = state.tick
+      }
+      if (hero.ranks !== undefined && !(Array.isArray(hero.ranks) && hero.ranks.length === 3 && hero.ranks.every(rank => Number.isInteger(rank) && rank >= 1 && rank <= 4))) delete hero.ranks
+      if (hero.points !== undefined && !(Number.isInteger(hero.points) && hero.points > 0 && hero.points < HERO_MAX_LEVEL)) { delete hero.points; delete hero.pointSince }
+      if (hero.gear !== undefined) {
+        const gear = typeof hero.gear === 'object' && hero.gear !== null ? hero.gear : {}
+        hero.gear = Object.fromEntries(HERO_GEAR.map(item => [item, gearRank({ gear }, item)]).filter(([, rank]) => rank)) as HeroGearRanks
+      }
+      const expectedMaxHp = heroMaxHp(hero.kind, hero.level, hero.gear)
       if (typeof hero.maxHp !== 'number' || !Number.isFinite(hero.maxHp) || hero.maxHp !== expectedMaxHp) {
         const prevMaxHp = typeof hero.maxHp === 'number' && Number.isFinite(hero.maxHp) && hero.maxHp > 0 ? hero.maxHp : expectedMaxHp
         const delta = expectedMaxHp - prevMaxHp
@@ -218,7 +234,7 @@ function ability(state: GameState, side: Side, kind: Ability, x?: number, slot?:
 }
 export function applyCommand(state: GameState, side: Side, command: unknown): CommandResult {
   if (state.winner !== null) return reject('The match is over.')
-  if (!isCommand(command)) return reject('Invalid order.')
+  if (!isCommand(command)) return reject('Invalid order. If the game was just updated, refresh the page.')
   const player = state.players[side]
   switch (command.type) {
     case 'hero-move':
@@ -226,6 +242,9 @@ export function applyCommand(state: GameState, side: Side, command: unknown): Co
     case 'hero-attack':
     case 'hero-skill':
     case 'hero-recall':
+    case 'hero-gear':
+    case 'hero-rank':
+    case 'hero-flash':
       return applyHeroCommand(state, side, command)
     case 'composition': {
       const error = compositionError(player, command.composition)

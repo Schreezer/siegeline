@@ -1,18 +1,21 @@
 import { UNIT, UNIT_KINDS, waveSlots } from '../game/catalog.js'
 import { counterUnit } from '../game/counters.js'
+import { unitLabel } from '../game/scout.js'
 import type { Composition, OrderClear, Personality, StandingOrders, Tier, UnitKind } from '../game/types.js'
 import { normalizeOrder, type OrderField } from './order-candidates.js'
 
 export interface IntentPlan {
   orders: StandingOrders
   clear?: OrderClear[]
+  notice?: string
 }
 
 const ALIASES: Record<string, UnitKind> = {
   footman: 'footman', footmen: 'footman', archer: 'archer', archers: 'archer',
   shieldbearer: 'shieldbearer', shieldbearers: 'shieldbearer', cavalry: 'cavalry',
+  horseman: 'cavalry', horsemen: 'cavalry',
   mage: 'mage', mages: 'mage', healer: 'healer', healers: 'healer',
-  sapper: 'sapper', sappers: 'sapper', ram: 'ram', rams: 'ram',
+  sapper: 'sapper', sappers: 'sapper', ram: 'ram', rams: 'ram', 'siege ram': 'ram', 'siege rams': 'ram',
 }
 
 const QUESTION = /^(?:what|where|when|how|which|who|why|are|is|do|does|did|can|could|should|would|will)\b/
@@ -31,7 +34,7 @@ const PATTERNS = {
   eco: /\b(?:eco|econom\w*|greed\w*|farm\w*|mine|gold|income)\b/,
   siege: /\bsiege (?:their|the|enemy) (?:towers?|turrets?|keep|structures?)\b|\b(?:break|push) through\b|\bpush (?:the|their) (?:towers?|turrets?|keep)\b/,
   save: /\b(?:save|hoard|bank|conserve|stockpile)\b.*\bgold\b|\bgold\b.*\b(?:save|hoard|bank|conserve|stockpile)\b/,
-  counter: /\bcounter(?:ing|s)?\b/,
+  counter: /\bcounter(?:ing|s)?\s+(?:their |the (?:enemy )?|enemy |those )?((?:siege )?\w+)\b/,
 }
 
 function available(kind: UnitKind, keep: Tier) {
@@ -145,19 +148,10 @@ function savePlan(keep: Tier, personality: Personality): StandingOrders {
   return orders
 }
 
-function counterTarget(text: string): UnitKind | undefined {
-  const words = normalizeOrder(text).split(/\s+/)
-  const start = words.findIndex(word => word.startsWith('counter'))
-  if (start < 0) return
-  for (const word of words.slice(start + 1)) {
-    const kind = ALIASES[word] ?? ALIASES[word.replace(/s$/, '')]
-    if (kind) return kind
-  }
-}
-
-function counterPlan(target: UnitKind, keep: Tier, personality: Personality): StandingOrders {
+function counterPlan(target: UnitKind, field: OrderField, personality: Personality): IntentPlan {
+  const keep = field.own.keep
   const kind = counterUnit(target, keep)
-  const count = Math.min(personality === 'aggressive' ? 3 : 2, Math.max(1, Math.floor(waveSlots(keep) / (UNIT[kind].slots * 2))))
+  const count = Math.ceil(waveSlots(keep) / (2 * UNIT[kind].slots))
   const desired: Composition = { [kind]: count }
   if (kind !== 'archer') desired.archer = 2
   if (kind !== 'footman') desired.footman = 1
@@ -169,7 +163,11 @@ function counterPlan(target: UnitKind, keep: Tier, personality: Personality): St
   }
   if (personality !== 'aggressive') orders.releaseAt = 2
   if (personality === 'economist') orders.buyQueue = mine()
-  return orders
+  const sightings = field.enemy?.units
+  if (sightings && !sightings[target]) {
+    return { orders, notice: `No ${unitLabel(target, 2)} in sight. Drafting ${count} ${unitLabel(kind, count)} in case.` }
+  }
+  return { orders }
 }
 
 const POLITE = '(?:please\\s+)?'
@@ -180,6 +178,13 @@ function clearPlan(text: string): IntentPlan | undefined {
   if (new RegExp(`^${POLITE}(?:clear|empty|drop|remove) (?:the |our )?(?:buy |purchase )?queue$`).test(text)) return { orders: { buyQueue: [] } }
   if (new RegExp(`^${POLITE}(?:drop|clear|remove) (?:all |the |our )?(?:standing )?(?:rules|conditions)$`).test(text)) return { orders: { conditions: [] } }
   if (new RegExp(`^${POLITE}(?:drop|clear|remove) (?:the |our )?rebuild (?:list|queue)$`).test(text)) return { orders: { rebuild: [] } }
+}
+
+// Units keep the stance they deployed with, so a march order alone strands
+// formations already held at midfield; releaseAt 1 sends them straight away.
+function marching(plan: IntentPlan | undefined): IntentPlan | undefined {
+  if (plan && !plan.clear && plan.orders.posture === 'march' && plan.orders.releaseAt === undefined) plan.orders.releaseAt = 1
+  return plan
 }
 
 export function intentOrder(text: string, field: OrderField, personality: Personality): IntentPlan | undefined {
@@ -193,24 +198,21 @@ export function intentOrder(text: string, field: OrderField, personality: Person
 
   // "Counter their archers" names an enemy unit on purpose; everything else
   // that names something concrete is a specific order, not a vague one.
-  const remainder = request
-    .replace(/\bcounter\w*\s+(?:their |the |enemy |those )?\w+/, '')
-    .replace(PATTERNS.siege, '')
+  const counter = PATTERNS.counter.exec(request)
+  const target = counter && Object.hasOwn(ALIASES, counter[1]) ? ALIASES[counter[1]] : undefined
+  const remainder = (target ? request.replace(PATTERNS.counter, '') : request).replace(PATTERNS.siege, '')
   if (SPECIFIC.test(remainder)) return
+  if (target) return marching(counterPlan(target, field, personality))
 
   const keep = field.own.keep
   const eco = PATTERNS.eco.test(request)
   const turtle = PATTERNS.turtle.test(request)
   const aggressive = PATTERNS.aggressive.test(request)
 
-  if (PATTERNS.counter.test(request)) {
-    const target = counterTarget(request)
-    if (target) return { orders: counterPlan(target, keep, personality) }
-  }
-  if (PATTERNS.allIn.test(request)) return { orders: allInPlan(keep, personality) }
+  if (PATTERNS.allIn.test(request)) return marching({ orders: allInPlan(keep, personality) })
   if (PATTERNS.save.test(request)) return { orders: savePlan(keep, personality) }
   if (turtle) return { orders: turtlePlan(keep, personality, eco) }
   if (eco) return { orders: ecoPlan(keep, personality) }
-  if (PATTERNS.siege.test(request)) return { orders: siegePlan(keep, personality) }
-  if (aggressive) return { orders: pushPlan(keep, personality) }
+  if (PATTERNS.siege.test(request)) return marching({ orders: siegePlan(keep, personality) })
+  if (aggressive) return marching({ orders: pushPlan(keep, personality) })
 }

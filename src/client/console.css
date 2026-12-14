@@ -235,6 +235,22 @@
   transition: width .18s ease;
 }
 
+.slc-slotmeter.is-empty {
+  height: 9px;
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, .13) 0 6px, rgba(255, 255, 255, .04) 6px 9px);
+}
+
+.slc-nudge {
+  margin: -2px 0 8px;
+  color: var(--slc-ember);
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.slc-nudge[hidden] {
+  display: none;
+}
+
 .slc-army-numbers {
   display: flex;
   gap: 10px;
@@ -702,10 +718,15 @@
   line-height: 1.4;
 }
 
+.slc-readback.is-stale {
+  color: var(--slc-muted, var(--slc-ink));
+  opacity: .6;
+}
+
 .slc-aiform {
   position: relative;
   display: grid;
-  grid-template-columns: 104px minmax(0, 1fr);
+  grid-template-columns: minmax(104px, max-content) minmax(0, 1fr);
   gap: 7px;
 }
 
@@ -1058,15 +1079,39 @@
     white-space: normal;
   }
 
+  /* The personality select sizes to its longest option and shares a row with
+     the actions; on narrow screens the row wraps rather than clipping it. */
   .slc-aiform {
     grid-column: 2;
     grid-row: 1 / 4;
-    grid-template-columns: 82px minmax(0, 1fr);
+    display: flex;
+    flex-wrap: wrap;
+    align-content: start;
     align-self: stretch;
+    gap: 6px;
+  }
+
+  .slc-aiform select {
+    flex: 1 0 auto;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .slc-aiform textarea {
+    order: 1;
+    flex: 1 1 100%;
+    min-width: 0;
     min-height: 42px;
+  }
+
+  .slc-aiactions {
+    flex: 999 1 170px;
+    display: flex;
+    gap: 5px;
+  }
+
+  .slc-aiactions button {
+    flex: 1 1 auto;
   }
 
   .slc-orderlines {
@@ -1164,38 +1209,16 @@
     white-space: nowrap;
   }
 
-  .slc-aiform {
-    grid-template-columns: minmax(88px, 104px) minmax(0, 1fr);
-    grid-template-rows: auto auto;
-    gap: 6px;
-  }
-
   .slc-aiform select {
-    grid-column: 1;
-    grid-row: 1;
     height: 40px;
-    min-width: 0;
   }
 
   .slc-aiform textarea {
-    grid-column: 1 / -1;
-    grid-row: 2;
     min-height: 46px;
     max-height: 66px;
   }
 
-  .slc-aiactions {
-    grid-column: 2;
-    grid-row: 1;
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: stretch;
-    gap: 5px;
-  }
-
   .slc-aiactions button {
-    flex: 1 1 auto;
     min-height: 40px;
     padding: 3px 6px;
     font-size: 9px;
@@ -1252,7 +1275,8 @@
   .slc-swapbuttons button,
   .slc-ability,
   .slc-posture button,
-  .slc-suggest {
+  .slc-suggest,
+  .slc-aiform select {
     min-height: 40px;
   }
 
@@ -1282,3 +1306,80 @@
     white-space: normal;
   }
 }
+
+/* iOS Safari zooms the page into any focused field under 16px. The global
+   touch rule in style.css loses to `.slc select, .slc textarea { font: inherit }`,
+   so the General panel restates it at matching specificity. */
+@media (pointer: coarse) {
+  .slc select,
+  .slc textarea {
+    font-size: 16px;
+  }
+}
+
+.slc-turret.is-destroyed .slc-turretstate {
+  white-space: normal;
+  line-height: 1.3;
+}
+
+/* Landscape phones place these in phone.css; elsewhere they do not exist. */
+.slc-sheet { display: contents; }
+.slc-close { display: none; }
+.slc-glance { display: none; }
+
+/* Unit badges and ability icons (army-icons.ts). */
+.slc-unithead { align-items: center; }
+.slc-unitbadge {
+  position: relative;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-right: 8px;
+  color: #bff3dc;
+  border: 1px solid rgba(128, 203, 173, .45);
+  border-radius: 8px;
+  background: radial-gradient(circle at 35% 30%, #2f6152, #142a24);
+  box-shadow: inset 0 1px 0 #ffffff1a;
+}
+.slc-unitbadge svg { width: 20px; height: 20px; }
+.slc-unitkey {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  min-width: 13px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: #0b0908;
+  border: 1px solid #ffffff2a;
+  color: #ffd695;
+  font: 700 8px/12px var(--slc-mono);
+  text-align: center;
+}
+.slc-unit.is-locked .slc-unitbadge { filter: grayscale(1) brightness(.6); }
+.slc-unithead { display: flex; }
+.slc-unitidentity { flex: 1; min-width: 0; }
+.slc-ability { position: relative; overflow: hidden; }
+.slc-abilityart {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  color: #ffe0a6;
+  border-radius: 6px;
+  background: radial-gradient(circle at 35% 30%, #6a4a22, #2a1c0e);
+  border: 1px solid #e6b97766;
+  overflow: hidden;
+}
+.slc-abilityart svg { width: 16px; height: 16px; }
+.slc-ability.is-cooling .slc-abilityart { filter: grayscale(.7) brightness(.7); }
+.slc-ability.is-cooling .slc-abilityart::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: conic-gradient(rgba(10, 8, 7, .78) calc(var(--cd, 0) * 360deg), transparent 0);
+}
+.slc-ability:not(.is-cooling):not([aria-disabled="true"]) .slc-abilityart { box-shadow: 0 0 8px #e6b97755; }

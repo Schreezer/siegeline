@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { UNIT, compositionSlots, waveSlots } from '../src/game/catalog.js'
+import { UNIT, UNIT_KINDS, compositionSlots, waveSlots } from '../src/game/catalog.js'
+import { counterUnit } from '../src/game/counters.js'
 import { createGame } from '../src/game/sim.js'
 import { isStandingOrders } from '../src/game/validate.js'
 import type { Composition, Personality, Tier, UnitKind } from '../src/game/types.js'
@@ -87,13 +88,29 @@ test('economist buys mines first while cautious keeps a reserve', () => {
 
 test('counter intents use the counter table and fall back to unlocked units', () => {
   const keepTwo = intentOrder('Counter their archers.', field(2), 'cautious')
-  assert.equal(keepTwo?.orders.composition?.cavalry, 2)
+  assert.equal(keepTwo?.orders.composition?.cavalry, 3)
   const keepOne = intentOrder('Counter their archers.', field(1), 'cautious')
   assert.equal(keepOne?.orders.composition?.cavalry, undefined)
   assert.ok((keepOne?.orders.composition?.shieldbearer ?? 0) > 0)
   assert.ok((intentOrder('Counter their mages.', field(2), 'aggressive')?.orders.composition?.cavalry ?? 0) > 0)
   assert.ok((intentOrder('Counter their cavalry.', field(1), 'cautious')?.orders.composition?.shieldbearer ?? 0) > 0)
   assert.ok((intentOrder('Counter their shieldbearers.', field(1), 'cautious')?.orders.composition?.sapper ?? 0) > 0)
+})
+
+test('named counters use at least half the available slots for the counter unit', () => {
+  for (const keep of [1, 2, 3] as const) {
+    const snapshot = field(keep)
+    for (const personality of personalities) {
+      for (const target of UNIT_KINDS) {
+        const plan = intentOrder(`Counter their ${UNIT[target].name}.`, snapshot, personality)
+        const draft = plan?.orders.composition
+        assert.ok(draft, `${target} / ${personality} / Keep ${keep}`)
+        assert.equal(compositionSlots(draft), waveSlots(keep))
+        const unit = counterUnit(target, keep)
+        assert.ok((draft[unit] ?? 0) * UNIT[unit].slots >= waveSlots(keep) / 2, `${unit} / ${personality} / Keep ${keep}`)
+      }
+    }
+  }
 })
 
 test('siege intents field sappers and add a ram at Keep III', () => {
@@ -143,4 +160,13 @@ test('questions, unsupported actions and explicit orders never become vague plan
   ]) {
     assert.equal(intentOrder(text, field(1), 'cautious'), undefined, text)
   }
+})
+
+test('a marching push also releases formations already held at midfield', () => {
+  const plan = intentOrder('release everything and push to their keep', field(1), 'aggressive')
+  assert.equal(plan?.orders.posture, 'march')
+  assert.equal(plan?.orders.releaseAt, 1)
+  assert.equal(intentOrder('Go all-in.', field(1), 'cautious')?.orders.releaseAt, 1)
+  assert.equal(intentOrder('Turtle up.', field(1), 'aggressive')?.orders.posture, 'hold')
+  assert.equal(intentOrder('cancel orders', field(1), 'aggressive')?.orders.releaseAt, undefined)
 })

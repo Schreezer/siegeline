@@ -22,8 +22,8 @@ export function createBattleFog(scene: T.Scene) {
           if (i >= count) break;
           gap = min(gap, length(field - sight[i].xy) - sight[i].z);
         }
-        float opacity = 0.67 * smoothstep(-1.4, 2.2, gap);
-        gl_FragColor = vec4(0.053, 0.071, 0.072, opacity);
+        float opacity = 0.72 * smoothstep(-1.4, 2.2, gap);
+        gl_FragColor = vec4(0.019, 0.031, 0.037, opacity);
         #include <colorspace_fragment>
       }`,
   })

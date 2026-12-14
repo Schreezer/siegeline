@@ -11,9 +11,9 @@ npm ci
 npm run dev
 ```
 
-Open **http://localhost:5173**, choose an AI difficulty, and select **Play vs AI**. The five levels are Recruit (Beginner), Scout (Easy), Captain (Normal), Marshal (Hard), and Warlord (Expert). Higher levels react sooner, adapt their formations more often, and use abilities more readily. Without an enabled player general, the rival runs in your browser.
+Open **http://localhost:5173**, choose an AI difficulty, and select **Play vs AI**. The five levels are Recruit (Beginner), Scout (Easy), Captain (Normal), Marshal (Hard), and Warlord (Expert). Higher levels react sooner, adapt their formations more often, and use abilities more readily. Recruit and Scout also pace their spending like beginners and stop at Keep II. A first visit starts on Recruit, and the lobby remembers the level you pick. Without an enabled player general, the rival runs in your browser.
 
-Enable **Heroes** in the lobby and pick a class to fight alongside your army. Leave it unchecked for army-only play. An invite uses the host's mode and lets the guest pick their own hero. Quick matchmaking pairs players who picked the same mode.
+Enable **Heroes** in the lobby and pick a hero card to fight alongside your army. Leave it unchecked for army-only play. An invite uses the host's mode and lets the guest pick their own hero. Quick matchmaking pairs players who picked the same mode.
 
 For a friend on the same local network, run the build and start the game server:
 
@@ -27,6 +27,14 @@ Open the app using the host computer's LAN address on port **8787**. Select **In
 ## Command
 
 Your first match against the AI opens a four-step guide, and the battle waits while it is open. Replay it from the Field guide.
+
+On a desktop or tablet window at least 1100×640, the battlefield fills the screen. Gold, the next wave and the field dispatch sit top-left; the Keeps and clock hang from the top edge; the Army, Keep and Defenses console docks at the bottom; the General and the minimap take the right column. Smaller windows keep the stacked layout, and phones play in landscape (see the [playtest notes](docs/playtest/README.md#phones)).
+
+- **Announcer.** Big moments get a banner and a spoken line: first blood, heroes slain, turrets falling, the first wave, the Warden waking and being claimed, killing sprees, rampages and shutdowns, late game, overtime, sudden death, and either Keep crossing 75, 50 and 25%. Heroes speak too: a line when you pick one in the lobby and a battle cry when an ultimate goes off. All voices are AI-generated (see [CREDITS.md](CREDITS.md)).
+- **Hold Tab** for a scoreboard: your Keep, doctrine, upgrades and turrets against whatever your scouts have seen of the rival's.
+- **Settings** sets master, effects, announcer and music volume, graphics quality (Auto, High or Low, applied on the next load), damage numbers, screen shake and quick cast. Hover a skill, unit card or ability for its stats.
+- **Ranked ladder.** Finished matches move you through Iron, Bronze, Silver, Gold, Platinum and Diamond, four divisions each, 100 LP a division. Beating a stronger AI pays more LP and losing to it costs less; once you outrank a bot, beating it is worth little. Your rank shows in the lobby and the LP swing on the result screen. It is stored in this browser.
+- **After the match**, a report compares both sides (Keep damage, turrets, kills, troops, heroes) and charts both Keeps' health over time, marking turret falls, hero kills and Warden claims.
 
 - **Army** changes the draft for the next wave. The first wave leaves at eight seconds, with a new wave every 15 seconds after that. Each unit occupies slots and costs gold at deployment.
 - **Hold at midfield** stages your formations. **Release** sends them together. Each formation held at midfield reduces passive income by 10%.
@@ -42,7 +50,15 @@ Your first match against the AI opens a four-step guide, and the battle waits wh
 
 Vanguard leads the frontline, Ranger fights from range, Arcanist hits clusters, and Engineer supports fortifications. Right-click or tap open ground to move, or right-click/tap a visible enemy hero or unit to focus-attack them (chasing until in range). You can also hold the arrow keys or click and drag the battlefield while following your hero. Basic attacks fire automatically when not focusing a target. Use **Q**, **W**, **E**, and **R** or the four skill buttons, then click or tap to cast; casting out of range walks into range before firing. Toggle **Quick cast** to cast Q/W/E/R immediately at the cursor.
 
-Press **B** or click **Recall** to channel for 4 seconds and return to your gate (cancelled by damage or new commands). Heroes regenerate rapidly near their Keep, recover slowly after 5 seconds out of combat, respawn at their gate, and gain an 8-second speed boost after respawning or recalling (cleared on dealing or taking damage). Press **F** or use the camera button to toggle follow.
+Press **D** (or the Flash button) to **Flash**: blink up to 4.5 toward the cursor, or along your path, on a 90-second cooldown. Press **B** or click **Recall** to channel for 4 seconds and return to your gate (cancelled by damage or new commands). Heroes regenerate rapidly near their Keep, recover slowly after 5 seconds out of combat, respawn at their gate, and gain an 8-second speed boost after respawning or recalling (cleared on dealing or taking damage). Press **F** or use the camera button to toggle follow.
+
+**Skill ranks.** Each level gives a skill point. Spend it with **Shift+Q/W/E** or the **+** badge above a skill to raise that skill's rank (up to 4): each rank adds 6% skill power and trims the cooldown by 3%. The ultimate ranks up by itself at levels 4, 7 and 10. A point left unspent for 20 seconds goes to your hero's main skill. Skill power no longer grows with level; ranks carry it.
+
+**Gear.** Four item slots sit under the skills: Warblade (+12% attack damage a rank), Bulwark Plate (+10% max health), Striders (+7% move speed) and Runed Sigil (+10% skill power). Each item has three ranks. The shop is open near your gate and while your hero waits to respawn, and gear costs the same gold as your army, so every rank is a smaller wave. The slots glow when the shop is open and you can pay. Captain and harder AIs buy gear too. Recruit never does, and Scout stops at rank I.
+
+**The Warden.** At 3:00 a neutral crystal guardian wakes beside midfield, on the far side of the lane. It ignores heroes until one strikes it, then fires at whoever provoked it, and it heals if they walk away. Right-click it or hit it with skills. The side that finishes it gets 60 gold, 150 hero XP and the Warden's Blessing: 20% more army damage for 90 seconds, shown as a timer under the clock. It wakes again 2:30 after it falls. Its timer is public; its health shows only while it is in sight. Captain and harder AI heroes contest it.
+
+**Streaks.** Each hero kill without dying adds to a streak. A hero on a streak is worth more: killing one with two or more kills pays 40 bonus gold per kill past the first, up to 160. The scoreboard shows both bounties.
 
 Turrets punish dives behind the front line. The Gate turret protects the Keep from direct hero damage until it falls or sudden death starts.
 
@@ -80,7 +96,12 @@ npm run check
 npm test
 npm run balance -- --seeds=8
 npm run balance -- --seeds=8 --heroes
+npx tsx scripts/newcomer.ts --seeds=16
 ```
+
+`scripts/newcomer.ts` plays an idle player and one who follows the in-game hints against the easy bots, to keep Recruit and Scout beatable by beginners.
+
+In the Vite dev server, add `?speed=N` (up to 40) to the URL to run a local vs-AI battle N times faster, which makes overtime and sudden death reachable in a few minutes. Production builds ignore it.
 
 See [CREDITS.md](CREDITS.md) for asset licenses and the [local playtest notes](docs/playtest/README.md) for screenshots and results.
 

@@ -29,6 +29,9 @@ import {
 } from '../game/catalog.js'
 import { heldWaveCount } from '../game/sim.js'
 import { suggestWave, waveLabel } from './suggested-wave.js'
+import { goldNudge } from './treasury.js'
+import { abilityIcon, unitIcon } from './army-icons.js'
+import { replyText, stampReply, type ReplyStamp } from './general-reply.js'
 import { createVoiceInput, type VoiceRecognitionFactory } from './voice.js'
 import type { MatchView } from '../game/protocol.js'
 import type {
@@ -52,11 +55,19 @@ export interface ConsoleActions {
   ask: (text: string, personality: Personality) => boolean
   aim: (ability: Ability) => void
   scout: () => void
+  /** Closes the landscape phone drawer (the close buttons in its headers). */
+  closeDrawer?: () => void
+  /** Shows the reason a denied control refused. */
+  notify?: (message: string) => void
   voiceRecognition: VoiceRecognitionFactory
   voiceSupported: () => boolean
 }
 
 export interface ConsoleHandle {
+  /** Slot meter and gold nudge, always visible on phones; the host places it beside the treasury. */
+  glance: HTMLElement
+  /** Fills the draft with the suggested wave, as the Army panel button does. */
+  suggest: () => void
   update: (view: MatchView, ai: { enabled: boolean; message: string; busy: boolean }, aim: Ability | null) => void
   resetVoice: (clearDraft?: boolean) => void
 }
@@ -150,6 +161,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
       <div class="slc-abilities" data-ref="abilities" aria-label="Abilities"></div>
       <div class="slc-aim" data-ref="aimStatus" aria-live="polite"></div>
     </div>
+    <div class="slc-sheet">
     <div class="slc-top">
       <div class="slc-tabs" role="tablist" aria-label="Console sections">
         ${TABS.map((tab, index) => `<button type="button" class="slc-tab" role="tab" id="slc-tab-${tab.id}" aria-controls="slc-panel-${tab.id}" aria-selected="${index === 0}" data-tab="${tab.id}">${tab.label}</button>`).join('')}
@@ -162,6 +174,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
         <span class="slc-metric"><span>Cost</span><strong data-ref="cost">—</strong></span>
       </div>
       <button type="button" class="slc-scout" data-ref="scout" title="Scout enemy formations (S)">Scout</button>
+      <button type="button" class="slc-close" data-ref="closeArmy" aria-label="Close army panel">×</button>
     </div>
     <div class="slc-body">
       <div class="slc-panels">
@@ -170,6 +183,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
             <div class="slc-slotmeter" aria-hidden="true"><span data-ref="slotFill"></span></div>
             <div class="slc-army-numbers"><span data-ref="slotText">—</span><span data-ref="costText">—</span></div>
           </div>
+          <p class="slc-nudge" data-ref="nudge" role="status" hidden></p>
           <div class="slc-composition" data-ref="compositionStrip" aria-label="Wave composition"></div>
           <div class="slc-suggestrow">
             <span class="slc-nextwave" data-ref="nextWave">Next wave in —</span>
@@ -189,7 +203,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
         </section>
       </div>
       <aside class="slc-ai" aria-label="AI general">
-        <div class="slc-aihead"><h2>General</h2><span data-ref="aiState">—</span></div>
+        <div class="slc-aihead"><h2>General</h2><span data-ref="aiState">—</span><button type="button" class="slc-close" data-ref="closeGeneral" aria-label="Close general panel">×</button></div>
         <div class="slc-readback" data-ref="readback" aria-live="polite">—</div>
         <form class="slc-aiform" data-ref="aiForm">
           <select data-ref="personality" aria-label="General personality">
@@ -212,6 +226,12 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
         </div>
       </aside>
     </div>
+    </div>
+    <div class="slc-glance" data-ref="glance" aria-label="Wave slots">
+      <span class="slc-glancebar" aria-hidden="true"><span data-ref="glanceFill"></span></span>
+      <span class="slc-glancetext" data-ref="glanceText">—</span>
+      <p class="slc-glancenudge" data-ref="glanceNudge" role="status" hidden></p>
+    </div>
     <div class="slc-status" data-ref="status" role="status" aria-live="polite"></div>
   `
   root.append(shell)
@@ -225,6 +245,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     scout: query<HTMLButtonElement>(shell, '[data-ref="scout"]'),
     slotFill: query<HTMLElement>(shell, '[data-ref="slotFill"]'),
     slotText: query<HTMLElement>(shell, '[data-ref="slotText"]'),
+    nudge: query<HTMLElement>(shell, '[data-ref="nudge"]'),
     costText: query<HTMLElement>(shell, '[data-ref="costText"]'),
     compositionStrip: query<HTMLElement>(shell, '[data-ref="compositionStrip"]'),
     nextWave: query<HTMLElement>(shell, '[data-ref="nextWave"]'),
@@ -246,6 +267,12 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     sendOrder: query<HTMLButtonElement>(shell, '[data-ref="sendOrder"]'),
     standingOrders: query<HTMLElement>(shell, '[data-ref="standingOrders"]'),
     pendingOrders: query<HTMLElement>(shell, '[data-ref="pendingOrders"]'),
+    glance: query<HTMLElement>(shell, '[data-ref="glance"]'),
+    glanceFill: query<HTMLElement>(shell, '[data-ref="glanceFill"]'),
+    glanceText: query<HTMLElement>(shell, '[data-ref="glanceText"]'),
+    glanceNudge: query<HTMLElement>(shell, '[data-ref="glanceNudge"]'),
+    closeArmy: query<HTMLButtonElement>(shell, '[data-ref="closeArmy"]'),
+    closeGeneral: query<HTMLButtonElement>(shell, '[data-ref="closeGeneral"]'),
     release: query<HTMLButtonElement>(shell, '[data-ref="release"]'),
     abilities: query<HTMLElement>(shell, '[data-ref="abilities"]'),
     aimStatus: query<HTMLElement>(shell, '[data-ref="aimStatus"]'),
@@ -254,6 +281,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
 
   let view: Nullable<MatchView> = null
   let ai = { enabled: false, message: '', busy: false }
+  let replyStamp: ReplyStamp | null = null
   let activeAim: Ability | null = null
   let activeTab: Tab = 'army'
   let compositionEcho: { composition: Composition; expires: number } | null = null
@@ -292,7 +320,8 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     element.classList.remove('slc-shake')
     void element.offsetWidth
     element.classList.add('slc-shake')
-    flash(reason)
+    if (actions.notify) actions.notify(reason)
+    else flash(reason)
   }
 
   function setActionable(element: HTMLButtonElement, reason: string | null) {
@@ -533,13 +562,19 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
   refs.compositionStrip.append(emptyComposition)
   UNIT_KINDS.forEach((kind, index) => {
     const card = node('article', 'slc-unit')
+    card.dataset.unit = kind
+    card.dataset.tip = ''
     const head = node('div', 'slc-unithead')
+    const badge = node('i', 'slc-unitbadge')
+    badge.innerHTML = unitIcon(kind)
+    const hotkey = node('kbd', 'slc-unitkey', String(index + 1))
+    badge.append(hotkey)
     const identity = node('div', 'slc-unitidentity')
     const name = node('strong', '', UNIT[kind].name)
     const role = node('span', '', UNIT[kind].role)
     identity.append(name, role)
     const cost = node('span', 'slc-unitcost')
-    head.append(identity, cost)
+    head.append(badge, identity, cost)
     const meta = node('div', 'slc-unitmeta')
     const controls = node('div', 'slc-unitcontrols')
     const remove = node('button', 'slc-step', '−')
@@ -690,9 +725,11 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     button.type = 'button'
     button.title = ABILITY[kind].role
     button.dataset.ability = kind
+    const art = node('i', 'slc-abilityart')
+    art.innerHTML = abilityIcon(kind)
     const name = node('span', 'slc-abilityname', ABILITY[kind].name)
     const cooldown = node('span', 'slc-cooldown')
-    button.append(name, cooldown)
+    button.append(art, name, cooldown)
     button.addEventListener('click', () => useAbility(kind, button))
     abilityButtons.set(kind, { button, cooldown })
     refs.abilities.append(button)
@@ -717,6 +754,8 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     setComposition(composition)
     flash(`Suggested wave: ${waveLabel(composition)}`)
   })
+
+  for (const close of [refs.closeArmy, refs.closeGeneral]) close.addEventListener('click', () => actions.closeDrawer?.())
 
   refs.release.addEventListener('click', () => {
     const reason = releaseBlocker()
@@ -843,8 +882,27 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     refs.cost.classList.toggle('is-over', cost > own.gold)
     refs.costText.classList.toggle('is-over', cost > own.gold)
     refs.slotFill.style.width = `${Math.min(100, used / capacity * 100)}%`
+    refs.slotFill.parentElement?.classList.toggle('is-empty', used < capacity)
+    const forgeCost = Math.min(...(['weapons', 'armor'] as const).map(kind => own[kind] < own.keep ? upgradeCost(own, kind) ?? Infinity : Infinity))
+    const nudge = goldNudge({
+      gold: own.gold,
+      waveCost: cost,
+      usedSlots: used,
+      capacity,
+      unitCost: unitCost('footman', own.doctrine, view.phase),
+      keepCost: upgradeCost(own, 'keep') ?? null,
+      forgeCost: Number.isFinite(forgeCost) ? forgeCost : null,
+    })
+    const shown = view.winner === null ? nudge : null
+    refs.nudge.hidden = !shown
+    if (shown) refs.nudge.textContent = shown
     refs.slotText.textContent = `${used}/${capacity} slots`
     refs.costText.textContent = `${cost}g wave`
+    refs.glanceFill.style.width = `${Math.min(100, used / capacity * 100)}%`
+    refs.glanceText.textContent = `${used}/${capacity} slots`
+    refs.glance.classList.toggle('is-over', cost > own.gold)
+    refs.glanceNudge.hidden = !shown
+    if (shown) refs.glanceNudge.textContent = shown
   }
 
   function renderArmy(composition: Composition) {
@@ -867,7 +925,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
       card.root.classList.toggle('is-empty', count === 0)
       const ramWaiting = kind === 'ram' && !isRamReady(own, view.nextWaveAt)
       card.root.classList.toggle('is-waiting', !locked && ramWaiting)
-      card.note.textContent = locked ? `Requires Keep ${ROMAN[definition.tier]}` : ramWaiting ? 'Not eligible next wave' : addReason === 'Wave full' ? 'Wave full' : ''
+      card.note.textContent = locked ? `Requires Keep ${ROMAN[definition.tier]}` : ramWaiting ? 'Not eligible next wave' : addReason === 'Wave full' ? 'No free slot' : ''
       setActionable(card.add, addReason)
       setActionable(card.remove, removeReason)
       card.chip.hidden = count === 0
@@ -918,8 +976,9 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
       if (turret.swap) {
         card.state.textContent = `Refit ${TURRET[turret.swap.kind].name} · ${seconds(turret.swap.readyAt - view.tick)}s`
       } else if (destroyed && turret.destroyedAt !== null) {
-        const remaining = rebuildTicks(view.own.doctrine) - (view.tick - turret.destroyedAt)
-        card.state.textContent = remaining > 0 ? `Destroyed · ${seconds(remaining)}s` : 'Destroyed · rebuild ready'
+        const blocker = rebuildBlocker(turret)
+        card.state.textContent = isEndgame(view.phase) ? 'Destroyed · fallen turrets stay down'
+          : blocker && blocker !== 'Sent' ? `Destroyed · ${blocker}` : 'Destroyed · rebuild ready'
       } else {
         card.state.textContent = TURRET[turret.kind].role
       }
@@ -954,6 +1013,8 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
       const card = abilityButtons.get(kind)!
       const cooldown = Math.max(0, view.own.cooldowns[kind] - view.tick)
       card.cooldown.textContent = cooldown > 0 ? `${seconds(cooldown)}s` : activeAim === kind ? 'aim' : ''
+      card.button.style.setProperty('--cd', (cooldown / ABILITY[kind].cooldown).toFixed(4))
+      card.button.classList.toggle('is-cooling', cooldown > 0)
       card.button.classList.toggle('is-active', activeAim === kind)
       setActionable(card.button, abilityBlocker(kind))
     }
@@ -964,7 +1025,11 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
   function renderAi() {
     refs.aiState.textContent = ai.busy ? 'Thinking' : ai.enabled ? 'Ready' : 'Offline'
     refs.aiState.classList.toggle('is-busy', ai.busy)
-    refs.readback.textContent = ai.message || '—'
+    replyStamp = stampReply(replyStamp, ai.message, view?.tick ?? 0, view?.wave ?? 0)
+    const reply = replyText(replyStamp, TICK_RATE, view?.wave ?? 0)
+    refs.readback.textContent = reply.text
+    refs.readback.classList.toggle('is-stale', reply.stale)
+    refs.readback.title = reply.stale ? 'Sent before the latest wave deployed' : ''
     refs.personality.setAttribute('aria-disabled', String(!ai.enabled))
     refs.personality.title = ai.enabled ? 'General personality' : 'General offline'
     refs.orderText.readOnly = !ai.enabled
@@ -1001,6 +1066,8 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
   render()
 
   return {
+    glance: refs.glance,
+    suggest: () => refs.suggest.click(),
     resetVoice(clearDraft = false) {
       voiceInput.reset()
       if (clearDraft) refs.orderText.value = ''

@@ -1,4 +1,4 @@
-import { GATE_X, TICK_RATE, direction, otherSide } from '../game/catalog.js'
+import { GATE_X, TICK_RATE, direction, isEndgame, otherSide } from '../game/catalog.js'
 import type { HeroView, MatchView } from '../game/protocol.js'
 import type { GameEvent, HeroKind, HeroPoint, Side } from '../game/types.js'
 
@@ -184,8 +184,16 @@ export function updateEnemyGhost(
   }
 }
 
+/** The sim words a victory event from the winner's side; rephrase it for the viewer when they lost. */
+export function endMessage(event: Pick<GameEvent, 'side' | 'text'>, side: Side): string {
+  if (event.side === undefined || event.side === side) return event.text
+  if (event.text === 'The enemy Keep has fallen') return 'Your Keep has fallen'
+  if (event.text === 'Decided by total damage to the enemy Keep') return 'Decided by total damage to your Keep'
+  return event.text
+}
+
 export function formatFeedEvent(
-  event: Pick<GameEvent, 'kind' | 'side' | 'text'>,
+  event: Pick<GameEvent, 'kind' | 'side' | 'text'> & Partial<Pick<GameEvent, 'shutdown'>>,
   view: Pick<MatchView, 'side' | 'heroes'>,
 ): { text: string; tone: 'normal' | 'critical' | 'positive' } {
   if (event.kind === 'heroDown' && event.side !== undefined) {
@@ -197,9 +205,44 @@ export function formatFeedEvent(
         ? `${matched[0].toUpperCase()}${matched.slice(1).toLowerCase()}`
         : 'Hero'
     const bounty = /\(\+\d+g\)/.exec(event.text)?.[0]
-    if (event.side === view.side) return { text: `Your ${victim} fell`, tone: 'critical' }
-    return { text: `Enemy ${victim} slain${bounty ? ` ${bounty}` : ''}`, tone: 'positive' }
+    if (event.side === view.side) return { text: `Your ${victim} fell${event.shutdown ? ' · streak ended' : ''}`, tone: 'critical' }
+    return { text: `Enemy ${victim} slain${bounty ? ` ${bounty}` : ''}${event.shutdown ? ' · shut down' : ''}`, tone: 'positive' }
+  }
+  if (event.kind === 'warden') {
+    if (event.side === undefined) return { text: event.text, tone: 'normal' }
+    return event.side === view.side
+      ? { text: `You claimed the Warden's Blessing`, tone: 'positive' }
+      : { text: `Rival claimed the Warden's Blessing`, tone: 'critical' }
+  }
+  if (event.kind === 'victory') return { text: endMessage(event, view.side), tone: event.side === view.side ? 'positive' : 'critical' }
+  if (event.kind === 'turretDown' && event.side !== undefined) {
+    const name = event.text.replace(/ turret falls$/, '')
+    if (event.side === view.side) return { text: `Your ${name} turret fell`, tone: 'critical' }
+    return { text: `Enemy ${name} turret destroyed`, tone: 'positive' }
   }
   const text = event.side === undefined ? event.text : `${event.side === view.side ? 'You' : 'Rival'} · ${event.text}`
   return { text, tone: event.kind === 'turretDown' ? 'critical' : 'normal' }
+}
+
+/** Toast for the viewer's own fallen turret; rebuilds are off in overtime and sudden death. */
+export function turretFallToast(
+  event: Pick<GameEvent, 'kind' | 'side' | 'text'>,
+  view: Pick<MatchView, 'side' | 'phase'>,
+): string | null {
+  if (event.kind !== 'turretDown' || event.side !== view.side) return null
+  const slot = /^(\w+) /.exec(event.text)?.[1] ?? 'A'
+  const label = slot === 'A' ? 'A turret' : `Your ${slot} turret`
+  return isEndgame(view.phase)
+    ? `${label} fell`
+    : `${label} fell — rebuild it in Defenses once the lane is clear`
+}
+
+export const KEEP_ALERT_LEVELS = [75, 50, 25] as const
+
+/** The lowest alert level the Keep has newly crossed below, or null; `fired` is the lowest level already announced. */
+export function keepAlertLevel(hp: number, maxHp: number, fired: number): number | null {
+  const percent = hp / Math.max(1, maxHp) * 100
+  let crossed: number | null = null
+  for (const level of KEEP_ALERT_LEVELS) if (level < fired && percent < level) crossed = level
+  return crossed
 }

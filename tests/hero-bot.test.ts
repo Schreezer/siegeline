@@ -389,6 +389,7 @@ test('full bot-vs-bot hero matches emit zero rejected hero commands across class
       'hero-attack': 0,
       'hero-skill': 0,
       'hero-recall': 0,
+      'hero-flash': 0,
     }
 
     const hook = (s: GameState, side: Side, cmd: HeroCommand) => {

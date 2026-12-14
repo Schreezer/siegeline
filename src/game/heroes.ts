@@ -14,10 +14,11 @@ import {
   unitStructureDamage,
 } from './catalog.js'
 import { applyHeroDamage, type HeroDamageIntent } from './combat.js'
-import type { Command, CommandResult, GameState, Hero, HeroKind, HeroPendingCast, HeroPoint, HeroSkill, HeroZone, Keep, Side, Turret, Unit } from './types.js'
+import type { Command, CommandResult, GameState, Hero, HeroGear, HeroGearRanks, HeroKind, HeroPendingCast, HeroPoint, HeroSkill, HeroZone, Keep, Side, Turret, Unit } from './types.js'
 import { inVision, visionFor, type Vision } from './vision.js'
+import { WARDEN_POINT, WARDEN_RADIUS, stepWarden, wardenAlive, wardenProvokedBy } from './warden.js'
 
-export { HERO_KINDS } from './types.js'
+export { HERO_GEAR, HERO_KINDS } from './types.js'
 
 export const HERO_DEPTH = 11
 export const HERO_MAX_LEVEL = 10
@@ -225,17 +226,130 @@ function heroSpawn(side: Side): HeroPoint {
   return { x: -direction(side) * (GATE_X + 4), z: 0 }
 }
 
-export function heroScale(hero: Pick<Hero, 'level'>) {
+export const HERO_GEAR_MAX_RANK = 3
+export interface HeroGearSpec {
+  name: string
+  /** What each rank raises, for tooltips. */
+  stat: string
+  perRank: number
+  costs: readonly [number, number, number]
+}
+/** Gear is bought with the same gold as the army, at the gate or while the hero is down. */
+export const HERO_GEAR_SPEC: Record<HeroGear, HeroGearSpec> = {
+  blade: { name: 'Warblade', stat: 'attack damage', perRank: .12, costs: [150, 260, 400] },
+  plate: { name: 'Bulwark Plate', stat: 'max health', perRank: .1, costs: [150, 260, 400] },
+  boots: { name: 'Striders', stat: 'move speed', perRank: .07, costs: [110, 200, 320] },
+  sigil: { name: 'Runed Sigil', stat: 'skill power', perRank: .1, costs: [170, 290, 430] },
+}
+
+export function gearRank(hero: { gear?: HeroGearRanks }, gear: HeroGear) {
+  const rank = hero.gear?.[gear]
+  return typeof rank === 'number' && Number.isInteger(rank) ? clamp(rank, 0, HERO_GEAR_MAX_RANK) : 0
+}
+
+/** The next rank's price, or undefined once the item is maxed. */
+export function heroGearCost(hero: { gear?: HeroGearRanks }, gear: HeroGear) {
+  const rank = gearRank(hero, gear)
+  return rank >= HERO_GEAR_MAX_RANK ? undefined : HERO_GEAR_SPEC[gear].costs[rank]
+}
+
+/** The shop is open near your own Keep, and while your hero waits to respawn. */
+export function heroAtShop(state: Pick<GameState, 'keeps'>, hero: Pick<Hero, 'x' | 'hp' | 'side'>) {
+  return hero.hp <= 0 || Math.abs(hero.x - state.keeps[hero.side].x) <= BASE_REGEN_DISTANCE + EPSILON
+}
+
+/** Flash: every hero's short blink, on D. */
+export const FLASH_RANGE = 4.5
+export const FLASH_COOLDOWN_TICKS = 90 * TICK_RATE
+
+export const SKILL_MAX_RANK = 4
+/** An unspent skill point is spent for you after this long. */
+export const SKILL_POINT_AUTO_TICKS = 20 * TICK_RATE
+// Ranks replace the old per-level skill scaling: a fully ranked skill matches what level 10 gave.
+const RANK_POWER = .06
+const RANK_COOLDOWN = .03
+const ULT_RANK_POWER = .1
+const ULT_RANK_COOLDOWN = .06
+/** Which basic skill each hero ranks first when a point is spent for it. */
+export const SKILL_ORDER: Record<HeroKind, readonly (0 | 1 | 2)[]> = {
+  vanguard: [1, 0, 2],
+  ranger: [0, 1, 2],
+  arcanist: [0, 1, 2],
+  engineer: [0, 2, 1],
+}
+
+export function skillRank(hero: Pick<Hero, 'level'> & { ranks?: Hero['ranks'] }, skill: HeroSkill) {
+  if (skill === 3) return hero.level >= 10 ? 3 : hero.level >= 7 ? 2 : hero.level >= HERO_ULT_UNLOCK_LEVEL ? 1 : 0
+  const rank = hero.ranks?.[skill]
+  return typeof rank === 'number' && Number.isInteger(rank) ? clamp(rank, 1, SKILL_MAX_RANK) : 1
+}
+
+/** Skill power from rank: damage, healing, shields and zone pulses (not structure damage). */
+export function skillRankPower(hero: Pick<Hero, 'level'> & { ranks?: Hero['ranks'] }, skill: HeroSkill) {
+  const extra = Math.max(0, skillRank(hero, skill) - 1)
+  return 1 + extra * (skill === 3 ? ULT_RANK_POWER : RANK_POWER)
+}
+
+export function skillCooldown(hero: Pick<Hero, 'level' | 'kind'> & { ranks?: Hero['ranks'] }, skill: HeroSkill) {
+  const extra = Math.max(0, skillRank(hero, skill) - 1)
+  return HERO[hero.kind].skills[skill].cooldown * (1 - extra * (skill === 3 ? ULT_RANK_COOLDOWN : RANK_COOLDOWN))
+}
+
+const cooldownTicks = (hero: Hero, skill: HeroSkill) => Math.max(1, Math.round(skillCooldown(hero, skill) * TICK_RATE))
+
+function rankSkill(state: GameState, hero: Hero, skill: 0 | 1 | 2): CommandResult {
+  if (!hero.points || hero.points <= 0) return reject('No skill points to spend.')
+  const rank = skillRank(hero, skill)
+  if (rank >= SKILL_MAX_RANK) return reject(`${HERO[hero.kind].skills[skill].name} is at its highest rank.`)
+  const ranks: [number, number, number] = [skillRank(hero, 0), skillRank(hero, 1), skillRank(hero, 2)]
+  ranks[skill] = rank + 1
+  hero.ranks = ranks
+  hero.points -= 1
+  if (hero.points > 0) hero.pointSince = state.tick
+  else { delete hero.points; delete hero.pointSince }
+  return ok
+}
+
+/** The skill a point goes to when it is spent for the player (or by a bot): max the main skill first. */
+export function suggestedRank(hero: Hero): 0 | 1 | 2 | null {
+  return SKILL_ORDER[hero.kind].find(skill => skillRank(hero, skill) < SKILL_MAX_RANK) ?? null
+}
+
+export function heroScale(hero: Pick<Hero, 'level'> & { gear?: HeroGearRanks }) {
   const bonus = Math.max(0, hero.level - 1)
+  const rank = (gear: HeroGear) => gearRank(hero, gear) * HERO_GEAR_SPEC[gear].perRank
   return {
-    hp: 1 + bonus * .03,
-    attack: 1 + bonus * .02,
-    skill: 1 + bonus * .02,
+    hp: (1 + bonus * .03) * (1 + rank('plate')),
+    attack: (1 + bonus * .02) * (1 + rank('blade')),
+    // Skills grow with their ranks (skillRankPower), not with level.
+    skill: 1 + rank('sigil'),
+    speed: 1 + rank('boots'),
   }
 }
 
-export function heroMaxHp(kind: HeroKind, level: number) {
-  return Math.round(HERO[kind].hp * heroScale({ level }).hp)
+export function heroMaxHp(kind: HeroKind, level: number, gear?: HeroGearRanks) {
+  return Math.round(HERO[kind].hp * heroScale({ level, gear }).hp)
+}
+
+function buyHeroGear(state: GameState, side: Side, gear: HeroGear): CommandResult {
+  const hero = state.heroes![side]
+  const player = state.players[side]
+  const spec = HERO_GEAR_SPEC[gear]
+  const cost = heroGearCost(hero, gear)
+  if (cost === undefined) return reject(`${spec.name} is fully upgraded.`)
+  if (!heroAtShop(state, hero)) return reject('Return to your gate to buy gear.')
+  if (player.gold + 1e-7 < cost) return reject(`Need ${cost} gold.`)
+  player.gold = Math.max(0, player.gold - cost)
+  const rank = gearRank(hero, gear) + 1
+  hero.gear = { ...hero.gear, [gear]: rank }
+  if (gear === 'plate') {
+    const nextMaxHp = heroMaxHp(hero.kind, hero.level, hero.gear)
+    const delta = nextMaxHp - hero.maxHp
+    hero.maxHp = nextMaxHp
+    if (hero.hp > 0 && delta > 0) hero.hp = quantize(Math.min(hero.maxHp, hero.hp + delta))
+  }
+  emit(state, 'heroGear', `Bought ${spec.name} ${['I', 'II', 'III'][rank - 1]}`, side)
+  return ok
 }
 
 export function heroSkillUnlocked(hero: Pick<Hero, 'level'>, skill: HeroSkill) {
@@ -248,6 +362,11 @@ export function heroRespawnTicks(level: number) {
 
 export function heroBountyGold(victimLevel: number) {
   return 30 + 8 * victimLevel
+}
+
+/** Extra gold for ending a streak: nothing for one kill, then 40 more per kill, up to 160. */
+export function heroShutdownGold(streak: number | undefined) {
+  return Math.min(160, Math.max(0, (streak ?? 0) - 1) * 40)
 }
 
 export function heroKillXp(victimLevel: number) {
@@ -269,7 +388,9 @@ export function grantHeroXp(state: GameState, hero: Hero, amount: number) {
   hero.xp = Math.min(cap, quantize(hero.xp + amount))
   while (hero.level < HERO_MAX_LEVEL && hero.xp >= HERO_XP_THRESHOLDS[hero.level]) {
     hero.level += 1
-    const nextMaxHp = heroMaxHp(hero.kind, hero.level)
+    if (!hero.points) hero.pointSince = state.tick
+    hero.points = (hero.points ?? 0) + 1
+    const nextMaxHp = heroMaxHp(hero.kind, hero.level, hero.gear)
     const delta = nextMaxHp - hero.maxHp
     hero.maxHp = nextMaxHp
     if (hero.hp > 0 && delta > 0) hero.hp = quantize(Math.min(hero.maxHp, hero.hp + delta))
@@ -473,7 +594,8 @@ function castSkill(
 ) {
   const { skill } = pending
   const spec = HERO[hero.kind].skills[skill]
-  const scale = heroScale(hero).skill
+  const baseScale = heroScale(hero).skill
+  const scale = baseScale * skillRankPower(hero, skill)
   const radius = spec.radius ?? 0
   const point = { x: pending.x, z: pending.z }
   const origin = { x: pending.originX, z: pending.originZ }
@@ -504,7 +626,7 @@ function castSkill(
   if (enemyHero) {
     if (spec.heroDamage !== undefined) {
       const amount = quantize(spec.heroDamage * scale)
-      if (amount > 0) damage.push({ target: { type: 'hero', hero: enemyHero }, amount, sourceSide: hero.side })
+      if (amount > 0) damage.push({ target: { type: 'hero', hero: enemyHero }, amount, sourceSide: hero.side, source: `skill:${skill}` })
     }
     if (spec.stun !== undefined) {
       statuses.push({ hero: enemyHero, stunUntil: state.tick + Math.max(1, Math.round(spec.stun * TICK_RATE)) })
@@ -518,13 +640,20 @@ function castSkill(
     }
   }
 
+  if (spec.unitDamage !== undefined && spec.unitDamage > 0 && wardenAlive(state.warden)) {
+    const hit = isLine
+      ? pointInLine(origin, point, hero.side, lineLength, lineWidth + WARDEN_RADIUS * 2, WARDEN_POINT).hit
+      : pointDistance(WARDEN_POINT, point) <= radius + WARDEN_RADIUS + EPSILON
+    if (hit) damage.push({ target: { type: 'warden' }, amount: quantize(spec.unitDamage * scale), sourceSide: hero.side })
+  }
+
   if (spec.structureDamage !== undefined) {
     for (const target of enemyStructures(state, hero.side)) {
       const hit = isLine
         ? pointInLine(origin, point, hero.side, lineLength, lineWidth, { x: target.x, z: 0 }).hit
         : pointDistance({ x: target.x, z: 0 }, point) <= radius + EPSILON
       if (!hit) continue
-      const amount = structureAmount(state, spec.structureDamage * scale, target.type === 'keep')
+      const amount = structureAmount(state, spec.structureDamage * baseScale, target.type === 'keep')
       if (amount > 0) damage.push({ target, amount, sourceSide: hero.side })
     }
   }
@@ -629,7 +758,7 @@ function stepHeroZones(state: GameState) {
         const unitGap = nearestUnit ? pointDistance(nearestUnit, point) : Infinity
         const heroGap = enemyHero ? pointDistance(enemyHero, point) : Infinity
         if (enemyHero && (!nearestUnit || heroGap <= unitGap + EPSILON)) {
-          if (zone.heroDamage) damage.push({ target: { type: 'hero', hero: enemyHero }, amount: zone.heroDamage, sourceSide: zone.side })
+          if (zone.heroDamage) damage.push({ target: { type: 'hero', hero: enemyHero }, amount: zone.heroDamage, sourceSide: zone.side, source: `skill:${zone.skill}` })
         } else if (nearestUnit && zone.unitDamage) {
           damage.push({ target: { type: 'unit', unit: nearestUnit }, amount: zone.unitDamage, sourceSide: zone.side })
         }
@@ -641,7 +770,7 @@ function stepHeroZones(state: GameState) {
         }
         if (zone.heroDamage) {
           const enemyHero = enemyHeroInRadius(state, zone.side, point, zone.radius)
-          if (enemyHero) damage.push({ target: { type: 'hero', hero: enemyHero }, amount: zone.heroDamage, sourceSide: zone.side })
+          if (enemyHero) damage.push({ target: { type: 'hero', hero: enemyHero }, amount: zone.heroDamage, sourceSide: zone.side, source: `skill:${zone.skill}` })
         }
       }
     }
@@ -660,6 +789,19 @@ function makePendingCast(state: GameState, hero: Hero, skill: HeroSkill, x: numb
 type FocusTarget =
   | { type: 'hero'; hero: Hero; x: number; z: number }
   | { type: 'unit'; unit: Unit; x: number; z: number }
+  | { type: 'warden'; x: number; z: number }
+
+/** The Warden is a wide target: heroes attack the near edge of its crystal, not its centre. */
+function wardenEdge(from: HeroPoint): HeroPoint {
+  const gap = pointDistance(from, WARDEN_POINT)
+  const reach = WARDEN_RADIUS - .2
+  if (gap <= reach) return { x: from.x, z: from.z }
+  return { x: WARDEN_POINT.x + (from.x - WARDEN_POINT.x) * reach / gap, z: WARDEN_POINT.z + (from.z - WARDEN_POINT.z) * reach / gap }
+}
+
+function wardenTarget(state: GameState, from: HeroPoint, vision: Vision): FocusTarget | null {
+  return wardenAlive(state.warden) && inVision(vision, WARDEN_POINT.x, WARDEN_POINT.z) ? { type: 'warden', ...wardenEdge(from) } : null
+}
 
 function resolveFocusTarget(state: GameState, hero: Hero, vision: Vision): FocusTarget | null {
   if (!hero.focus) return null
@@ -668,6 +810,7 @@ function resolveFocusTarget(state: GameState, hero: Hero, vision: Vision): Focus
     return target && target.hp > 0 && inVision(vision, target.x, target.z)
       ? { type: 'hero', hero: target, x: target.x, z: target.z } : null
   }
+  if (hero.focus.type === 'warden') return wardenTarget(state, hero, vision)
   const id = hero.focus.id
   const target = state.units.find(unit => unit.id === id && unit.side !== hero.side && unit.hp > 0)
   return target && inVision(vision, target.x, target.z)
@@ -679,6 +822,11 @@ function pickFocusTarget(state: GameState, side: Side, point: HeroPoint, vision:
   if (enemy && enemy.hp > 0 && inVision(vision, enemy.x, enemy.z) && pointDistance(enemy, point) <= FOCUS_HERO_RADIUS + EPSILON) {
     return { type: 'hero', hero: enemy, x: enemy.x, z: enemy.z }
   }
+  const hero = state.heroes?.[side]
+  if (hero && pointDistance(point, WARDEN_POINT) <= WARDEN_RADIUS + 1 + EPSILON) {
+    const warden = wardenTarget(state, hero, vision)
+    if (warden) return warden
+  }
   const unit = state.units
     .filter(item => item.side !== side && item.hp > 0 && inVision(vision, item.x, item.z) && pointDistance(item, point) <= FOCUS_UNIT_RADIUS + EPSILON)
     .sort((a, b) => pointDistance(a, point) - pointDistance(b, point) || a.id - b.id)[0]
@@ -688,10 +836,12 @@ function pickFocusTarget(state: GameState, side: Side, point: HeroPoint, vision:
 export function applyHeroCommand(
   state: GameState,
   side: Side,
-  command: Extract<Command, { type: 'hero-move' | 'hero-stop' | 'hero-attack' | 'hero-skill' | 'hero-recall' }>,
+  command: Extract<Command, { type: 'hero-move' | 'hero-stop' | 'hero-attack' | 'hero-skill' | 'hero-recall' | 'hero-gear' | 'hero-rank' | 'hero-flash' }>,
 ): CommandResult {
   if (!state.heroes) return reject('Heroes are disabled in this match.')
   if (state.winner !== null) return reject('The match is over.')
+  if (command.type === 'hero-gear') return buyHeroGear(state, side, command.gear)
+  if (command.type === 'hero-rank') return rankSkill(state, state.heroes[side], command.skill)
   const hero = state.heroes[side]
   if (hero.hp <= 0) return reject('Your hero is respawning.')
   if (isHeroStunned(hero, state.tick)) return reject('Stunned.')
@@ -717,12 +867,28 @@ export function applyHeroCommand(
     delete hero.recallUntil
     const target = pickFocusTarget(state, side, command, visionFor(state, side))
     if (target) {
-      hero.focus = target.type === 'hero' ? { type: 'hero' } : { type: 'unit', id: target.unit.id }
+      hero.focus = target.type === 'hero' ? { type: 'hero' } : target.type === 'warden' ? { type: 'warden' } : { type: 'unit', id: target.unit.id }
       hero.destination = pointDistance(hero, target) > HERO[hero.kind].attack.range + EPSILON
         ? { x: target.x, z: target.z } : { x: hero.x, z: hero.z }
     } else {
       hero.destination = { x: command.x, z: command.z }
     }
+    return ok
+  }
+  if (command.type === 'hero-flash') {
+    if (!validPoint(command.x, command.z)) return reject('Target is outside the field.')
+    if ((hero.flashAt ?? 0) > state.tick) return reject(`Flash is ready in ${Math.ceil(((hero.flashAt ?? 0) - state.tick) / TICK_RATE)}s.`)
+    if (hero.pendingCast) return reject('Your hero is already casting.')
+    const idle = pointDistance(hero.destination, hero) < .2
+    const landing = clampDashTarget(hero, { x: command.x, z: command.z }, FLASH_RANGE)
+    hero.x = landing.x
+    hero.z = landing.z
+    // A standing hero stays where it lands; a moving or chasing one carries on.
+    if (idle) hero.destination = { ...landing }
+    hero.flashAt = state.tick + FLASH_COOLDOWN_TICKS
+    delete hero.recallUntil
+    delete hero.castIntent
+    emit(state, 'heroFlash', `${HERO[hero.kind].name} flashes`, side, landing.x, landing.z)
     return ok
   }
   if (command.type === 'hero-recall') {
@@ -746,7 +912,7 @@ export function applyHeroCommand(
   delete hero.recallUntil
   if (spec.range === 0) {
     delete hero.castIntent
-    hero.cooldowns[command.skill] = state.tick + Math.max(1, Math.round(spec.cooldown * TICK_RATE))
+    hero.cooldowns[command.skill] = state.tick + cooldownTicks(hero, command.skill)
     hero.pendingCast = makePendingCast(state, hero, command.skill, hero.x, hero.z)
     if (spec.selfRoot) hero.destination = { x: hero.x, z: hero.z }
     return ok
@@ -754,7 +920,7 @@ export function applyHeroCommand(
   if (spec.dash) {
     const landing = clampDashTarget(hero, { x, z }, spec.range)
     delete hero.castIntent
-    hero.cooldowns[command.skill] = state.tick + Math.max(1, Math.round(spec.cooldown * TICK_RATE))
+    hero.cooldowns[command.skill] = state.tick + cooldownTicks(hero, command.skill)
     hero.pendingCast = makePendingCast(state, hero, command.skill, landing.x, landing.z)
     return ok
   }
@@ -764,7 +930,7 @@ export function applyHeroCommand(
     return ok
   }
   delete hero.castIntent
-  hero.cooldowns[command.skill] = state.tick + Math.max(1, Math.round(spec.cooldown * TICK_RATE))
+  hero.cooldowns[command.skill] = state.tick + cooldownTicks(hero, command.skill)
   hero.pendingCast = makePendingCast(state, hero, command.skill, x, z)
   if (spec.selfRoot) hero.destination = { x: hero.x, z: hero.z }
   return ok
@@ -773,7 +939,7 @@ export function applyHeroCommand(
 function moveHero(state: GameState, hero: Hero) {
   const haste = hero.hasteUntil !== undefined && hero.hasteUntil > state.tick ? HERO_HASTE_MULTIPLIER : 1
   const slow = isHeroSlowed(hero, state.tick) ? (hero.slowFactor ?? 1) : 1
-  const step = HERO[hero.kind].speed * haste * slow / TICK_RATE
+  const step = HERO[hero.kind].speed * heroScale(hero).speed * haste * slow / TICK_RATE
   const dx = hero.destination.x - hero.x
   const dz = hero.destination.z - hero.z
   const distance = Math.hypot(dx, dz)
@@ -784,6 +950,7 @@ function moveHero(state: GameState, hero: Hero) {
 }
 
 type BasicTarget =
+  | { type: 'warden'; gap: number }
   | { type: 'unit'; unit: Unit; gap: number }
   | { type: 'hero'; hero: Hero; gap: number }
   | { type: 'turret'; turret: Turret; x: number; gap: number }
@@ -805,6 +972,11 @@ function chooseBasicTarget(state: GameState, hero: Hero): BasicTarget | null {
     ? enemyHero
     : unitTarget
   if (creatureTarget) return creatureTarget
+  // Heroes only swing at the Warden on their own once their side has provoked it.
+  if (wardenAlive(state.warden) && wardenProvokedBy(state.warden, hero.side)) {
+    const gap = pointDistance(hero, wardenEdge(hero))
+    if (gap <= attack.range + EPSILON) return { type: 'warden', gap }
+  }
 
   const structures = enemyStructures(state, hero.side)
     .map(target => ({ ...target, gap: pointDistance(hero, { x: target.x, z: 0 }) }))
@@ -817,7 +989,7 @@ function basicDamage(state: GameState, hero: Hero, target: BasicTarget) {
   const attack = HERO[hero.kind].attack
   const empower = hero.empowerUntil !== undefined && hero.empowerUntil > state.tick ? 1 + (hero.empowerBonus ?? 0) : 1
   const scaled = attack.damage * heroScale(hero).attack * empower
-  if (target.type === 'unit' || target.type === 'hero') return scaled
+  if (target.type === 'unit' || target.type === 'hero' || target.type === 'warden') return scaled
   return structureAmount(state, scaled * attack.structure, target.type === 'keep')
 }
 
@@ -867,6 +1039,10 @@ export function stepHeroes(state: GameState): void {
   for (const hero of state.heroes) {
     if (hero.hp <= 0 && hero.respawnAt > 0 && state.tick >= hero.respawnAt) respawnHero(state, hero)
     if (hero.hp > 0) expireHeroBuffs(state, hero)
+    if (hero.points && state.tick - (hero.pointSince ?? state.tick) >= SKILL_POINT_AUTO_TICKS) {
+      const skill = suggestedRank(hero)
+      if (skill === null) { delete hero.points; delete hero.pointSince } else rankSkill(state, hero, skill)
+    }
   }
 
   const resolving: Array<{ side: Side; hero: Hero; pending: HeroPendingCast }> = []
@@ -898,6 +1074,12 @@ export function stepHeroes(state: GameState): void {
 
   stepHeroZones(state)
   if (state.winner !== null) return
+  const wardenHits = stepWarden(state)
+  if (wardenHits.length) {
+    // Neutral damage: credited to the victim's own side, so a Warden kill pays no bounty.
+    applyHeroDamage(state, wardenHits.map(hit => ({ target: { type: 'hero', hero: hit.hero }, amount: hit.amount, sourceSide: hit.hero.side, source: 'warden' })))
+    if (state.winner !== null) return
+  }
 
   for (const hero of state.heroes) {
     if (hero.hp <= 0 || isHeroStunned(hero, state.tick)) continue
@@ -951,7 +1133,7 @@ export function stepHeroes(state: GameState): void {
       if (hero.pendingCast || hero.cooldowns[intent.skill] > state.tick) {
         delete hero.castIntent
       } else if (pointDistance(hero, intent) <= spec.range + EPSILON) {
-        hero.cooldowns[intent.skill] = state.tick + Math.max(1, Math.round(spec.cooldown * TICK_RATE))
+        hero.cooldowns[intent.skill] = state.tick + cooldownTicks(hero, intent.skill)
         hero.pendingCast = makePendingCast(state, hero, intent.skill, intent.x, intent.z)
         hero.destination = { x: hero.x, z: hero.z }
         delete hero.castIntent
@@ -983,7 +1165,9 @@ export function stepHeroes(state: GameState): void {
           hero.destination = { x: hero.x, z: hero.z }
           target = focused.type === 'hero'
             ? { type: 'hero', hero: focused.hero, gap }
-            : { type: 'unit', unit: focused.unit, gap }
+            : focused.type === 'warden'
+              ? { type: 'warden', gap }
+              : { type: 'unit', unit: focused.unit, gap }
         }
       }
     } else {
@@ -997,10 +1181,12 @@ export function stepHeroes(state: GameState): void {
     }
     if (amount > 0) {
       if (target.type === 'unit') damage.push({ target: { type: 'unit', unit: target.unit }, amount, sourceSide: side })
-      else if (target.type === 'hero') damage.push({ target: { type: 'hero', hero: target.hero }, amount, sourceSide: side })
+      else if (target.type === 'hero') damage.push({ target: { type: 'hero', hero: target.hero }, amount, sourceSide: side, source: 'basic' })
+      else if (target.type === 'warden') damage.push({ target: { type: 'warden' }, amount, sourceSide: side })
       else damage.push({ target, amount, sourceSide: side })
     }
-    hero.strike = { x: target.type === 'unit' ? target.unit.x : target.type === 'hero' ? target.hero.x : target.x, z: target.type === 'unit' ? target.unit.z : target.type === 'hero' ? target.hero.z : 0, tick: state.tick }
+    const struck = target.type === 'unit' ? target.unit : target.type === 'hero' ? target.hero : target.type === 'warden' ? WARDEN_POINT : { x: target.x, z: 0 }
+    hero.strike = { x: struck.x, z: struck.z, tick: state.tick }
     hero.nextAttack = state.tick + Math.max(1, Math.round(HERO[hero.kind].attack.interval * TICK_RATE))
   }
   applyHeroDamage(state, damage)

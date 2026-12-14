@@ -3,8 +3,9 @@ import type { Difficulty } from './difficulty.js'
 import { HERO, isHeroShielded, isHeroSlowed, isHeroStunned, isHeroTaunting, lineDirection } from './heroes.js'
 import type { Command, GameState, GeneralReply, Hero, HeroKind, HeroPendingCast, HeroPoint, HeroSkill, Keep, Pair, Personality, Player, Side, Strike, Turret, Unit } from './types.js'
 import { inVision, visionFor, type Vision } from './vision.js'
+import { WARDEN_POINT, wardenAlive, wardenView, type WardenView } from './warden.js'
 
-export type PublicPlayer = Partial<Pick<Player, 'keep' | 'doctrine' | 'stats'>>
+export type PublicPlayer = Partial<Pick<Player, 'keep' | 'doctrine' | 'stats' | 'blessingUntil'>>
 export interface HeroWindupView extends HeroPoint {
   skill: HeroSkill
   originX?: number
@@ -15,7 +16,7 @@ export interface HeroWindupView extends HeroPoint {
   length?: number
   width?: number
 }
-export interface HeroView extends Omit<Hero, 'pendingCast' | 'focus'> {
+export interface HeroView extends Omit<Hero, 'pendingCast' | 'focus' | 'hurtLog'> {
   focusPoint?: HeroPoint
   recalling?: boolean
   windup?: HeroWindupView
@@ -24,7 +25,8 @@ export interface HeroView extends Omit<Hero, 'pendingCast' | 'focus'> {
   shielded?: boolean
   taunting?: boolean
 }
-export interface MatchView extends Omit<GameState, 'players' | 'nextId' | 'nextVisibleEventId' | 'heroes' | 'keeps' | 'turrets'> {
+export interface MatchView extends Omit<GameState, 'players' | 'nextId' | 'nextVisibleEventId' | 'heroes' | 'keeps' | 'turrets' | 'warden'> {
+  warden?: WardenView | null
   side: Side
   own: Player
   players: Pair<PublicPlayer>
@@ -59,7 +61,8 @@ export type ServerMessage =
 // Assign stable render identities only on first sight, so gaps cannot reveal unseen deployments.
 const identities = new WeakMap<GameState, Pair<Map<number, number>>>()
 
-export function matchView(state: GameState, side: Side): MatchView {
+/** `reveal` lifts the fog, for the title screen's spectated battle; matches never pass it. */
+export function matchView(state: GameState, side: Side, options: { reveal?: boolean } = {}): MatchView {
   let maps = identities.get(state)
   if (!maps) {
     maps = [new Map(), new Map()]
@@ -76,7 +79,7 @@ export function matchView(state: GameState, side: Side): MatchView {
   }
   const visibility = visionFor(state, side)
   const ended = state.winner !== null
-  const sees = (x: number, z?: number) => ended || inVision(visibility, x, z)
+  const sees = (x: number, z?: number) => ended || options.reveal === true || inVision(visibility, x, z)
   const safeStrike = (strike: Strike | undefined) => strike && sees(strike.x, strike.z) ? strike : undefined
   const keep = (id: Side) => {
     const structure = state.keeps[id]
@@ -98,6 +101,7 @@ export function matchView(state: GameState, side: Side): MatchView {
       const target = state.heroes?.[otherSide(unit.side)]
       return target && target.hp > 0 && sees(target.x, target.z) ? { x: target.x, z: target.z } : undefined
     }
+    if (unit.focus.type === 'warden') return wardenAlive(state.warden) ? { ...WARDEN_POINT } : undefined
     const id = unit.focus.id
     const target = state.units.find(item => item.id === id && item.side !== unit.side && item.hp > 0)
     return target && sees(target.x, target.z) ? { x: target.x, z: target.z } : undefined
@@ -147,7 +151,7 @@ export function matchView(state: GameState, side: Side): MatchView {
     const shielded = isHeroShielded(unit, state.tick)
     const taunting = isHeroTaunting(unit, state.tick)
     if (id === side) {
-      const { pendingCast: _pendingCast, focus: _focus, ...ownHero } = unit
+      const { pendingCast: _pendingCast, focus: _focus, hurtLog: _hurtLog, ...ownHero } = unit
       const fp = focusPoint(unit)
       const windup = buildWindup(unit, true)
       return {
@@ -170,6 +174,8 @@ export function matchView(state: GameState, side: Side): MatchView {
       x: unit.x, z: unit.z, side: id, kind: unit.kind, level: unit.level, xp: 0, hp: unit.hp, maxHp: unit.maxHp,
       destination: { x: unit.x, z: unit.z }, moveSequence: 0, cooldowns: [0, 0, 0, 0] as Hero['cooldowns'],
       nextAttack: 0, respawnAt: 0, lastHurtAt: 0, strike: safeStrike(unit.strike),
+      ...(unit.gear ? { gear: { ...unit.gear } } : {}),
+      ...(unit.streak ? { streak: unit.streak } : {}),
       ...(recalling ? { recalling: true } : {}),
       ...(windup ? { windup } : {}),
       ...(stunned ? { stunned: true } : {}),
@@ -178,10 +184,21 @@ export function matchView(state: GameState, side: Side): MatchView {
       ...(taunting ? { taunting: true } : {}),
     }
   }
+  // The Warden's bolt and anger would give away a rival hero standing in fog.
+  const fogWarden = (view: WardenView | null) => {
+    if (!view) return view
+    if (view.strike && !sees(view.strike.x, view.strike.z)) delete view.strike
+    const rival = state.heroes?.[otherSide(side)]
+    const rivalSeen = Boolean(rival && rival.hp > 0 && sees(rival.x, rival.z))
+    if (view.provoked !== undefined) view.provoked &= (1 << side) | (rivalSeen ? 1 << otherSide(side) : 0)
+    return view
+  }
   const publicPlayer = (id: Side): PublicPlayer => {
-    const { keep, doctrine, stats } = state.players[id]
-    if (side === id || ended) return { keep, doctrine, stats }
-    return sees(state.keeps[id].x) ? { keep } : {}
+    const { keep, doctrine, stats, blessingUntil } = state.players[id]
+    // A claimed blessing is announced to both sides, so its timer is public.
+    const blessing = blessingUntil !== undefined && blessingUntil > state.tick ? { blessingUntil } : {}
+    if (side === id || ended) return { keep, doctrine, stats, ...blessing }
+    return sees(state.keeps[id].x) ? { keep, ...blessing } : blessing
   }
   return {
     tick: state.tick, nextWaveAt: state.nextWaveAt, wave: state.wave, phase: state.phase, winner: state.winner, endReason: state.endReason,
@@ -190,6 +207,7 @@ export function matchView(state: GameState, side: Side): MatchView {
     players: [publicPlayer(0), publicPlayer(1)],
     keeps: [keep(0), keep(1)], turrets: [turrets(0), turrets(1)],
     heroes: state.heroes ? [hero(0), hero(1)] : null,
+    ...(state.warden ? { warden: fogWarden(wardenView(state.warden, visibility, ended || options.reveal === true)) } : {}),
     heroZones: state.heroZones
       .filter(zone => zone.side === side || sees(zone.x, zone.z))
       .map(zone => ({ ...zone, id: publicId(zone.id) })),
