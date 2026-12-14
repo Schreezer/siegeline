@@ -34,6 +34,7 @@ import { createTutorial } from './tutorial.js'
 import { browserVoiceRecognitionFactory, voiceRecognitionSupported } from './voice.js'
 import './style.css'
 import './phone.css'
+import './desktop.css'
 
 const root = document.querySelector<HTMLElement>('#app')!
 const crest = '<span class="crest" aria-hidden="true"><i></i><i></i><i></i></span>'
@@ -313,6 +314,13 @@ element('next-wave').closest('.next-wave')!.after(orderConsole.glance)
 const phone = createPhone(onPhoneChange)
 /** Army-only camera distance on a landscape phone, relative to the desktop framing. */
 const LANDSCAPE_ARMY_ZOOM = 1.2
+/** Desktop windows this size play matches full screen with floating controls (desktop.css uses the same query). */
+const battleHud = window.matchMedia('(min-width: 1100px) and (min-height: 640px)')
+/** The full-screen desktop view is taller than the old letterboxed field, so army-only play pulls back to keep the lane in frame. */
+const BATTLE_HUD_ARMY_ZOOM = 1.3
+function refreshArmyZoom() {
+  setArmyDistanceScale(phone.mode() === 'landscape' ? LANDSCAPE_ARMY_ZOOM : phone.mode() === null && battleHud.matches ? BATTLE_HUD_ARMY_ZOOM : 1)
+}
 
 function setDrawer(next: 'army' | 'general' | null) {
   if (next !== null && phone.mode() !== 'landscape') next = null
@@ -324,6 +332,15 @@ function setDrawer(next: 'army' | 'general' | null) {
 }
 // The lane is framed in the screen the HUD leaves free: below the top strip and above an open drawer.
 function refreshFraming() {
+  if (gameStatus.mode !== 'lobby' && phone.mode() === null && battleHud.matches) {
+    // Desktop battle HUD: the lane sits between the top strip and the console docked at the bottom.
+    const strip = element('match-header').getBoundingClientRect()
+    const console = element('orders').getBoundingClientRect()
+    const consoleHeight = console.height > 0 ? window.innerHeight - console.top : 0
+    root.style.setProperty('--console-h', `${Math.round(consoleHeight)}px`)
+    setViewInsets(strip.bottom, consoleHeight)
+    return
+  }
   if (phone.mode() !== 'landscape' || gameStatus.mode === 'lobby') { setViewInsets(0, 0); return }
   const strip = element('match-header').getBoundingClientRect()
   const sheet = document.querySelector<HTMLElement>('.slc-sheet')!
@@ -335,6 +352,8 @@ function refreshFraming() {
   setViewInsets(strip.bottom, lift + bar)
 }
 new ResizeObserver(refreshFraming).observe(document.querySelector('.slc-sheet')!)
+new ResizeObserver(refreshFraming).observe(element('orders'))
+battleHud.addEventListener('change', () => { refreshFraming(); refreshArmyZoom() })
 window.addEventListener('resize', refreshFraming)
 // A lesson step can point at a card on a console tab that isn't selected, or inside a
 // phone drawer that is closed. Open whatever holds it so the spotlight lands on something.
@@ -404,7 +423,7 @@ function selectMode(mode: typeof gameStatus.mode) {
   setDrawer(null)
   setMenu(false)
   refreshFraming()
-  setArmyDistanceScale(phone.mode() === 'landscape' ? LANDSCAPE_ARMY_ZOOM : 1)
+  refreshArmyZoom()
   // A phone plays matches sideways and full screen; both are best effort and end with the match.
   if (phone.mode() !== null) void (inLobby ? leaveLandscapeFullscreen() : enterLandscapeFullscreen())
   if (!inLobby) closeDialogsIfBlocked()
