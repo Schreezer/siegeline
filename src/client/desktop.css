@@ -372,7 +372,7 @@
     & .slc-tab { min-height: 32px; }
     & .slc-body { display: block; padding: 0 8px 8px; }
     & .slc-panels { display: block; }
-    & .slc-panel { max-height: 178px; padding: 8px; }
+    & .slc-panel { max-height: 190px; padding: 7px; }
 
     /* Army: one row of unit cards beside the suggested wave. */
     & .slc-panel-army { display: flex; align-items: stretch; gap: 6px; }
@@ -380,19 +380,25 @@
     & .slc-suggestrow { flex: 0 0 auto; order: -1; display: flex; margin: 0; }
     & .slc-suggest { width: 84px; padding: 6px; white-space: normal; line-height: 1.25; text-align: center; color: #ffe4ad; border-color: #e6b97799; background: #3a2c1a99; }
     & .slc-suggest:hover { background: #4d3a20; }
+    /* All eight unit cards stay in view: compact cards that wrap into rows. Role, stats and why a
+       card is blocked live in its hover card. */
     & .slc-unitgrid {
       flex: 1;
       min-width: 0;
-      display: flex;
-      gap: 6px;
-      overflow-x: auto;
-      padding-bottom: 2px;
-      scroll-snap-type: x proximity;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 5px;
     }
-    & .slc-unit { flex: 1 0 128px; max-width: 190px; min-height: 0; padding: 7px 8px; scroll-snap-align: start; }
-    & .slc-unitidentity strong { font-size: 14px; }
-    & .slc-unitcontrols { margin-top: 5px; }
-    & .slc-unitnote:empty { display: none; }
+    & .slc-unit { position: relative; min-height: 0; padding: 5px 6px; }
+    & .slc-unithead { gap: 0; }
+    & .slc-unitbadge { width: 24px; height: 24px; margin-right: 6px; }
+    & .slc-unitbadge svg { width: 16px; height: 16px; }
+    & .slc-unitidentity strong { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+    & .slc-unitidentity span, & .slc-unitmeta, & .slc-unitnote { display: none; }
+    & .slc-unitcontrols { margin-top: 4px; grid-template-columns: 30px 1fr 30px; }
+    & .slc-step { width: 30px; height: 26px; }
+    & .slc-count { font-size: 15px; }
+    & .slc-unit.is-locked { opacity: .55; }
 
     & .slc-keepgrid { display: flex; gap: 6px; }
     & .slc-group { flex: 1 1 0; min-width: 0; }

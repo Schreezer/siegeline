@@ -58,5 +58,6 @@ export function goldNudge({ gold, waveCost, usedSlots, capacity, unitCost, keepC
   if (free > 0 && gold - waveCost >= unitCost) return `${free} of ${capacity} slots empty — add units or press Suggested wave`
   if (free <= 0 && keepCost !== null && gold >= keepCost) return 'Gold is piling up — upgrade your Keep for more wave slots'
   if (free <= 0 && forgeCost !== null && gold >= forgeCost + waveCost) return 'Gold is piling up — buy Weapons or Armor in the Keep tab'
+  if (free <= 0 && keepCost === null && forgeCost === null && gold >= Math.max(NUDGE_FLOOR * 2, waveCost * 5)) return 'Gold is piling up — upgrade turrets in Defenses, or hold waves and release them together'
   return null
 }

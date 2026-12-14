@@ -1024,3 +1024,16 @@ p, h1, h2 { margin: 0; }
   100% { box-shadow: 0 0 0 14px transparent, 0 0 0 transparent; filter: none; }
 }
 @media (prefers-reduced-motion: reduce) { .hero-hud.leveled .hero-crest, .hero-hud.leveled .hero-level { animation: none; } }
+
+/* After the match: controls go quiet, and reviewing the field keeps a way back. */
+.match-over #orders, .match-over .hero-hud, .match-over .phone-rail { opacity: .45; pointer-events: none; filter: grayscale(.4); }
+.review-bar { position: fixed; z-index: 45; left: 50%; bottom: 22px; translate: -50% 0; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 16px; border: 1px solid #e7c69866; border-radius: 12px; background: #16120ff2; box-shadow: 0 10px 30px #000c; color: #e8d6bb; font: 12px var(--mono); }
+.review-bar[hidden] { display: none; }
+.review-bar .primary, .review-bar .secondary { min-height: 34px; padding: 7px 12px; }
+/* Hover cards sit under the coach cards, never over a guide step. */
+.tip { z-index: 38; }
+/* Held Tab: the scoreboard takes the middle of the screen to itself. */
+body:has(.scoreboard:not([hidden])) :is(.announcer, .respawn) { visibility: hidden; }
+/* The title screen keeps the battlefield's name tags out of the logo's way. */
+#app:not(.in-match) .arena-labels { opacity: 0; }
+.income strong { white-space: nowrap; }

@@ -202,6 +202,7 @@ root.innerHTML = `
     <div id="orders" hidden></div>
     <div role="status" id="toast" class="toast" hidden></div>
     <aside id="scoreboard" class="scoreboard" aria-label="Scoreboard" hidden></aside>
+    <div id="review-bar" class="review-bar" role="status" hidden><span>Reviewing the battlefield · the match is over</span><button type="button" class="secondary" id="review-results">Results</button><button type="button" class="primary" id="review-lobby">Back to lobby</button></div>
     <footer class="lobby-footer" id="lobby-footer"><span>1v1 strategy</span><span>${WAVE_SECONDS}-second waves</span><span>Up to ${MAX_MINUTE} minutes</span></footer>
   </div>
   <div class="rotate-overlay" id="rotate-overlay" role="alert">
@@ -467,7 +468,7 @@ function selectMode(mode: typeof gameStatus.mode) {
   root.classList.toggle('in-match', !inLobby)
   if (!inLobby) stopAttract()
   // A match's last toast does not follow the player back to the lobby.
-  if (inLobby) { window.clearTimeout(toastTimer); setHidden('toast', true) }
+  if (inLobby) { window.clearTimeout(toastTimer); setHidden('toast', true); setHidden('review-bar', true); root.classList.remove('match-over') }
   setHidden('lobby', !inLobby)
   for (const id of ['back', 'plans', 'dispatch', 'orders', 'zoom', 'field-bottom', 'minimap', 'phone-rail']) setHidden(id, inLobby)
   setDrawer(null)
@@ -833,7 +834,10 @@ function render(view: MatchView) {
   activeView = view
   root.classList.toggle('without-general', !ai.enabled)
   root.classList.toggle('has-hero', Boolean(view.heroes?.[view.side]))
-  if ((gameStatus.mode === 'local' || gameStatus.mode === 'solo-online') && !training.active() && !tutorial.active() && !tutorialAutoStarted) {
+  root.classList.toggle('match-over', view.winner !== null)
+  // The first-match guide waits for the versus card to clear, so its spotlight lands on a drawn HUD.
+  if ((gameStatus.mode === 'local' || gameStatus.mode === 'solo-online') && !training.active() && !tutorial.active() && !tutorialAutoStarted
+    && versusShown && element('versus').hidden) {
     tutorialAutoStarted = true
     tutorial.start(tutorialForce)
     tutorialForce = false
@@ -897,7 +901,7 @@ function render(view: MatchView) {
     const visible = view.keeps[side].visible
     if (visible) lastSeenKeep[side] = { percent: Math.ceil(percent), at: formatTime(Math.floor(view.tick / TICK_RATE)) }
     const seen = lastSeenKeep[side]
-    text(`${name}-hp`, visible ? `${Math.ceil(percent)}%` : seen ? `~${seen.percent}%` : 'Hidden')
+    text(`${name}-hp`, visible ? `${Math.ceil(percent)}%` : seen ? `~${seen.percent}%` : 'Not in sight')
     element(`${name}-hp`).title = visible ? ''
       : seen ? `Last seen at ${seen.percent}% at ${seen.at} · hidden by fog now`
         : 'Rival Keep health is hidden by fog until your troops, turrets or hero can see it.'
@@ -953,6 +957,7 @@ function render(view: MatchView) {
       text('result-enemy-damage', damageFormat.format(keepDamageDealt(view, otherSide(view.side))))
     }
     renderResultStats(view)
+    announcer.reset()
     addHistory({
       at: Date.now(),
       result: view.winner === 'draw' ? 'draw' : won ? 'victory' : 'defeat',
@@ -1491,7 +1496,9 @@ onClick('back', requestLeave)
 onClick('banner-leave', () => { setHidden('connection-banner', true); returnToLobby() })
 onClick('replay-tutorial', replayTutorial)
 onClick('return', returnToLobby)
-onClick('review-field', () => setHidden('result', true))
+onClick('review-field', () => { setHidden('result', true); setHidden('review-bar', false) })
+onClick('review-results', () => { setHidden('review-bar', true); setHidden('result', false) })
+onClick('review-lobby', () => element('return').click())
 onClick('copy-invite', () => {
   const seat = connection.seat
   if (!seat) return

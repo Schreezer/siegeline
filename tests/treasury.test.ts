@@ -31,10 +31,10 @@ test('goldNudge points at empty slots or the Keep only when gold is piling up', 
   const base = { gold: 2000, waveCost: 113, usedSlots: 6, capacity: 12, unitCost: 14, keepCost: 660 }
   assert.equal(goldNudge(base), '6 of 12 slots empty — add units or press Suggested wave')
   assert.equal(goldNudge({ ...base, usedSlots: 12 }), 'Gold is piling up — upgrade your Keep for more wave slots')
-  assert.equal(goldNudge({ ...base, usedSlots: 12, keepCost: null }), null)
   assert.equal(goldNudge({ ...base, usedSlots: 12, keepCost: null, forgeCost: 170 }), 'Gold is piling up — buy Weapons or Armor in the Keep tab')
   assert.equal(goldNudge({ ...base, usedSlots: 12, keepCost: 3000, forgeCost: 170 }), 'Gold is piling up — buy Weapons or Armor in the Keep tab')
-  assert.equal(goldNudge({ ...base, usedSlots: 12, keepCost: null, forgeCost: null }), null)
+  assert.equal(goldNudge({ ...base, usedSlots: 12, keepCost: null, forgeCost: null }), 'Gold is piling up — upgrade turrets in Defenses, or hold waves and release them together')
+  assert.equal(goldNudge({ ...base, gold: 600, usedSlots: 12, keepCost: null, forgeCost: null }), null)
   assert.equal(goldNudge({ ...base, usedSlots: 12, keepCost: 3000 }), null)
   assert.equal(goldNudge({ ...base, gold: 300 }), null)
   assert.equal(goldNudge({ ...base, gold: 200, waveCost: 80 }), null)
