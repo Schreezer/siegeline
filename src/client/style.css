@@ -764,3 +764,50 @@ p, h1, h2 { margin: 0; }
 .hero-skills button.cooling::before { z-index: 1; }
 .hero-crest { display: inline-block; flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%; overflow: hidden; border: 1px solid color-mix(in srgb, var(--hero-glow, #ffd695) 60%, transparent); }
 .recall-art { display: none; }
+
+/* Post-match: the outcome, a you-versus-rival table and both Keeps' health over time. */
+.result[data-outcome="victory"] { background: radial-gradient(ellipse 70% 60% at 50% 38%, #3a2f12e8, #15120fee 70%); }
+.result[data-outcome="defeat"] { background: radial-gradient(ellipse 70% 60% at 50% 38%, #3a1712e8, #120e0dee 70%); }
+.result[data-outcome="victory"] h2 { color: #ffe3a3; text-shadow: 0 0 40px #e6b97799, 0 4px 30px #000; }
+.result[data-outcome="defeat"] h2 { color: #ffc4b0; text-shadow: 0 0 40px #fa936c66, 0 4px 30px #000; }
+.result > div { animation: result-rise .6s cubic-bezier(.2, 1.2, .4, 1) both; }
+@keyframes result-rise { from { opacity: 0; transform: translateY(18px) scale(.97); } }
+.result-stats {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(280px, 1.2fr);
+  gap: 18px;
+  align-items: center;
+  width: min(820px, 92vw);
+  margin: 0 auto 22px;
+  padding: 14px 16px;
+  border: 1px solid #e7c69833;
+  border-radius: 14px;
+  background: #0f0c0bc4;
+  box-shadow: 0 10px 40px #000a;
+  text-align: left;
+}
+.result-stats[hidden] { display: none; }
+.result-table { width: 100%; border-collapse: collapse; font: 12px/1.3 var(--mono); }
+.result-table th, .result-table td { padding: 5px 8px; border-bottom: 1px solid #ffffff10; }
+.result-table thead th { font-size: 9px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); border-bottom-color: #ffffff24; }
+.result-table thead .you { color: var(--mint); }
+.result-table thead .rival { color: var(--ember); }
+.result-table tbody th { font-weight: 500; color: #d9c6aa; text-align: left; }
+.result-table td { width: 70px; text-align: right; color: #efe0c7; font-variant-numeric: tabular-nums; }
+.result-table td.best { color: #fff3d6; font-weight: 700; }
+.result-table td.best::before { content: "▲ "; font-size: 8px; color: var(--gold); vertical-align: 1px; }
+.result-chart { margin: 0; }
+.keep-chart { display: block; width: 100%; height: auto; }
+.result-chart figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 6px; color: var(--muted); font: 10px var(--mono); }
+.result-chart figcaption i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: -4px; }
+.result-chart figcaption i.you { background: var(--mint); }
+.result-chart figcaption i.rival { background: var(--ember); }
+.result-chart figcaption span { margin-left: auto; opacity: .7; }
+@media (max-width: 760px), (max-height: 560px) {
+  .result-stats { grid-template-columns: 1fr; gap: 8px; padding: 8px 10px; margin-bottom: 10px; }
+  .result-chart { display: none; }
+  .result-table { font-size: 10.5px; }
+  .result-table th, .result-table td { padding: 2px 6px; }
+}
+/* The result screen owns the battlefield: in-match HUD pieces step aside. */
+.field:has(.result:not([hidden])) :is(.hero-hud, .minimap, .field-top, .announcer, .target-hint, .phone-rail) { display: none; }

@@ -38,6 +38,7 @@ import './desktop.css'
 import './announcer.css'
 import { collectAnnouncements, freshAnnouncerMemory, type Announcement } from './announcements.js'
 import { createAnnouncer } from './announcer.js'
+import { freshMatchRecord, keepChart, recordView, resultRows } from './match-stats.js'
 
 const root = document.querySelector<HTMLElement>('#app')!
 const crest = '<span class="crest" aria-hidden="true"><i></i><i></i><i></i></span>'
@@ -163,6 +164,7 @@ root.innerHTML = `
             <div><dt>Keep damage you dealt</dt><dd id="result-own-damage"></dd></div>
             <div><dt>Keep damage rival dealt</dt><dd id="result-enemy-damage"></dd></div>
           </dl>
+          <div class="result-stats" id="result-stats" hidden></div>
           <div class="lobby-actions"><button class="primary" id="return" type="button">Back to lobby</button>
           <button class="secondary" id="review-field" type="button">Review battlefield</button></div></div>
         </section>
@@ -259,6 +261,7 @@ let lastFeed = ''
 let lastTurretToast = -1
 let keepAlertFired = 100
 let announcerMemory = freshAnnouncerMemory()
+let matchRecord = freshMatchRecord()
 const lastSeenKeep: ({ percent: number; at: string } | null)[] = [null, null]
 let scoutPending = false
 let lastUpdateSeconds = -1
@@ -828,6 +831,7 @@ function render(view: MatchView) {
   updateFeed(view)
   announceLosses(view)
   if (!training.active()) announcer.announce(collectAnnouncements(view, announcerMemory))
+  if (!training.active()) recordView(matchRecord, view)
   if (view.winner !== null && !resultShown && gameStatus.mode !== 'lobby' && !training.active()) {
     resultShown = true
     const won = view.winner === view.side
@@ -839,10 +843,22 @@ function render(view: MatchView) {
       text('result-own-damage', damageFormat.format(keepDamageDealt(view, view.side)))
       text('result-enemy-damage', damageFormat.format(keepDamageDealt(view, otherSide(view.side))))
     }
+    renderResultStats(view)
+    element('result').dataset.outcome = view.winner === 'draw' ? 'draw' : won ? 'victory' : 'defeat'
     setHidden('result', false)
     sound.play(won ? 'victory' : 'defeat')
     setAim(null)
   }
+}
+function renderResultStats(view: MatchView) {
+  recordView(matchRecord, view)
+  const host = element('result-stats')
+  const rows = resultRows(view, matchRecord)
+  const cell = (value: string, win: boolean) => `<td${win ? ' class="best"' : ''}>${value}</td>`
+  host.innerHTML = `<table class="result-table"><thead><tr><th></th><th class="you">You</th><th class="rival">Rival</th></tr></thead><tbody>${rows
+    .map(row => `<tr><th scope="row">${row.label}</th>${cell(row.you, row.better === 'you')}${cell(row.rival, row.better === 'rival')}</tr>`).join('')}</tbody></table>
+    <figure class="result-chart">${keepChart(matchRecord.samples)}<figcaption><i class="you"></i>Your Keep <i class="rival"></i>Rival Keep <span>dashed: hidden by fog</span></figcaption></figure>`
+  setHidden('result-stats', false)
 }
 function selectedDifficulty() {
   const level = element<HTMLSelectElement>('difficulty').value
@@ -1012,6 +1028,8 @@ function resetDisplay() {
   keepAlertFired = 100
   announcerMemory = freshAnnouncerMemory()
   announcer.reset()
+  matchRecord = freshMatchRecord()
+  setHidden('result-stats', true)
   lastSeenKeep.fill(null)
   clearArrowMovement(false)
   localPaused = false
