@@ -67,6 +67,8 @@ export function resultRows(view: Pick<MatchView, 'side' | 'players' | 'keeps' | 
   if (view.heroes?.[you] || view.heroes?.[rival]) {
     add('Heroes slain', record.heroKills[you], record.heroKills[rival])
     add('Hero level', view.heroes?.[you]?.level ?? 0, view.heroes?.[rival]?.level ?? 0)
+    const gearRanks = (side: Side) => Object.values(view.heroes?.[side]?.gear ?? {}).reduce((sum, rank) => sum + (rank ?? 0), 0)
+    add('Gear ranks bought', gearRanks(you), gearRanks(rival))
     if (view.warden) add('Wardens claimed', view.warden.claims[you], view.warden.claims[rival])
   }
   const keepTier = (side: Side) => view.players[side].keep ?? 1
@@ -91,11 +93,14 @@ export function keepChart(samples: readonly KeepSample[], width = 420, height = 
   })
   const enemyKnown = enemyPoints.map((point, index) => `${index && enemyPoints[index - 1]!.known && point.known ? 'L' : 'M'}${point.x},${point.y}`).join('')
   const enemyAll = enemyPoints.map((point, index) => `${index ? 'L' : 'M'}${point.x},${point.y}`).join('')
-  const minutes = Array.from({ length: Math.floor(end / 300) }, (_, index) => (index + 1) * 300)
+  // A tick every 1, 2 or 5 minutes, whichever gives a readable handful.
+  const step = end > 900 ? 300 : end > 360 ? 120 : 60
+  const minutes = Array.from({ length: Math.floor((end - 1) / step) }, (_, index) => (index + 1) * step)
   return `<svg viewBox="0 0 ${width} ${height}" class="keep-chart" role="img" aria-label="Keep health over the match">
     <rect x="0" y="0" width="${width}" height="${height}" rx="6" fill="#0d0b0a88"/>
     ${[25, 50, 75].map(level => `<line x1="4" x2="${width - 4}" y1="${y(level)}" y2="${y(level)}" stroke="#ffffff12"/>`).join('')}
-    ${minutes.map(second => `<line x1="${x(second)}" x2="${x(second)}" y1="6" y2="${height - 6}" stroke="#ffffff10"/><text x="${x(second)}" y="${height - 9}" fill="#ffffff50" font-size="9" text-anchor="middle">${second / 60}:00</text>`).join('')}
+    ${[100, 50].map(level => `<text x="7" y="${(Number(y(level)) + 10).toFixed(1)}" fill="#ffffff70" font-size="10">${level}%</text>`).join('')}
+    ${minutes.map(second => `<line x1="${x(second)}" x2="${x(second)}" y1="6" y2="${height - 6}" stroke="#ffffff10"/><text x="${x(second)}" y="${height - 9}" fill="#ffffff70" font-size="10" text-anchor="middle">${second / 60}:00</text>`).join('')}
     <path d="${enemyAll}" fill="none" stroke="var(--ember)" stroke-width="1.5" stroke-dasharray="3 4" opacity=".55"/>
     <path d="${enemyKnown}" fill="none" stroke="var(--ember)" stroke-width="2.4" stroke-linejoin="round"/>
     <path d="${ownPath}" fill="none" stroke="var(--mint)" stroke-width="2.4" stroke-linejoin="round"/>

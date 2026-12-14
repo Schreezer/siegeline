@@ -5,6 +5,9 @@ import type { Ability, HeroGear, HeroKind, HeroSkill, UnitKind } from '../game/t
 import { gearSummary } from './hero-hud.js'
 import { registerTip } from './tooltip.js'
 
+/** No hover and a coarse pointer: a phone or tablet, where keyboard hints mean nothing. */
+const touchOnly = () => typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches
+
 const KEYS = 'QWER'
 const list = (kinds: readonly UnitKind[]) => kinds.map(kind => UNIT[kind].name).join(', ')
 
@@ -26,7 +29,7 @@ export function registerGameTips() {
     if (rank && rank < maxRank) stats.push(['Next', index === 3 ? `at level ${rank === 1 ? 7 : 10}` : `+${power(rank + 1)}% · ${cooldown(rank + 1)}s`])
     if (skill.range) stats.push(['Range', String(skill.range)])
     if (index === 3) stats.push(['Unlocks', `Level ${HERO_ULT_UNLOCK_LEVEL}`])
-    return { title: skill.name, meta: `${KEYS[index]}${index === 3 ? ' · Ultimate' : ` · Shift+${KEYS[index]} ranks up`}`, stats, body: skill.description.replace(/^Ultimate: /, ''), status: element.dataset.reason || undefined }
+    return { title: skill.name, meta: index === 3 ? `${KEYS[index]} · Ultimate` : touchOnly() ? `${KEYS[index]} · tap + to rank up` : `${KEYS[index]} · Shift+${KEYS[index]} ranks up`, stats, body: skill.description.replace(/^Ultimate: /, ''), status: element.dataset.reason || undefined }
   })
   registerTip('.hero-gear button[data-gear]', element => {
     const gear = element.dataset.gear as HeroGear
