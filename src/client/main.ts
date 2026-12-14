@@ -40,6 +40,7 @@ import { collectAnnouncements, freshAnnouncerMemory, type Announcement } from '.
 import { createAnnouncer } from './announcer.js'
 import { freshMatchRecord, keepChart, recordView, resultRows } from './match-stats.js'
 import { heroColor, heroCrest, skillIcon } from './skill-icons.js'
+import { scoreboardHtml } from './scoreboard.js'
 import { installTooltips } from './tooltip.js'
 import { registerGameTips } from './tips.js'
 
@@ -198,6 +199,7 @@ root.innerHTML = `
     </div>
     <div id="orders" hidden></div>
     <div role="status" id="toast" class="toast" hidden></div>
+    <aside id="scoreboard" class="scoreboard" aria-label="Scoreboard" hidden></aside>
     <footer class="lobby-footer" id="lobby-footer"><span>1v1 strategy</span><span>${WAVE_SECONDS}-second waves</span><span>Up to ${MAX_MINUTE} minutes</span></footer>
   </div>
   <div class="rotate-overlay" id="rotate-overlay" role="alert">
@@ -218,6 +220,7 @@ root.innerHTML = `
       <dt>Command the field</dt><dd>Fire Bombard by choosing a point on the lane. Aim Repair at one of your own damaged turrets. Rally and Recall act immediately.</dd>
       <dt>Move the camera</dt><dd>Click and drag in free camera. Alt-drag or middle-drag pans even while following a hero. In army-only mode, the arrow keys pan too. Scroll or pinch to zoom, or tap the minimap to jump.</dd>
       <dt>Play a hero</dt><dd>Right-click or tap open ground to move, or right-click/tap a visible enemy to focus-attack. Hold the arrow keys or drag while following your hero. Press Q, W, E or R, then click or tap to cast (out-of-range casts walk into range first; toggle Quick cast to fire at the cursor). Right-click cancels aim. Press B or Recall to channel back to your gate for fast healing. Heroes also regenerate slowly out of combat and gain brief haste after respawning or recalling. Press F to toggle follow.</dd>
+      <dt>Scoreboard</dt><dd>Hold Tab to compare both sides: your Keep, upgrades and turrets, and whatever your scouts have seen of the rival's.</dd>
       <dt>Speak an order</dt><dd>With the general enabled, hold V or the microphone button, speak, then release. Review and send the transcript to queue the order for the next wave.</dd>
       <dt>Overtime at ${OVERTIME_MINUTE}:00</dt><dd>For five minutes, waves arrive every ${ENDGAME_WAVE_SECONDS} seconds and troops move ${OVERTIME_SPEED_BOOST * 100}% faster. Units cost less, Bombard strengthens, and fallen turrets stay down.</dd>
       <dt>Sudden death at ${SUDDEN_MINUTE}:00</dt><dd>Keep damage escalates while ${ENDGAME_WAVE_SECONDS}-second waves continue. If both Keeps stand at ${MAX_MINUTE}:00, the player who dealt more damage to the enemy Keep wins.</dd>
@@ -893,6 +896,7 @@ function render(view: MatchView) {
   announceLosses(view)
   if (!training.active()) announcer.announce(collectAnnouncements(view, announcerMemory))
   if (!training.active()) recordView(matchRecord, view)
+  if (scoreboardOpen) renderScoreboard(view)
   if (view.winner !== null && !resultShown && gameStatus.mode !== 'lobby' && !training.active()) {
     resultShown = true
     const won = view.winner === view.side
@@ -937,6 +941,24 @@ function showVersus(view: MatchView) {
     versusTimer = window.setTimeout(() => setHidden('versus', true), 500)
   }, 2600)
 }
+let scoreboardOpen = false
+function renderScoreboard(view: MatchView) {
+  const rival = gameStatus.mode === 'online' ? 'Rival commander' : `${DIFFICULTY_LABELS[selectedDifficulty()]} AI`
+  element('scoreboard').innerHTML = scoreboardHtml(view, matchRecord, rival)
+}
+function setScoreboard(open: boolean) {
+  scoreboardOpen = open && activeView !== null && gameStatus.mode !== 'lobby'
+  if (scoreboardOpen && activeView) renderScoreboard(activeView)
+  setHidden('scoreboard', !scoreboardOpen)
+}
+// Hold Tab for the scoreboard, the way most real-time games show one.
+window.addEventListener('keydown', event => {
+  if (event.key !== 'Tab' || event.repeat || gameStatus.mode === 'lobby' || isTextControl(event.target) || document.querySelector('dialog[open]')) return
+  event.preventDefault()
+  setScoreboard(true)
+})
+window.addEventListener('keyup', event => { if (event.key === 'Tab' && scoreboardOpen) setScoreboard(false) })
+window.addEventListener('blur', () => { if (scoreboardOpen) setScoreboard(false) })
 function popGold(amount: number) {
   const pop = document.createElement('span')
   pop.className = 'gold-pop'

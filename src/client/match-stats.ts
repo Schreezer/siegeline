@@ -13,18 +13,23 @@ export interface MatchRecord {
   heroKills: [number, number]
   lastEventId: number
   peakArmy: [number, number]
+  /** What the viewer last saw of each rival turret. */
+  rivalTurrets: ('up' | 'down' | 'unknown')[]
 }
 
 const SAMPLE_SECONDS = 5
 
-export const freshMatchRecord = (): MatchRecord => ({ samples: [], heroKills: [0, 0], lastEventId: 0, peakArmy: [0, 0] })
+export const freshMatchRecord = (): MatchRecord => ({ samples: [], heroKills: [0, 0], lastEventId: 0, peakArmy: [0, 0], rivalTurrets: ['unknown', 'unknown', 'unknown'] })
 
-export function recordView(record: MatchRecord, view: Pick<MatchView, 'tick' | 'side' | 'keeps' | 'events' | 'units'>) {
+export function recordView(record: MatchRecord, view: Pick<MatchView, 'tick' | 'side' | 'keeps' | 'events' | 'units'> & Partial<Pick<MatchView, 'turrets'>>) {
   for (const event of view.events) {
     if (event.id <= record.lastEventId) continue
     record.lastEventId = event.id
     if (event.kind === 'heroDown' && event.side !== undefined) record.heroKills[otherSide(event.side)]++
   }
+  view.turrets?.[otherSide(view.side)]?.forEach((turret, slot) => {
+    if (turret.visible) record.rivalTurrets[slot] = turret.hp > 0 ? 'up' : 'down'
+  })
   const own = view.units.filter(unit => unit.side === view.side).length
   record.peakArmy[view.side] = Math.max(record.peakArmy[view.side], own)
   record.peakArmy[otherSide(view.side)] = Math.max(record.peakArmy[otherSide(view.side)], view.units.length - own)
