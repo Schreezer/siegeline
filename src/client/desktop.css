@@ -389,11 +389,11 @@
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 5px;
     }
-    & .slc-unit { position: relative; min-height: 0; padding: 5px 6px; }
+    & .slc-unit { position: relative; min-height: 0; padding: 5px 6px; container-type: inline-size; }
     & .slc-unithead { gap: 0; }
     & .slc-unitbadge { width: 24px; height: 24px; margin-right: 6px; }
     & .slc-unitbadge svg { width: 16px; height: 16px; }
-    & .slc-unitidentity strong { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+    & .slc-unitidentity strong { font-size: min(12.5px, 7.4cqi); letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
     & .slc-unitidentity span, & .slc-unitmeta, & .slc-unitnote { display: none; }
     & .slc-unitcontrols { margin-top: 4px; grid-template-columns: 30px 1fr 30px; }
     & .slc-step { width: 30px; height: 26px; }
