@@ -16,6 +16,7 @@ import {
 import { applyHeroDamage, type HeroDamageIntent } from './combat.js'
 import type { Command, CommandResult, GameState, Hero, HeroGear, HeroGearRanks, HeroKind, HeroPendingCast, HeroPoint, HeroSkill, HeroZone, Keep, Side, Turret, Unit } from './types.js'
 import { inVision, visionFor, type Vision } from './vision.js'
+import { WARDEN_POINT, WARDEN_RADIUS, stepWarden, wardenAlive, wardenProvokedBy } from './warden.js'
 
 export { HERO_GEAR, HERO_KINDS } from './types.js'
 
@@ -573,6 +574,13 @@ function castSkill(
     }
   }
 
+  if (spec.unitDamage !== undefined && spec.unitDamage > 0 && wardenAlive(state.warden)) {
+    const hit = isLine
+      ? pointInLine(origin, point, hero.side, lineLength, lineWidth + WARDEN_RADIUS * 2, WARDEN_POINT).hit
+      : pointDistance(WARDEN_POINT, point) <= radius + WARDEN_RADIUS + EPSILON
+    if (hit) damage.push({ target: { type: 'warden' }, amount: quantize(spec.unitDamage * scale), sourceSide: hero.side })
+  }
+
   if (spec.structureDamage !== undefined) {
     for (const target of enemyStructures(state, hero.side)) {
       const hit = isLine
@@ -715,6 +723,19 @@ function makePendingCast(state: GameState, hero: Hero, skill: HeroSkill, x: numb
 type FocusTarget =
   | { type: 'hero'; hero: Hero; x: number; z: number }
   | { type: 'unit'; unit: Unit; x: number; z: number }
+  | { type: 'warden'; x: number; z: number }
+
+/** The Warden is a wide target: heroes attack the near edge of its crystal, not its centre. */
+function wardenEdge(from: HeroPoint): HeroPoint {
+  const gap = pointDistance(from, WARDEN_POINT)
+  const reach = WARDEN_RADIUS - .2
+  if (gap <= reach) return { x: from.x, z: from.z }
+  return { x: WARDEN_POINT.x + (from.x - WARDEN_POINT.x) * reach / gap, z: WARDEN_POINT.z + (from.z - WARDEN_POINT.z) * reach / gap }
+}
+
+function wardenTarget(state: GameState, from: HeroPoint, vision: Vision): FocusTarget | null {
+  return wardenAlive(state.warden) && inVision(vision, WARDEN_POINT.x, WARDEN_POINT.z) ? { type: 'warden', ...wardenEdge(from) } : null
+}
 
 function resolveFocusTarget(state: GameState, hero: Hero, vision: Vision): FocusTarget | null {
   if (!hero.focus) return null
@@ -723,6 +744,7 @@ function resolveFocusTarget(state: GameState, hero: Hero, vision: Vision): Focus
     return target && target.hp > 0 && inVision(vision, target.x, target.z)
       ? { type: 'hero', hero: target, x: target.x, z: target.z } : null
   }
+  if (hero.focus.type === 'warden') return wardenTarget(state, hero, vision)
   const id = hero.focus.id
   const target = state.units.find(unit => unit.id === id && unit.side !== hero.side && unit.hp > 0)
   return target && inVision(vision, target.x, target.z)
@@ -733,6 +755,11 @@ function pickFocusTarget(state: GameState, side: Side, point: HeroPoint, vision:
   const enemy = state.heroes?.[otherSide(side)]
   if (enemy && enemy.hp > 0 && inVision(vision, enemy.x, enemy.z) && pointDistance(enemy, point) <= FOCUS_HERO_RADIUS + EPSILON) {
     return { type: 'hero', hero: enemy, x: enemy.x, z: enemy.z }
+  }
+  const hero = state.heroes?.[side]
+  if (hero && pointDistance(point, WARDEN_POINT) <= WARDEN_RADIUS + 1 + EPSILON) {
+    const warden = wardenTarget(state, hero, vision)
+    if (warden) return warden
   }
   const unit = state.units
     .filter(item => item.side !== side && item.hp > 0 && inVision(vision, item.x, item.z) && pointDistance(item, point) <= FOCUS_UNIT_RADIUS + EPSILON)
@@ -773,7 +800,7 @@ export function applyHeroCommand(
     delete hero.recallUntil
     const target = pickFocusTarget(state, side, command, visionFor(state, side))
     if (target) {
-      hero.focus = target.type === 'hero' ? { type: 'hero' } : { type: 'unit', id: target.unit.id }
+      hero.focus = target.type === 'hero' ? { type: 'hero' } : target.type === 'warden' ? { type: 'warden' } : { type: 'unit', id: target.unit.id }
       hero.destination = pointDistance(hero, target) > HERO[hero.kind].attack.range + EPSILON
         ? { x: target.x, z: target.z } : { x: hero.x, z: hero.z }
     } else {
@@ -840,6 +867,7 @@ function moveHero(state: GameState, hero: Hero) {
 }
 
 type BasicTarget =
+  | { type: 'warden'; gap: number }
   | { type: 'unit'; unit: Unit; gap: number }
   | { type: 'hero'; hero: Hero; gap: number }
   | { type: 'turret'; turret: Turret; x: number; gap: number }
@@ -861,6 +889,11 @@ function chooseBasicTarget(state: GameState, hero: Hero): BasicTarget | null {
     ? enemyHero
     : unitTarget
   if (creatureTarget) return creatureTarget
+  // Heroes only swing at the Warden on their own once their side has provoked it.
+  if (wardenAlive(state.warden) && wardenProvokedBy(state.warden, hero.side)) {
+    const gap = pointDistance(hero, wardenEdge(hero))
+    if (gap <= attack.range + EPSILON) return { type: 'warden', gap }
+  }
 
   const structures = enemyStructures(state, hero.side)
     .map(target => ({ ...target, gap: pointDistance(hero, { x: target.x, z: 0 }) }))
@@ -873,7 +906,7 @@ function basicDamage(state: GameState, hero: Hero, target: BasicTarget) {
   const attack = HERO[hero.kind].attack
   const empower = hero.empowerUntil !== undefined && hero.empowerUntil > state.tick ? 1 + (hero.empowerBonus ?? 0) : 1
   const scaled = attack.damage * heroScale(hero).attack * empower
-  if (target.type === 'unit' || target.type === 'hero') return scaled
+  if (target.type === 'unit' || target.type === 'hero' || target.type === 'warden') return scaled
   return structureAmount(state, scaled * attack.structure, target.type === 'keep')
 }
 
@@ -954,6 +987,12 @@ export function stepHeroes(state: GameState): void {
 
   stepHeroZones(state)
   if (state.winner !== null) return
+  const wardenHits = stepWarden(state)
+  if (wardenHits.length) {
+    // Neutral damage: credited to the victim's own side, so a Warden kill pays no bounty.
+    applyHeroDamage(state, wardenHits.map(hit => ({ target: { type: 'hero', hero: hit.hero }, amount: hit.amount, sourceSide: hit.hero.side })))
+    if (state.winner !== null) return
+  }
 
   for (const hero of state.heroes) {
     if (hero.hp <= 0 || isHeroStunned(hero, state.tick)) continue
@@ -1039,7 +1078,9 @@ export function stepHeroes(state: GameState): void {
           hero.destination = { x: hero.x, z: hero.z }
           target = focused.type === 'hero'
             ? { type: 'hero', hero: focused.hero, gap }
-            : { type: 'unit', unit: focused.unit, gap }
+            : focused.type === 'warden'
+              ? { type: 'warden', gap }
+              : { type: 'unit', unit: focused.unit, gap }
         }
       }
     } else {
@@ -1054,9 +1095,11 @@ export function stepHeroes(state: GameState): void {
     if (amount > 0) {
       if (target.type === 'unit') damage.push({ target: { type: 'unit', unit: target.unit }, amount, sourceSide: side })
       else if (target.type === 'hero') damage.push({ target: { type: 'hero', hero: target.hero }, amount, sourceSide: side })
+      else if (target.type === 'warden') damage.push({ target: { type: 'warden' }, amount, sourceSide: side })
       else damage.push({ target, amount, sourceSide: side })
     }
-    hero.strike = { x: target.type === 'unit' ? target.unit.x : target.type === 'hero' ? target.hero.x : target.x, z: target.type === 'unit' ? target.unit.z : target.type === 'hero' ? target.hero.z : 0, tick: state.tick }
+    const struck = target.type === 'unit' ? target.unit : target.type === 'hero' ? target.hero : target.type === 'warden' ? WARDEN_POINT : { x: target.x, z: 0 }
+    hero.strike = { x: struck.x, z: struck.z, tick: state.tick }
     hero.nextAttack = state.tick + Math.max(1, Math.round(HERO[hero.kind].attack.interval * TICK_RATE))
   }
   applyHeroDamage(state, damage)

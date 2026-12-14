@@ -3,6 +3,7 @@ import type { Difficulty } from './difficulty.js'
 import { HERO, isHeroShielded, isHeroSlowed, isHeroStunned, isHeroTaunting, lineDirection } from './heroes.js'
 import type { Command, GameState, GeneralReply, Hero, HeroKind, HeroPendingCast, HeroPoint, HeroSkill, Keep, Pair, Personality, Player, Side, Strike, Turret, Unit } from './types.js'
 import { inVision, visionFor, type Vision } from './vision.js'
+import { WARDEN_POINT, wardenAlive, wardenView, type WardenView } from './warden.js'
 
 export type PublicPlayer = Partial<Pick<Player, 'keep' | 'doctrine' | 'stats'>>
 export interface HeroWindupView extends HeroPoint {
@@ -24,7 +25,8 @@ export interface HeroView extends Omit<Hero, 'pendingCast' | 'focus'> {
   shielded?: boolean
   taunting?: boolean
 }
-export interface MatchView extends Omit<GameState, 'players' | 'nextId' | 'nextVisibleEventId' | 'heroes' | 'keeps' | 'turrets'> {
+export interface MatchView extends Omit<GameState, 'players' | 'nextId' | 'nextVisibleEventId' | 'heroes' | 'keeps' | 'turrets' | 'warden'> {
+  warden?: WardenView | null
   side: Side
   own: Player
   players: Pair<PublicPlayer>
@@ -99,6 +101,7 @@ export function matchView(state: GameState, side: Side, options: { reveal?: bool
       const target = state.heroes?.[otherSide(unit.side)]
       return target && target.hp > 0 && sees(target.x, target.z) ? { x: target.x, z: target.z } : undefined
     }
+    if (unit.focus.type === 'warden') return wardenAlive(state.warden) ? { ...WARDEN_POINT } : undefined
     const id = unit.focus.id
     const target = state.units.find(item => item.id === id && item.side !== unit.side && item.hp > 0)
     return target && sees(target.x, target.z) ? { x: target.x, z: target.z } : undefined
@@ -192,6 +195,7 @@ export function matchView(state: GameState, side: Side, options: { reveal?: bool
     players: [publicPlayer(0), publicPlayer(1)],
     keeps: [keep(0), keep(1)], turrets: [turrets(0), turrets(1)],
     heroes: state.heroes ? [hero(0), hero(1)] : null,
+    ...(state.warden ? { warden: wardenView(state.warden, visibility, ended || options.reveal === true) } : {}),
     heroZones: state.heroZones
       .filter(zone => zone.side === side || sees(zone.x, zone.z))
       .map(zone => ({ ...zone, id: publicId(zone.id) })),

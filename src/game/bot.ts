@@ -48,6 +48,8 @@ interface Tuning {
   maxForge?: number
   /** Highest gear rank the bot buys for its hero (default 3). */
   heroGear?: number
+  /** Whether the hero contests the Warden (default true). */
+  heroObjectives?: boolean
 }
 
 interface Memory {
@@ -78,14 +80,14 @@ const TUNING: Record<Difficulty, Tuning> = {
     noise: .58, reserve: 115, tech: -.42, openingUpgradeDelay: 5, hold: .15, minCompWaves: 4,
     repairAt: .25, bombardScore: 155, rallyUnits: 10, swapDelay: 140 * TICK_RATE, defense: .24,
     insight: -.3, heroThinkInterval: 6, heroReactionDelay: 6, heroAimError: 2.0, heroDodgeChance: .15,
-    purchaseGap: 90 * TICK_RATE, maxKeep: 2, doctrines: false, turretUpgrades: false, maxForge: 1, heroGear: 0,
+    purchaseGap: 90 * TICK_RATE, maxKeep: 2, doctrines: false, turretUpgrades: false, maxForge: 1, heroGear: 0, heroObjectives: false,
   },
   scout: {
     thinkInterval: 34, adaptation: .42, anticipation: .25, variationWaves: 2, draftFill: .7,
     noise: .44, reserve: 72, tech: -.15, openingUpgradeDelay: 2, hold: .35, minCompWaves: 3,
     repairAt: .42, bombardScore: 93, rallyUnits: 8, swapDelay: 80 * TICK_RATE, defense: .45,
     insight: -.6, heroThinkInterval: 5, heroReactionDelay: 4, heroAimError: 1.25, heroDodgeChance: .35,
-    purchaseGap: 75 * TICK_RATE, maxForge: 2, maxKeep: 2, heroGear: 1,
+    purchaseGap: 75 * TICK_RATE, maxForge: 2, maxKeep: 2, heroGear: 1, heroObjectives: false,
   },
   captain: {
     thinkInterval: 20, adaptation: .6, anticipation: .4, variationWaves: 2, draftFill: 1,
@@ -659,6 +661,7 @@ export function createBot(
           reactionDelay: tuning.heroReactionDelay,
           aimError: tuning.heroAimError,
           dodgeChance: tuning.heroDodgeChance,
+          objectives: tuning.heroObjectives ?? true,
         },
         memory: memory.hero,
         dispatch: heroDispatch,

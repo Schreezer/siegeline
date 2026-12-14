@@ -23,6 +23,7 @@ import {
 import { awardUnitDeathXp, clearHeroStatuses, grantHeroXp, heroBountyGold, heroKillXp, heroRespawnTicks, isHeroTaunting } from './heroes.js'
 import { finishGame } from './outcome.js'
 import type { GameState, Hero, Keep, Side, Turret, Unit } from './types.js'
+import { WARDEN_BLESSING_DAMAGE, blessed, damageWarden, wardenAlive } from './warden.js'
 
 const RAM_STRUCTURE_DAMAGE = 1.25
 const SAPPER_STRUCTURE_DAMAGE = 1.25
@@ -63,7 +64,7 @@ interface CombatContext {
 }
 
 type DamageIntent = {
-  target: StructureTarget | { type: 'unit'; unit: Unit } | { type: 'hero'; hero: Hero }
+  target: StructureTarget | { type: 'unit'; unit: Unit } | { type: 'hero'; hero: Hero } | { type: 'warden' }
   amount: number
   sourceSide: Side
   slowUntil?: number
@@ -89,7 +90,7 @@ const liveEnemyHero = (state: GameState, side: Side) => {
 const heroTitle = (hero: Hero) => `${hero.kind[0].toUpperCase()}${hero.kind.slice(1)} hero`
 
 function weaponsMultiplier(state: GameState, side: Side) {
-  return 1 + WEAPONS_STEP * state.players[side].weapons
+  return (1 + WEAPONS_STEP * state.players[side].weapons) * (blessed(state, side) ? 1 + WARDEN_BLESSING_DAMAGE : 1)
 }
 
 function rallyActive(state: GameState, unit: Unit) {
@@ -565,6 +566,7 @@ function resolveDamage(
   const damageByKeep = new Map<Keep, number>()
   const slowByUnit = new Map<Unit, number>()
   const healingByUnit = new Map<Unit, number>()
+  const damageToWarden = new Map<Side, number>()
   const heroWasAlive = new Map<Hero, boolean>((state.heroes ?? []).map(hero => [hero, hero.hp > EPSILON]))
 
   for (const intent of damage) {
@@ -573,6 +575,8 @@ function resolveDamage(
       if (intent.slowUntil !== undefined) slowByUnit.set(intent.target.unit, Math.max(slowByUnit.get(intent.target.unit) ?? 0, intent.slowUntil))
     } else if (intent.target.type === 'hero') {
       addDamage(damageByHero, intent.target.hero, intent.sourceSide, intent.amount)
+    } else if (intent.target.type === 'warden') {
+      damageToWarden.set(intent.sourceSide, (damageToWarden.get(intent.sourceSide) ?? 0) + intent.amount)
     } else if (intent.target.type === 'turret') {
       damageByTurret.set(intent.target.turret, (damageByTurret.get(intent.target.turret) ?? 0) + intent.amount)
     } else {
@@ -610,6 +614,8 @@ function resolveDamage(
       delete hero.hasteUntil
     }
   }
+
+  if (damageToWarden.size) damageWarden(state, damageToWarden)
 
   for (const side of SIDES) {
     for (const turret of state.turrets[side]) {
@@ -657,7 +663,9 @@ function resolveDamage(
     if (hero.hp <= 0 || !focus) continue
     const deadFocus = focus.type === 'hero'
       ? (state.heroes?.[otherSide(hero.side)].hp ?? 0) <= 0
-      : !state.units.some(unit => unit.id === focus.id && unit.hp > 0)
+      : focus.type === 'warden'
+        ? !wardenAlive(state.warden)
+        : !state.units.some(unit => unit.id === focus.id && unit.hp > 0)
     if (deadFocus) {
       delete hero.focus
       hero.destination = { x: hero.x, z: hero.z }

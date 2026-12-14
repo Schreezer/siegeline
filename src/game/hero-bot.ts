@@ -12,6 +12,7 @@ import {
   type HeroSkillSpec,
 } from './heroes.js'
 import { applyCommand } from './sim.js'
+import { WARDEN_POINT, WARDEN_RANGE, wardenAlive, wardenProvokedBy } from './warden.js'
 import type {
   Command,
   CommandResult,
@@ -66,6 +67,8 @@ export interface HeroBotTuning {
   reactionDelay: number
   aimError: number
   dodgeChance: number
+  /** Whether the hero goes for the Warden. */
+  objectives: boolean
 }
 
 export interface HeroBotMemory {
@@ -640,6 +643,7 @@ export function driveHero(
     reactionDelay: options.tuning?.reactionDelay ?? 0,
     aimError: options.tuning?.aimError ?? 0,
     dodgeChance: options.tuning?.dodgeChance ?? 1,
+    objectives: options.tuning?.objectives ?? true,
   }
   const memory = options.memory ?? createHeroBotMemory(0)
   const dispatch: HeroCommandDispatcher = options.dispatch ?? applyCommand
@@ -954,6 +958,30 @@ export function driveHero(
       }
     }
     return
+  }
+
+  // 5b. Take the Warden while it stands: healthy, level 3+, the rival hero away, and home not under siege.
+  const warden = state.warden
+  if (tuning.objectives && wardenAlive(warden) && hero.level >= 3) {
+    const wardenGap = distance(hero, WARDEN_POINT)
+    const fighting = wardenProvokedBy(warden, side) && wardenGap <= 10
+    const homeThreat = field.units.some(unit => Math.abs(unit.x - state.keeps[side].x) < 24)
+    const rivalClose = enemyHero !== undefined && distance(enemyHero, WARDEN_POINT) < 13
+    const finishing = fighting && warden.hp < warden.maxHp * .3
+    if (hpRatio > (fighting ? .4 : .72) && !homeThreat && (!rivalClose || finishing) && !isSelfRooted() && !hero.castIntent) {
+      if (!hero.pendingCast && wardenGap <= WARDEN_RANGE + 2) {
+        for (const skill of [0, 1, 2] as const) {
+          const spec = skills[skill]
+          if (!canCast(skill) || !spec.unitDamage || spec.dash || spec.heal || spec.shield) continue
+          if (wardenGap > spec.range + 1) continue
+          if (castTargeted(skill, WARDEN_POINT, false)) return
+        }
+      }
+      if (hero.focus?.type !== 'warden') {
+        dispatch(state, side, { type: 'hero-attack', ...WARDEN_POINT, sequence: hero.moveSequence + 1 })
+      }
+      return
+    }
   }
 
   // 6. Lane positioning with allied wave (and walking back after recall/respawn).

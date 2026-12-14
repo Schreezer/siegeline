@@ -17,7 +17,7 @@ export type HeroGear = typeof HERO_GEAR[number]
 export type HeroGearRanks = Partial<Record<HeroGear, number>>
 export type HeroSkill = 0 | 1 | 2 | 3
 export interface HeroPoint { x: number; z: number }
-export type HeroFocus = { type: 'hero' } | { type: 'unit'; id: number }
+export type HeroFocus = { type: 'hero' } | { type: 'unit'; id: number } | { type: 'warden' }
 export interface HeroPendingCast extends HeroPoint {
   skill: HeroSkill
   originX: number
@@ -142,8 +142,23 @@ export interface Turret {
   destroyedAt: number | null
   swap: { kind: TurretKind; readyAt: number } | null
 }
+export interface Warden {
+  hp: number
+  maxHp: number
+  /** Tick it wakes again; 0 while it stands. */
+  respawnAt: number
+  nextAttack: number
+  /** Bit per side that has hit it since it last reset. */
+  provoked: number
+  aggro?: Side
+  quietSince: number
+  strike?: Strike
+  claims: Pair<number>
+}
 export interface Player {
   gold: number
+  /** Tick the Warden's Blessing ends. */
+  blessingUntil?: number
   keep: Tier
   mine: number
   weapons: number
@@ -171,7 +186,7 @@ export interface OrderUndo {
   composition: Composition
   posture: Player['posture']
 }
-export type GameEventKind = 'wave' | 'release' | 'turretDown' | 'rebuild' | 'upgrade' | 'ability' | 'impact' | 'phase' | 'victory' | 'starved' | 'orders' | 'heroSkill' | 'heroDown' | 'heroRespawn' | 'heroRecall' | 'heroLevel' | 'heroGear'
+export type GameEventKind = 'wave' | 'release' | 'turretDown' | 'rebuild' | 'upgrade' | 'ability' | 'impact' | 'phase' | 'victory' | 'starved' | 'orders' | 'heroSkill' | 'heroDown' | 'heroRespawn' | 'heroRecall' | 'heroLevel' | 'heroGear' | 'warden'
 export interface GameEvent {
   id: number
   tick: number
@@ -202,6 +217,8 @@ export interface GameState {
   turrets: Pair<[Turret, Turret, Turret]>
   heroes: Pair<Hero> | null
   heroZones: HeroZone[]
+  /** The neutral objective; hero matches only. */
+  warden?: Warden | null
   units: Unit[]
   events: GameEvent[]
   effects: PendingAbility[]

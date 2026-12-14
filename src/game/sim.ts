@@ -5,6 +5,7 @@ import {
   turretSafe, turretUpgradeCost, unitCost, upgradeCost, waveSlots, waveTicks,
 } from './catalog.js'
 import { stepCombat } from './combat.js'
+import { createWarden } from './warden.js'
 import { HERO_GEAR, HERO_MAX_LEVEL, HERO_XP_THRESHOLDS, applyHeroCommand, createHero, gearRank, heroMaxHp, stepHeroes } from './heroes.js'
 import { activatePendingOrders, pushUndo, restoreUndo, snapshotOrders, stagePendingOrders } from './orders.js'
 import { finishByDamage } from './outcome.js'
@@ -36,11 +37,15 @@ export function createGame(settings: { heroes?: boolean; heroClasses?: Pair<Hero
     turrets: [[createTurret(0, 0), createTurret(0, 1), createTurret(0, 2)], [createTurret(1, 0), createTurret(1, 1), createTurret(1, 2)]],
     heroes: settings.heroes ? [createHero(0, heroClasses[0]), createHero(1, heroClasses[1])] : null,
     heroZones: [],
+    warden: settings.heroes ? createWarden() : null,
     units: [], events: [], effects: [], nextId: 1, nextVisibleEventId: [1, 1],
   }
 }
 export function normalizeGame(state: GameState): GameState {
   if (!Array.isArray(state.heroZones)) state.heroZones = []
+  if (state.heroes && !state.warden) state.warden = createWarden()
+  if (!state.heroes) state.warden = null
+  if (state.warden && !Array.isArray(state.warden.claims)) state.warden.claims = [0, 0]
   for (const player of state.players) {
     if (!Array.isArray(player.undoStack)) player.undoStack = player.undoOrders ? [player.undoOrders] : []
     player.undoOrders = player.undoStack[player.undoStack.length - 1] ?? null
