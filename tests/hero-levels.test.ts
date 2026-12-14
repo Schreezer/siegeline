@@ -168,12 +168,12 @@ test('level-up raises maxHp and current hp by the same delta and scales basic, s
   engineer.hp = 300
   const baseMax = engineer.maxHp
 
-  // Level up from 1 to 5 (+12% maxHp, +8% basic, +8% skills).
+  // Level up from 1 to 5 (+12% maxHp, +8% basic); skills grow with their ranks instead.
   setHeroLevel(state, 0, 5)
   const scale = heroScale(engineer)
   closeTo(scale.hp, 1.12)
   closeTo(scale.attack, 1.08)
-  closeTo(scale.skill, 1.08)
+  closeTo(scale.skill, 1)
   const expectedMax = heroMaxHp('engineer', 5)
   const delta = expectedMax - baseMax
   assert.equal(engineer.maxHp, expectedMax)

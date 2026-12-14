@@ -75,6 +75,11 @@ export interface Hero extends HeroPoint {
   gear?: HeroGearRanks
   /** Hero kills since this hero last died. */
   streak?: number
+  /** Q, W and E ranks, 1-4 (missing means all 1). R ranks itself with level. */
+  ranks?: [number, number, number]
+  /** Unspent skill points, and the tick the oldest one arrived. */
+  points?: number
+  pointSince?: number
   /** Recent damage taken by source, for the death recap (last ~10s). */
   hurtLog?: HurtEntry[]
   /** What brought the hero down, biggest first; kept until the next death. */
@@ -113,6 +118,7 @@ export type Command =
   | { type: 'hero-skill'; skill: HeroSkill; x: number; z: number }
   | { type: 'hero-recall' }
   | { type: 'hero-gear'; gear: HeroGear }
+  | { type: 'hero-rank'; skill: 0 | 1 | 2 }
 export type CommandResult = { ok: true } | { ok: false; reason: string }
 
 export interface Strike { x: number; z: number; tick: number }

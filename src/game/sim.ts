@@ -65,6 +65,8 @@ export function normalizeGame(state: GameState): GameState {
       if (typeof hero.xp !== 'number' || !Number.isFinite(hero.xp) || hero.xp < 0) {
         hero.xp = HERO_XP_THRESHOLDS[hero.level - 1]
       }
+      if (hero.ranks !== undefined && !(Array.isArray(hero.ranks) && hero.ranks.length === 3 && hero.ranks.every(rank => Number.isInteger(rank) && rank >= 1 && rank <= 4))) delete hero.ranks
+      if (hero.points !== undefined && !(Number.isInteger(hero.points) && hero.points > 0 && hero.points < HERO_MAX_LEVEL)) { delete hero.points; delete hero.pointSince }
       if (hero.gear !== undefined) {
         const gear = typeof hero.gear === 'object' && hero.gear !== null ? hero.gear : {}
         hero.gear = Object.fromEntries(HERO_GEAR.map(item => [item, gearRank({ gear }, item)]).filter(([, rank]) => rank)) as HeroGearRanks
@@ -236,6 +238,7 @@ export function applyCommand(state: GameState, side: Side, command: unknown): Co
     case 'hero-skill':
     case 'hero-recall':
     case 'hero-gear':
+    case 'hero-rank':
       return applyHeroCommand(state, side, command)
     case 'composition': {
       const error = compositionError(player, command.composition)

@@ -482,6 +482,8 @@
   & .hero-skills button:nth-child(2) { grid-column: 2; }
   & .hero-skills button:nth-child(3) { grid-column: 3; }
   & .hero-skills button:nth-child(4) { grid-column: 4; }
+  & .hero-skills .rank-up { grid-row: 5; min-height: 0; height: 18px; padding: 0; border-radius: 6px; font-size: 13px; translate: 0 -55%; }
+  & .skill-pips b { width: 5px; }
   & .hero-recall {
     grid-column: 5;
     grid-row: 5;

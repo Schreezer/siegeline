@@ -62,7 +62,7 @@ for (const level of levels) {
     const wins = results.filter(result => result.won).length
     const minutes = results.map(result => result.minute).sort((a, b) => a - b)
     const median = minutes[Math.floor(minutes.length / 2)]
-    const mmss = (m: number) => `${Math.floor(m)}:${String(Math.round((m % 1) * 60)).padStart(2, '0')}`
+    const mmss = (m: number) => { const total = Math.round(m * 60); return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}` }
     console.log(`${level.padEnd(8)} ${name.padEnd(7)} wins ${String(wins).padStart(2)}/${seeds}  median end ${mmss(median)}  earliest ${mmss(minutes[0])}`)
   }
 }

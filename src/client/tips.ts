@@ -1,7 +1,7 @@
 import { ABILITY, UNIT, TICK_RATE } from '../game/catalog.js'
 import { COUNTER_UNITS } from '../game/counters.js'
-import { HERO, HERO_GEAR_MAX_RANK, HERO_GEAR_SPEC, HERO_ULT_UNLOCK_LEVEL } from '../game/heroes.js'
-import type { Ability, HeroGear, HeroKind, UnitKind } from '../game/types.js'
+import { HERO, HERO_GEAR_MAX_RANK, HERO_GEAR_SPEC, HERO_ULT_UNLOCK_LEVEL, skillCooldown, skillRankPower } from '../game/heroes.js'
+import type { Ability, HeroGear, HeroKind, HeroSkill, UnitKind } from '../game/types.js'
 import { gearSummary } from './hero-hud.js'
 import { registerTip } from './tooltip.js'
 
@@ -15,10 +15,18 @@ export function registerGameTips() {
     const index = Number(element.dataset.skill)
     if (!kind || !(index in HERO[kind].skills)) return null
     const skill = HERO[kind].skills[index as 0 | 1 | 2 | 3]
-    const stats: [string, string][] = [['Cooldown', `${skill.cooldown}s`]]
+    const rank = element.querySelectorAll('.skill-pips b.on').length
+    const maxRank = index === 3 ? 3 : 4
+    // A stand-in hero at the given rank, so the numbers come from the sim's own rules.
+    const at = (value: number) => ({ kind, level: index === 3 ? [0, 4, 7, 10][value] ?? 10 : 1, ranks: [value, value, value] as [number, number, number] })
+    const cooldown = (value: number) => +skillCooldown(at(value), index as HeroSkill).toFixed(1)
+    const power = (value: number) => Math.round((skillRankPower(at(value), index as HeroSkill) - 1) * 100)
+    const stats: [string, string][] = [['Cooldown', `${cooldown(Math.max(1, rank))}s`]]
+    if (rank) stats.push(['Rank', `${rank}/${maxRank}${power(rank) ? ` · +${power(rank)}%` : ''}`])
+    if (rank && rank < maxRank) stats.push(['Next', index === 3 ? `at level ${rank === 1 ? 7 : 10}` : `+${power(rank + 1)}% · ${cooldown(rank + 1)}s`])
     if (skill.range) stats.push(['Range', String(skill.range)])
     if (index === 3) stats.push(['Unlocks', `Level ${HERO_ULT_UNLOCK_LEVEL}`])
-    return { title: skill.name, meta: `${KEYS[index]}${index === 3 ? ' · Ultimate' : ''}`, stats, body: skill.description.replace(/^Ultimate: /, ''), status: element.dataset.reason || undefined }
+    return { title: skill.name, meta: `${KEYS[index]}${index === 3 ? ' · Ultimate' : ` · Ctrl+${KEYS[index]} ranks up`}`, stats, body: skill.description.replace(/^Ultimate: /, ''), status: element.dataset.reason || undefined }
   })
   registerTip('.hero-gear button[data-gear]', element => {
     const gear = element.dataset.gear as HeroGear

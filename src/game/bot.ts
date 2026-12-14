@@ -6,7 +6,7 @@ import { applyCommand, compositionError, heldWaveCount } from './sim.js'
 import type { Difficulty } from './difficulty.js'
 import type { Composition, Doctrine, GameState, HeroGear, HeroKind, Phase, Player, Purchase, Side, Turret, TurretKind, TurretSlot, UnitKind } from './types.js'
 import { inVision, visibleEnemies, visionFor } from './vision.js'
-import { gearRank, heroAtShop, heroGearCost } from './heroes.js'
+import { gearRank, heroAtShop, heroGearCost, suggestedRank } from './heroes.js'
 import { createHeroBotMemory, driveHero, observeHeroField, type HeroBotMemory, type HeroCommandDispatcher } from './hero-bot.js'
 
 type Archetype = 'swarm' | 'siege' | 'fortress'
@@ -654,6 +654,12 @@ export function createBot(
 
   return (state, side) => {
     if (state.winner !== null) return
+    // Bots spend skill points as soon as they have them.
+    const ownHero = state.heroes?.[side]
+    while (ownHero?.points) {
+      const skill = suggestedRank(ownHero)
+      if (skill === null || !applyCommand(state, side, { type: 'hero-rank', skill }).ok) break
+    }
     if (state.heroes && state.tick % tuning.heroThinkInterval === 0) {
       driveHero(state, side, observation(state, side).heroField, {
         tuning: {

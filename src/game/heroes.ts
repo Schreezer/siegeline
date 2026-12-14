@@ -258,13 +258,67 @@ export function heroAtShop(state: Pick<GameState, 'keeps'>, hero: Pick<Hero, 'x'
   return hero.hp <= 0 || Math.abs(hero.x - state.keeps[hero.side].x) <= BASE_REGEN_DISTANCE + EPSILON
 }
 
+export const SKILL_MAX_RANK = 4
+/** An unspent skill point is spent for you after this long. */
+export const SKILL_POINT_AUTO_TICKS = 12 * TICK_RATE
+// Ranks replace the old per-level skill scaling: a fully ranked skill matches what level 10 gave.
+const RANK_POWER = .06
+const RANK_COOLDOWN = .03
+const ULT_RANK_POWER = .1
+const ULT_RANK_COOLDOWN = .06
+/** Which basic skill each hero ranks first when a point is spent for it. */
+export const SKILL_ORDER: Record<HeroKind, readonly (0 | 1 | 2)[]> = {
+  vanguard: [1, 0, 2],
+  ranger: [0, 1, 2],
+  arcanist: [0, 1, 2],
+  engineer: [0, 2, 1],
+}
+
+export function skillRank(hero: Pick<Hero, 'level'> & { ranks?: Hero['ranks'] }, skill: HeroSkill) {
+  if (skill === 3) return hero.level >= 10 ? 3 : hero.level >= 7 ? 2 : hero.level >= HERO_ULT_UNLOCK_LEVEL ? 1 : 0
+  const rank = hero.ranks?.[skill]
+  return typeof rank === 'number' && Number.isInteger(rank) ? clamp(rank, 1, SKILL_MAX_RANK) : 1
+}
+
+/** Skill power from rank: damage, healing, shields and zone pulses (not structure damage). */
+export function skillRankPower(hero: Pick<Hero, 'level'> & { ranks?: Hero['ranks'] }, skill: HeroSkill) {
+  const extra = Math.max(0, skillRank(hero, skill) - 1)
+  return 1 + extra * (skill === 3 ? ULT_RANK_POWER : RANK_POWER)
+}
+
+export function skillCooldown(hero: Pick<Hero, 'level' | 'kind'> & { ranks?: Hero['ranks'] }, skill: HeroSkill) {
+  const extra = Math.max(0, skillRank(hero, skill) - 1)
+  return HERO[hero.kind].skills[skill].cooldown * (1 - extra * (skill === 3 ? ULT_RANK_COOLDOWN : RANK_COOLDOWN))
+}
+
+const cooldownTicks = (hero: Hero, skill: HeroSkill) => Math.max(1, Math.round(skillCooldown(hero, skill) * TICK_RATE))
+
+function rankSkill(state: GameState, hero: Hero, skill: 0 | 1 | 2): CommandResult {
+  if (!hero.points || hero.points <= 0) return reject('No skill points to spend.')
+  const rank = skillRank(hero, skill)
+  if (rank >= SKILL_MAX_RANK) return reject(`${HERO[hero.kind].skills[skill].name} is at its highest rank.`)
+  const ranks: [number, number, number] = [skillRank(hero, 0), skillRank(hero, 1), skillRank(hero, 2)]
+  ranks[skill] = rank + 1
+  hero.ranks = ranks
+  hero.points -= 1
+  if (hero.points > 0) hero.pointSince = state.tick
+  else { delete hero.points; delete hero.pointSince }
+  return ok
+}
+
+/** The skill a point goes to when it is spent for the player (or by a bot): max the main skill first. */
+export function suggestedRank(hero: Hero): 0 | 1 | 2 | null {
+  return SKILL_ORDER[hero.kind].find(skill => skillRank(hero, skill) < SKILL_MAX_RANK) ?? null
+}
+
 export function heroScale(hero: Pick<Hero, 'level'> & { gear?: HeroGearRanks }) {
   const bonus = Math.max(0, hero.level - 1)
   const rank = (gear: HeroGear) => gearRank(hero, gear) * HERO_GEAR_SPEC[gear].perRank
   return {
     hp: (1 + bonus * .03) * (1 + rank('plate')),
     attack: (1 + bonus * .02) * (1 + rank('blade')),
-    skill: (1 + bonus * .02) * (1 + rank('sigil')),
+    // Skills grow with their ranks (skillRankPower), not with level.
+    skill: 1 + rank('sigil'),
     speed: 1 + rank('boots'),
   }
 }
@@ -330,6 +384,8 @@ export function grantHeroXp(state: GameState, hero: Hero, amount: number) {
   hero.xp = Math.min(cap, quantize(hero.xp + amount))
   while (hero.level < HERO_MAX_LEVEL && hero.xp >= HERO_XP_THRESHOLDS[hero.level]) {
     hero.level += 1
+    if (!hero.points) hero.pointSince = state.tick
+    hero.points = (hero.points ?? 0) + 1
     const nextMaxHp = heroMaxHp(hero.kind, hero.level, hero.gear)
     const delta = nextMaxHp - hero.maxHp
     hero.maxHp = nextMaxHp
@@ -534,7 +590,8 @@ function castSkill(
 ) {
   const { skill } = pending
   const spec = HERO[hero.kind].skills[skill]
-  const scale = heroScale(hero).skill
+  const baseScale = heroScale(hero).skill
+  const scale = baseScale * skillRankPower(hero, skill)
   const radius = spec.radius ?? 0
   const point = { x: pending.x, z: pending.z }
   const origin = { x: pending.originX, z: pending.originZ }
@@ -592,7 +649,7 @@ function castSkill(
         ? pointInLine(origin, point, hero.side, lineLength, lineWidth, { x: target.x, z: 0 }).hit
         : pointDistance({ x: target.x, z: 0 }, point) <= radius + EPSILON
       if (!hit) continue
-      const amount = structureAmount(state, spec.structureDamage * scale, target.type === 'keep')
+      const amount = structureAmount(state, spec.structureDamage * baseScale, target.type === 'keep')
       if (amount > 0) damage.push({ target, amount, sourceSide: hero.side })
     }
   }
@@ -775,11 +832,12 @@ function pickFocusTarget(state: GameState, side: Side, point: HeroPoint, vision:
 export function applyHeroCommand(
   state: GameState,
   side: Side,
-  command: Extract<Command, { type: 'hero-move' | 'hero-stop' | 'hero-attack' | 'hero-skill' | 'hero-recall' | 'hero-gear' }>,
+  command: Extract<Command, { type: 'hero-move' | 'hero-stop' | 'hero-attack' | 'hero-skill' | 'hero-recall' | 'hero-gear' | 'hero-rank' }>,
 ): CommandResult {
   if (!state.heroes) return reject('Heroes are disabled in this match.')
   if (state.winner !== null) return reject('The match is over.')
   if (command.type === 'hero-gear') return buyHeroGear(state, side, command.gear)
+  if (command.type === 'hero-rank') return rankSkill(state, state.heroes[side], command.skill)
   const hero = state.heroes[side]
   if (hero.hp <= 0) return reject('Your hero is respawning.')
   if (isHeroStunned(hero, state.tick)) return reject('Stunned.')
@@ -834,7 +892,7 @@ export function applyHeroCommand(
   delete hero.recallUntil
   if (spec.range === 0) {
     delete hero.castIntent
-    hero.cooldowns[command.skill] = state.tick + Math.max(1, Math.round(spec.cooldown * TICK_RATE))
+    hero.cooldowns[command.skill] = state.tick + cooldownTicks(hero, command.skill)
     hero.pendingCast = makePendingCast(state, hero, command.skill, hero.x, hero.z)
     if (spec.selfRoot) hero.destination = { x: hero.x, z: hero.z }
     return ok
@@ -842,7 +900,7 @@ export function applyHeroCommand(
   if (spec.dash) {
     const landing = clampDashTarget(hero, { x, z }, spec.range)
     delete hero.castIntent
-    hero.cooldowns[command.skill] = state.tick + Math.max(1, Math.round(spec.cooldown * TICK_RATE))
+    hero.cooldowns[command.skill] = state.tick + cooldownTicks(hero, command.skill)
     hero.pendingCast = makePendingCast(state, hero, command.skill, landing.x, landing.z)
     return ok
   }
@@ -852,7 +910,7 @@ export function applyHeroCommand(
     return ok
   }
   delete hero.castIntent
-  hero.cooldowns[command.skill] = state.tick + Math.max(1, Math.round(spec.cooldown * TICK_RATE))
+  hero.cooldowns[command.skill] = state.tick + cooldownTicks(hero, command.skill)
   hero.pendingCast = makePendingCast(state, hero, command.skill, x, z)
   if (spec.selfRoot) hero.destination = { x: hero.x, z: hero.z }
   return ok
@@ -961,6 +1019,10 @@ export function stepHeroes(state: GameState): void {
   for (const hero of state.heroes) {
     if (hero.hp <= 0 && hero.respawnAt > 0 && state.tick >= hero.respawnAt) respawnHero(state, hero)
     if (hero.hp > 0) expireHeroBuffs(state, hero)
+    if (hero.points && state.tick - (hero.pointSince ?? state.tick) >= SKILL_POINT_AUTO_TICKS) {
+      const skill = suggestedRank(hero)
+      if (skill === null) { delete hero.points; delete hero.pointSince } else rankSkill(state, hero, skill)
+    }
   }
 
   const resolving: Array<{ side: Side; hero: Hero; pending: HeroPendingCast }> = []
@@ -1051,7 +1113,7 @@ export function stepHeroes(state: GameState): void {
       if (hero.pendingCast || hero.cooldowns[intent.skill] > state.tick) {
         delete hero.castIntent
       } else if (pointDistance(hero, intent) <= spec.range + EPSILON) {
-        hero.cooldowns[intent.skill] = state.tick + Math.max(1, Math.round(spec.cooldown * TICK_RATE))
+        hero.cooldowns[intent.skill] = state.tick + cooldownTicks(hero, intent.skill)
         hero.pendingCast = makePendingCast(state, hero, intent.skill, intent.x, intent.z)
         hero.destination = { x: hero.x, z: hero.z }
         delete hero.castIntent

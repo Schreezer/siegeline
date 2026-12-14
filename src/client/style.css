@@ -568,7 +568,7 @@ p, h1, h2 { margin: 0; }
   background: conic-gradient(rgba(12, 11, 10, .74) calc(var(--cd, 0) * 360deg), transparent 0);
 }
 .hero-skills kbd, .hero-skills span { position: relative; z-index: 2; }
-.hero-skills button:last-child { background: #40332d; border-color: #dfae6f8f; }
+.hero-skills button[data-skill="3"] { background: #40332d; border-color: #dfae6f8f; }
 .hero-skills button.locked { background: #23201d; border-color: #8c7f6e55; border-style: dashed; }
 .hero-skills button.locked kbd, .hero-skills button.locked span { color: var(--faint); }
 .hero-skills button.locked small { color: var(--gold); font-family: var(--mono); }
@@ -1094,3 +1094,22 @@ body:has(.scoreboard:not([hidden])) :is(.announcer, .respawn) { visibility: hidd
 .death-recap li.recap-turret { color: #e0a85a; }
 .death-recap li.recap-neutral { color: #b99aff; }
 .death-recap li span, .death-recap li b { color: #eadfcd; }
+
+/* Skill ranks: pips along the bottom of each tile, and a "+" badge above it while a point waits. */
+.hero-skills > button[data-skill="0"], .hero-skills > .rank-up[data-rank="0"] { grid-column: 1; grid-row: 1; }
+.hero-skills > button[data-skill="1"], .hero-skills > .rank-up[data-rank="1"] { grid-column: 2; grid-row: 1; }
+.hero-skills > button[data-skill="2"], .hero-skills > .rank-up[data-rank="2"] { grid-column: 3; grid-row: 1; }
+.hero-skills > button[data-skill="3"] { grid-column: 4; grid-row: 1; }
+.hero-skills > .rank-up {
+  position: relative; z-index: 4; align-self: start; justify-self: center; width: 24px; height: 18px; min-height: 0; padding: 0;
+  translate: 0 -72%; border: 1px solid #ffe7a1; border-radius: 6px; background: linear-gradient(180deg, #ffd770, #df982b);
+  color: #2b1906; font: 800 14px/1 var(--mono); box-shadow: 0 0 12px #ffcf6aaa; cursor: pointer; animation: rank-pulse 1.1s ease-in-out infinite;
+}
+.hero-skills > .rank-up[hidden] { display: none; }
+.hero-skills > .rank-up:hover { background: linear-gradient(180deg, #ffe598, #f0ad40); }
+@keyframes rank-pulse { 50% { box-shadow: 0 0 20px #ffcf6a; translate: 0 -82%; } }
+@media (prefers-reduced-motion: reduce) { .hero-skills > .rank-up { animation: none; } }
+.skill-pips { position: absolute; z-index: 2; left: 50%; bottom: 3px; translate: -50% 0; display: flex; gap: 2px; font-style: normal; }
+.skill-pips b { width: 6px; height: 3px; border-radius: 1px; background: #ffffff2a; box-shadow: 0 0 0 1px #0006; }
+.skill-pips b.on { background: #ffd770; }
+.hero-skills button.locked .skill-pips { display: none; }

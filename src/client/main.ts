@@ -227,6 +227,7 @@ root.innerHTML = `
       <dt>Command the field</dt><dd>Fire Bombard by choosing a point on the lane. Aim Repair at one of your own damaged turrets. Rally and Recall act immediately.</dd>
       <dt>Move the camera</dt><dd>Click and drag in free camera. Alt-drag or middle-drag pans even while following a hero. In army-only mode, the arrow keys pan too. Scroll or pinch to zoom, or tap the minimap to jump.</dd>
       <dt>Play a hero</dt><dd>Right-click or tap open ground to move, or right-click/tap a visible enemy to focus-attack. Hold the arrow keys or drag while following your hero. Press Q, W, E or R, then click or tap to cast (out-of-range casts walk into range first; toggle Quick cast to fire at the cursor). Right-click cancels aim. Press B or Recall to channel back to your gate for fast healing. Heroes also regenerate slowly out of combat and gain brief haste after respawning or recalling. Press F to toggle follow.</dd>
+      <dt>Rank up skills</dt><dd>Each level gives a skill point: press Ctrl+Q, Ctrl+W or Ctrl+E, or click the + badge above a skill, to raise its rank (more power, a shorter cooldown). The ultimate ranks up by itself at levels 4, 7 and 10. An unspent point is spent for you after 12 seconds.</dd>
       <dt>Buy gear</dt><dd>The four slots under your skills are gear: Warblade, Bulwark Plate, Striders and Runed Sigil, three ranks each. They glow when you are near your gate (or waiting to respawn) and can afford the next rank. Gear spends the same gold as your waves.</dd>
       <dt>Streaks and bounties</dt><dd>Every hero kill without dying builds a streak and raises your bounty. Ending a rival's streak pays extra gold. Hold Tab to see both bounties.</dd>
       <dt>The Warden</dt><dd>From 3:00 a violet crystal guardian stands beside midfield. It ignores heroes until one strikes it, then fires back. Right-click it or hit it with skills; the side that finishes it earns 60 gold, hero XP and the Warden's Blessing: 20% more army damage for 90 seconds. It wakes again 2:30 later, and its timer shows on the field and the minimap.</dd>
@@ -354,7 +355,11 @@ function playAnnouncementCue(announcement: Announcement) {
   sound.play(`voice-${announcement.voice}`)
 }
 const minimap = createMinimap(element<HTMLButtonElement>('minimap'), point => arena.focus(point))
-const heroHud = createHeroHud(element('hero-hud'), selectHeroSkill, recallHero, buyHeroGear)
+const heroHud = createHeroHud(element('hero-hud'), selectHeroSkill, recallHero, buyHeroGear, rankHeroSkill)
+function rankHeroSkill(skill: 0 | 1 | 2) {
+  if (!activeView?.heroes?.[activeView.side]?.points || activeView.winner !== null) return
+  send({ type: 'hero-rank', skill })
+}
 function gearShop(view: MatchView, hero: HeroView | null) {
   return { gold: view.own.gold, open: Boolean(hero && heroAtShop(view, hero)) }
 }
@@ -1663,6 +1668,15 @@ window.addEventListener('keyup', event => {
 })
 window.addEventListener('keydown', event => {
   if (event.key === 'Escape' && (aim || heroAim !== null)) setAim(null)
+  // Ctrl+Q/W/E ranks a skill up, as in other hero games.
+  if (event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat && !isTextControl(event.target) && gameStatus.mode !== 'lobby' && activeView?.winner === null) {
+    const skill = 'qwe'.indexOf(event.key.toLowerCase())
+    if (skill >= 0 && event.key.length === 1 && activeView.heroes?.[activeView.side]?.points) {
+      event.preventDefault()
+      rankHeroSkill(skill as 0 | 1 | 2)
+      return
+    }
+  }
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey
     || isTextControl(event.target) || gameStatus.mode === 'lobby' || !activeView || activeView.winner !== null) return
   const arrow = arrowKey(event.key)
