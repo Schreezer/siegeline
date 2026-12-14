@@ -883,6 +883,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     refs.costText.classList.toggle('is-over', cost > own.gold)
     refs.slotFill.style.width = `${Math.min(100, used / capacity * 100)}%`
     refs.slotFill.parentElement?.classList.toggle('is-empty', used < capacity)
+    const forgeCost = Math.min(...(['weapons', 'armor'] as const).map(kind => own[kind] < own.keep ? upgradeCost(own, kind) ?? Infinity : Infinity))
     const nudge = goldNudge({
       gold: own.gold,
       waveCost: cost,
@@ -890,6 +891,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
       capacity,
       unitCost: unitCost('footman', own.doctrine, view.phase),
       keepCost: upgradeCost(own, 'keep') ?? null,
+      forgeCost: Number.isFinite(forgeCost) ? forgeCost : null,
     })
     const shown = view.winner === null ? nudge : null
     refs.nudge.hidden = !shown

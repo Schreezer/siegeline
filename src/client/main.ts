@@ -1273,6 +1273,14 @@ onClick('quick', () => {
   connection.send({ type: 'quick', ...lobbyOptions() })
 })
 buildHeroCards()
+// The lobby remembers the last difficulty picked.
+try {
+  const saved = localStorage.getItem('siegeline.difficulty')
+  if (isDifficulty(saved)) element<HTMLSelectElement>('difficulty').value = saved
+} catch { /* Storage unavailable. */ }
+element('difficulty').addEventListener('change', () => {
+  try { localStorage.setItem('siegeline.difficulty', selectedDifficulty()) } catch { /* Storage unavailable. */ }
+})
 registerGameTips()
 installTooltips()
 element('heroes-enabled').addEventListener('change', () => showHeroPicker(heroesOn()))

@@ -9,7 +9,8 @@ export const DIFFICULTY_LABELS: Record<Difficulty, string> = {
   warlord: 'Warlord · Expert',
 }
 
-export const DEFAULT_DIFFICULTY: Difficulty = 'captain'
+/** First-time players start on the beginner level; the lobby remembers any later choice. */
+export const DEFAULT_DIFFICULTY: Difficulty = 'recruit'
 
 export function isDifficulty(value: unknown): value is Difficulty {
   return DIFFICULTIES.some(difficulty => difficulty === value)

@@ -44,16 +44,19 @@ export interface GoldNudgeInput {
   unitCost: number
   /** Cost of the next Keep upgrade, or null at the top tier. */
   keepCost: number | null
+  /** Cost of the cheaper available Weapons or Armor level, or null when both are capped by the Keep. */
+  forgeCost?: number | null
 }
 
 /** Banked gold below this never nags, so the opening 300g stays quiet. */
 export const NUDGE_FLOOR = 400
 
 /** One-line hint for gold that is piling up unspent, or null when nothing applies. */
-export function goldNudge({ gold, waveCost, usedSlots, capacity, unitCost, keepCost }: GoldNudgeInput): string | null {
+export function goldNudge({ gold, waveCost, usedSlots, capacity, unitCost, keepCost, forgeCost = null }: GoldNudgeInput): string | null {
   if (gold < Math.max(NUDGE_FLOOR, waveCost * 2)) return null
   const free = capacity - usedSlots
   if (free > 0 && gold - waveCost >= unitCost) return `${free} of ${capacity} slots empty — add units or press Suggested wave`
   if (free <= 0 && keepCost !== null && gold >= keepCost) return 'Gold is piling up — upgrade your Keep for more wave slots'
+  if (free <= 0 && forgeCost !== null && gold >= forgeCost + waveCost) return 'Gold is piling up — buy Weapons or Armor in the Keep tab'
   return null
 }
