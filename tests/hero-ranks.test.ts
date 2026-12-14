@@ -87,3 +87,14 @@ test('bad saved ranks are dropped', () => {
   assert.equal(restored.heroes![0].ranks, undefined)
   assert.equal(restored.heroes![0].points, undefined)
 })
+
+test('heroes saved before ranks existed get the points their level earned', () => {
+  const state = game()
+  const hero = state.heroes![0]
+  hero.level = 6
+  hero.xp = HERO_XP_THRESHOLDS[5]
+  delete hero.points
+  delete hero.ranks
+  normalizeGame(state)
+  assert.equal(hero.points, 5)
+})

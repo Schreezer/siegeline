@@ -26,7 +26,7 @@ export function registerGameTips() {
     if (rank && rank < maxRank) stats.push(['Next', index === 3 ? `at level ${rank === 1 ? 7 : 10}` : `+${power(rank + 1)}% · ${cooldown(rank + 1)}s`])
     if (skill.range) stats.push(['Range', String(skill.range)])
     if (index === 3) stats.push(['Unlocks', `Level ${HERO_ULT_UNLOCK_LEVEL}`])
-    return { title: skill.name, meta: `${KEYS[index]}${index === 3 ? ' · Ultimate' : ` · Ctrl+${KEYS[index]} ranks up`}`, stats, body: skill.description.replace(/^Ultimate: /, ''), status: element.dataset.reason || undefined }
+    return { title: skill.name, meta: `${KEYS[index]}${index === 3 ? ' · Ultimate' : ` · Shift+${KEYS[index]} ranks up`}`, stats, body: skill.description.replace(/^Ultimate: /, ''), status: element.dataset.reason || undefined }
   })
   registerTip('.hero-gear button[data-gear]', element => {
     const gear = element.dataset.gear as HeroGear

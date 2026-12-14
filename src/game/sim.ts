@@ -65,6 +65,11 @@ export function normalizeGame(state: GameState): GameState {
       if (typeof hero.xp !== 'number' || !Number.isFinite(hero.xp) || hero.xp < 0) {
         hero.xp = HERO_XP_THRESHOLDS[hero.level - 1]
       }
+      // Heroes saved before skill ranks existed get the points their level earned.
+      if (hero.ranks === undefined && hero.points === undefined && hero.level > 1) {
+        hero.points = hero.level - 1
+        hero.pointSince = state.tick
+      }
       if (hero.ranks !== undefined && !(Array.isArray(hero.ranks) && hero.ranks.length === 3 && hero.ranks.every(rank => Number.isInteger(rank) && rank >= 1 && rank <= 4))) delete hero.ranks
       if (hero.points !== undefined && !(Number.isInteger(hero.points) && hero.points > 0 && hero.points < HERO_MAX_LEVEL)) { delete hero.points; delete hero.pointSince }
       if (hero.gear !== undefined) {
@@ -239,6 +244,7 @@ export function applyCommand(state: GameState, side: Side, command: unknown): Co
     case 'hero-recall':
     case 'hero-gear':
     case 'hero-rank':
+    case 'hero-flash':
       return applyHeroCommand(state, side, command)
     case 'composition': {
       const error = compositionError(player, command.composition)

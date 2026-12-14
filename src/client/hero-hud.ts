@@ -3,7 +3,7 @@ import { HERO, HERO_GEAR, HERO_GEAR_MAX_RANK, HERO_GEAR_SPEC, HERO_MAX_LEVEL, HE
 import type { HeroView } from '../game/protocol.js'
 import type { HeroGear, HeroSkill } from '../game/types.js'
 import { activeHeroStatuses, cooldownFraction } from './hero-readability.js'
-import { gearIcon, heroColor, heroCrest, recallIcon, skillIcon } from './skill-icons.js'
+import { flashIcon, gearIcon, heroColor, heroCrest, recallIcon, skillIcon } from './skill-icons.js'
 
 const KEYS = ['Q', 'W', 'E', 'R'] as const
 const SKILLS = [0, 1, 2, 3] as const
@@ -15,10 +15,10 @@ export function gearSummary(gear: HeroGear, rank: number) {
   return `+${Math.round(spec.perRank * rank * 100)}% ${spec.stat}`
 }
 
-export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => void, recall: () => void, buyGear: (gear: HeroGear) => void = () => {}, rankUp: (skill: 0 | 1 | 2) => void = () => {}) {
-  root.innerHTML = `<div class="hero-vitals"><div class="hero-identity"><i class="hero-crest" aria-hidden="true"></i><b class="hero-level"></b><strong></strong></div><span></span><button type="button" class="hero-recall" title="Channel for 4s to return to your gate (B)" aria-label="Recall to gate (B)"><i class="recall-art" aria-hidden="true">${recallIcon()}</i><kbd>B</kbd> Recall</button><div class="hero-health"><i></i></div><div class="hero-xp"><i></i></div><div class="hero-recall-bar" hidden><i></i><span></span></div></div>
+export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => void, recall: () => void, buyGear: (gear: HeroGear) => void = () => {}, rankUp: (skill: 0 | 1 | 2) => void = () => {}, flash: () => void = () => {}) {
+  root.innerHTML = `<div class="hero-vitals"><div class="hero-identity"><i class="hero-crest" aria-hidden="true"></i><b class="hero-level"></b><strong></strong></div><span></span><button type="button" class="hero-recall" title="Channel for 4s to return to your gate (B)" aria-label="Recall to gate (B)"><i class="recall-art" aria-hidden="true">${recallIcon()}</i><kbd>B</kbd> Recall</button><button type="button" class="hero-flash" aria-label="Flash (D)"><i class="recall-art" aria-hidden="true">${flashIcon()}</i><kbd>D</kbd> <span>Flash</span></button><div class="hero-health"><i></i></div><div class="hero-xp"><i></i></div><div class="hero-recall-bar" hidden><i></i><span></span></div></div>
     <div class="hero-statuses" aria-label="Hero statuses" hidden></div>
-    <div class="hero-skills">${KEYS.map((key, index) => `<button type="button"><i class="skill-art" aria-hidden="true"></i><kbd>${key}</kbd><span></span><small></small><em class="skill-pips" aria-hidden="true">${'<b></b>'.repeat(index === 3 ? 3 : SKILL_MAX_RANK)}</em></button>`).join('')}${KEYS.slice(0, 3).map((key, index) => `<button type="button" class="rank-up" data-rank="${index}" aria-label="Rank up skill ${key} (Ctrl+${key})" hidden>+</button>`).join('')}</div>
+    <div class="hero-skills">${KEYS.map((key, index) => `<button type="button"><i class="skill-art" aria-hidden="true"></i><kbd>${key}</kbd><span></span><small></small><em class="skill-pips" aria-hidden="true">${'<b></b>'.repeat(index === 3 ? 3 : SKILL_MAX_RANK)}</em></button>`).join('')}${KEYS.slice(0, 3).map((key, index) => `<button type="button" class="rank-up" data-rank="${index}" aria-label="Rank up skill ${key} (Shift+${key})" hidden>+</button>`).join('')}</div>
     <div class="hero-gear" aria-label="Gear, bought at your gate">${HERO_GEAR.map(gear => `<button type="button" data-gear="${gear}" data-tip=""><i class="gear-art" aria-hidden="true">${gearIcon(gear)}</i><span class="gear-pips">${'<b></b>'.repeat(HERO_GEAR_MAX_RANK)}</span><small></small></button>`).join('')}</div>`
   const levelBadge = root.querySelector<HTMLElement>('.hero-level')!
   const name = root.querySelector<HTMLElement>('.hero-vitals strong')!
@@ -45,6 +45,9 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
     buttons[skill].addEventListener('click', () => select(skill))
   }
   recallButton.addEventListener('click', recall)
+  const flashButton = root.querySelector<HTMLButtonElement>('.hero-flash')!
+  const flashLabel = flashButton.querySelector('span')!
+  flashButton.addEventListener('click', flash)
   const rankButtons = Array.from(root.querySelectorAll<HTMLButtonElement>('.rank-up'))
   rankButtons.forEach((button, index) => button.addEventListener('click', () => rankUp(index as 0 | 1 | 2)))
   const pips = buttons.map(button => Array.from(button.querySelectorAll<HTMLElement>('.skill-pips b')))
@@ -112,6 +115,12 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
       recallButton.setAttribute('aria-disabled', String(Boolean(recallReason)))
       recallButton.title = recallReason ?? 'Channel for 4s to return to your gate (B)'
       recallButton.setAttribute('aria-pressed', String(recalling))
+      const flashLeft = Math.max(0, Math.ceil(((hero.flashAt ?? 0) - tick) / TICK_RATE))
+      const flashReason = dead ? 'Hero is down' : ended ? 'The match is over' : flashLeft ? `Ready in ${flashLeft}s` : null
+      flashLabel.textContent = flashLeft && !dead ? `${flashLeft}s` : 'Flash'
+      flashButton.setAttribute('aria-disabled', String(Boolean(flashReason)))
+      flashButton.classList.toggle('cooling', flashLeft > 0)
+      flashButton.title = flashReason ? `Flash · ${flashReason}` : 'Flash (D): blink a short way toward the cursor'
       recallBar.hidden = !recalling
       if (recalling && hero.recallUntil !== undefined) {
         const remaining = Math.max(0, hero.recallUntil - tick)
@@ -164,7 +173,7 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
         rankButtons.forEach((button, index) => {
           const rank = skillRank(hero, index as 0 | 1 | 2)
           button.hidden = points <= 0 || rank >= SKILL_MAX_RANK
-          button.title = `Rank up ${HERO[hero.kind].skills[index as 0 | 1 | 2].name} to ${rank + 1} (Ctrl+${KEYS[index]}) · ${points} point${points === 1 ? '' : 's'} left`
+          button.title = `Rank up ${HERO[hero.kind].skills[index as 0 | 1 | 2].name} to ${rank + 1} (Shift+${KEYS[index]}) · ${points} point${points === 1 ? '' : 's'} left`
         })
       }
       const shopOpen = shop.open && !ended

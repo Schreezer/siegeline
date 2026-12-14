@@ -364,3 +364,20 @@ test('matchView exposes focusPoint/castIntent only to owner and recalling to vie
   right.x = 55
   assert.equal(matchView(state, 0).heroes?.[1], null)
 })
+
+test('Flash blinks up to its range, then waits out its cooldown', async () => {
+  const { FLASH_COOLDOWN_TICKS, FLASH_RANGE } = await import('../src/game/heroes.js')
+  const state = heroGame('ranger')
+  const ranger = placeHero(state, 0, -20, 0)
+  assert.equal(isCommand({ type: 'hero-flash', x: 0, z: 0 }), true)
+  assert.equal(isCommand({ type: 'hero-flash', x: 0 }), false)
+  assert.equal(applyCommand(state, 0, { type: 'hero-flash', x: 0, z: 0 }).ok, true)
+  assert.equal(ranger.x, -20 + FLASH_RANGE)
+  assert.deepEqual(ranger.destination, { x: ranger.x, z: 0 }, 'a standing hero stays where it lands')
+  assert.equal(state.events.at(-1)?.kind, 'heroFlash')
+  const again = applyCommand(state, 0, { type: 'hero-flash', x: 0, z: 0 })
+  assert.equal(again.ok, false)
+  state.tick += FLASH_COOLDOWN_TICKS
+  assert.equal(applyCommand(state, 0, { type: 'hero-flash', x: ranger.x, z: 3 }).ok, true)
+  assert.equal(ranger.z, 3)
+})

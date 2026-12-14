@@ -554,6 +554,9 @@ function creditHeroKill(
   victimLevel: number,
   damageBySide: Map<Side, number> | undefined,
   pendingKillXp: Array<{ side: Side; amount: number }>,
+  /** Streaks as they stood before this tick's deaths, and the heroes dying in it (trade kills). */
+  streakBefore: ReadonlyMap<Hero, number>,
+  dying: ReadonlySet<Hero>,
 ) {
   if (!damageBySide) return { bounty: 0, shutdown: 0, streak: 0 }
   let credit: Side | null = null
@@ -567,14 +570,15 @@ function creditHeroKill(
   }
   if (credit === null || credit === hero.side) return { bounty: 0, shutdown: 0, streak: 0 }
   const player = state.players[credit]
-  const shutdown = heroShutdownGold(hero.streak)
+  const shutdown = heroShutdownGold(streakBefore.get(hero))
   const bounty = heroBountyGold(victimLevel) + shutdown
   player.stats.kills += 1
   player.gold = quantize(player.gold + bounty)
   pendingKillXp.push({ side: credit, amount: heroKillXp(victimLevel) })
+  // A hero that dies in the same instant gets no streak for the trade.
   const killer = state.heroes?.[credit]
-  const streak = killer ? (killer.streak ?? 0) + 1 : 0
-  if (killer) killer.streak = streak
+  const streak = killer && !dying.has(killer) ? (streakBefore.get(killer) ?? 0) + 1 : 0
+  if (killer && streak) killer.streak = streak
   return { bounty, shutdown, streak }
 }
 
@@ -665,11 +669,13 @@ function resolveDamage(
 
   const heroLevels = new Map<Hero, number>((state.heroes ?? []).map(hero => [hero, hero.level]))
   const pendingKillXp: Array<{ side: Side; amount: number }> = []
+  const dying = new Set((state.heroes ?? []).filter(hero => heroWasAlive.get(hero) && hero.hp <= EPSILON))
+  const streakBefore = new Map<Hero, number>((state.heroes ?? []).map(hero => [hero, hero.streak ?? 0]))
   for (const hero of state.heroes ?? []) {
-    if (!heroWasAlive.get(hero) || hero.hp > EPSILON) continue
+    if (!dying.has(hero)) continue
     const victimLevel = heroLevels.get(hero) ?? hero.level
     hero.hp = 0
-    const { bounty, shutdown, streak } = creditHeroKill(state, hero, victimLevel, damageByHero.get(hero), pendingKillXp)
+    const { bounty, shutdown, streak } = creditHeroKill(state, hero, victimLevel, damageByHero.get(hero), pendingKillXp, streakBefore, dying)
     delete hero.streak
     hero.deathRecap = deathRecap(state, hero)
     delete hero.hurtLog

@@ -64,3 +64,25 @@ test('the announcer calls sprees and shutdowns from either side', () => {
     ['Shut down!', 'shutdown'],
   ])
 })
+
+test('a trade kill pays shutdowns from the streaks before the trade and leaves no streak on the dead', () => {
+  for (const streaker of [0, 1] as const) {
+    const state = createGame({ heroes: true, heroClasses: ['ranger', 'vanguard'] })
+    const [a, b] = state.heroes!
+    for (const hero of [a, b]) { hero.hp = 5; hero.x = 0; hero.z = 0 }
+    state.heroes![streaker].streak = 3
+    const gold = [state.players[0].gold, state.players[1].gold]
+    applyHeroDamage(state, [
+      { target: { type: 'hero', hero: a }, amount: 50, sourceSide: 1 },
+      { target: { type: 'hero', hero: b }, amount: 50, sourceSide: 0 },
+    ])
+    assert.equal(a.hp, 0)
+    assert.equal(b.hp, 0)
+    assert.equal(a.streak, undefined)
+    assert.equal(b.streak, undefined)
+    const other = streaker === 0 ? 1 : 0
+    assert.equal(state.players[other].gold - gold[other], heroBountyGold(1) + heroShutdownGold(3), 'the side that ended the streak gets the shutdown')
+    assert.equal(state.players[streaker].gold - gold[streaker], heroBountyGold(1), 'the streaker gets only the bounty')
+    assert.ok(state.events.filter(event => event.kind === 'heroDown').every(event => !event.streak))
+  }
+})

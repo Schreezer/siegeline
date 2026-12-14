@@ -1,5 +1,6 @@
 import { GATE_X, KEEP_X, TICK_RATE, direction, otherSide, turretRange } from './catalog.js'
 import {
+  FLASH_RANGE,
   HERO,
   HERO_DEPTH,
   heroScale,
@@ -82,7 +83,7 @@ export interface HeroBotMemory {
 
 export type HeroCommand = Extract<
   Command,
-  { type: 'hero-move' | 'hero-stop' | 'hero-attack' | 'hero-skill' | 'hero-recall' }
+  { type: 'hero-move' | 'hero-stop' | 'hero-attack' | 'hero-skill' | 'hero-recall' | 'hero-flash' }
 >
 
 export type HeroCommandDispatcher = (
@@ -787,6 +788,11 @@ export function driveHero(
           break
         }
       }
+    }
+    // Flash out when it is close to fatal and no dash came up.
+    if (!dashed && !hero.pendingCast && hpRatio < .22 && (recentlyHurt || enemyHeroDist <= 6) && (hero.flashAt ?? 0) <= state.tick) {
+      const escape = clampPoint({ x: hero.x - dir * FLASH_RANGE, z: clamp(hero.z * 0.5, -HERO_DEPTH, HERO_DEPTH) })
+      if (dispatch(state, side, { type: 'hero-flash', ...escape }).ok) dashed = true
     }
     if (!dashed && !hero.pendingCast && underThreat && !isHeroShielded(hero, state.tick)) {
       for (const skill of SKILLS) {

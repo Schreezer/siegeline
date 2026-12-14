@@ -52,6 +52,7 @@ export function isCommand(value: unknown): value is Command {
     case 'hero-recall': return keys(value, ['type'])
     case 'hero-gear': return keys(value, ['type', 'gear']) && member(HERO_GEAR, value.gear)
     case 'hero-rank': return keys(value, ['type', 'skill']) && integer(value.skill, 0, 2)
+    case 'hero-flash': return keys(value, ['type', 'x', 'z']) && isFieldPoint(value)
     case 'composition': return keys(value, ['type', 'composition']) && isComposition(value.composition)
     case 'posture': return keys(value, ['type', 'posture']) && (value.posture === 'hold' || value.posture === 'march')
     case 'purchase': return keys(value, ['type', 'purchase']) && isPurchase(value.purchase)

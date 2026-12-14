@@ -97,6 +97,8 @@ export function diffSnapshots(prev: MatchView | null, next: MatchView): CueEvent
     } else if (event.kind === 'heroSkill') {
       const hero = event.side === undefined ? undefined : next.heroes?.[event.side]
       if (hero) cues.push({ cue: heroCue(hero.kind), x: event.x, z: event.z, side: event.side, gain: .9 })
+    } else if (event.kind === 'heroFlash') {
+      cues.push({ cue: 'magic-hit', x: event.x, z: event.z, side: event.side, gain: .6 })
     } else if (event.kind === 'heroDown') {
       cues.push({ cue: 'death', x: event.x, z: event.z, side: event.side, gain: 1 })
     } else if (event.kind === 'heroLevel') {

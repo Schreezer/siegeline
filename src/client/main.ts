@@ -1,11 +1,11 @@
 import {
   ENDGAME_WAVE_SECONDS, FIRST_WAVE_AT, HOLD_UPKEEP, KEEP_VULNERABILITY_RAMP_END, KEEP_X, MAX_MINUTE, MAX_TICKS, OVERTIME_MINUTE, OVERTIME_SPEED_BOOST,
-  PHASE_NAMES, REBUILD_HEALTH, STRUCTURE_RAMP_END, SUDDEN_AT, SUDDEN_MINUTE, TICK_RATE, UNIT, WAVE_SECONDS, compositionCost, incomeAfterUpkeep, isEndgame, otherSide, waveTicks,
+  PHASE_NAMES, REBUILD_HEALTH, STRUCTURE_RAMP_END, SUDDEN_AT, SUDDEN_MINUTE, TICK_RATE, UNIT, WAVE_SECONDS, compositionCost, incomeAfterUpkeep, isEndgame, otherSide, waveTicks, direction as sideDirection,
 } from '../game/catalog.js'
 import { createBot } from '../game/bot.js'
 import { DEFAULT_DIFFICULTY, DIFFICULTIES, DIFFICULTY_LABELS, isDifficulty } from '../game/difficulty.js'
 import { WARDEN_RADIUS } from '../game/warden.js'
-import { HERO, HERO_DEPTH, HERO_ULT_UNLOCK_LEVEL, heroAtShop, heroSkillUnlocked } from '../game/heroes.js'
+import { FLASH_RANGE, HERO, HERO_DEPTH, HERO_ULT_UNLOCK_LEVEL, heroAtShop, heroSkillUnlocked } from '../game/heroes.js'
 import { keepDamageDealt } from '../game/outcome.js'
 import { matchView } from '../game/protocol.js'
 import type { HeroView, MatchView, ServerMessage } from '../game/protocol.js'
@@ -227,7 +227,7 @@ root.innerHTML = `
       <dt>Command the field</dt><dd>Fire Bombard by choosing a point on the lane. Aim Repair at one of your own damaged turrets. Rally and Recall act immediately.</dd>
       <dt>Move the camera</dt><dd>Click and drag in free camera. Alt-drag or middle-drag pans even while following a hero. In army-only mode, the arrow keys pan too. Scroll or pinch to zoom, or tap the minimap to jump.</dd>
       <dt>Play a hero</dt><dd>Right-click or tap open ground to move, or right-click/tap a visible enemy to focus-attack. Hold the arrow keys or drag while following your hero. Press Q, W, E or R, then click or tap to cast (out-of-range casts walk into range first; toggle Quick cast to fire at the cursor). Right-click cancels aim. Press B or Recall to channel back to your gate for fast healing. Heroes also regenerate slowly out of combat and gain brief haste after respawning or recalling. Press F to toggle follow.</dd>
-      <dt>Rank up skills</dt><dd>Each level gives a skill point: press Ctrl+Q, Ctrl+W or Ctrl+E, or click the + badge above a skill, to raise its rank (more power, a shorter cooldown). The ultimate ranks up by itself at levels 4, 7 and 10. An unspent point is spent for you after 12 seconds.</dd>
+      <dt>Rank up skills</dt><dd>Each level gives a skill point: press Shift+Q, Shift+W or Shift+E, or click the + badge above a skill, to raise its rank (more power, a shorter cooldown). The ultimate ranks up by itself at levels 4, 7 and 10. An unspent point is spent for you after 12 seconds.</dd>
       <dt>Buy gear</dt><dd>The four slots under your skills are gear: Warblade, Bulwark Plate, Striders and Runed Sigil, three ranks each. They glow when you are near your gate (or waiting to respawn) and can afford the next rank. Gear spends the same gold as your waves.</dd>
       <dt>Streaks and bounties</dt><dd>Every hero kill without dying builds a streak and raises your bounty. Ending a rival's streak pays extra gold. Hold Tab to see both bounties.</dd>
       <dt>The Warden</dt><dd>From 3:00 a violet crystal guardian stands beside midfield. It ignores heroes until one strikes it, then fires back. Right-click it or hit it with skills; the side that finishes it earns 60 gold, hero XP and the Warden's Blessing: 20% more army damage for 90 seconds. It wakes again 2:30 later, and its timer shows on the field and the minimap.</dd>
@@ -355,7 +355,22 @@ function playAnnouncementCue(announcement: Announcement) {
   sound.play(`voice-${announcement.voice}`)
 }
 const minimap = createMinimap(element<HTMLButtonElement>('minimap'), point => arena.focus(point))
-const heroHud = createHeroHud(element('hero-hud'), selectHeroSkill, recallHero, buyHeroGear, rankHeroSkill)
+const heroHud = createHeroHud(element('hero-hud'), selectHeroSkill, recallHero, buyHeroGear, rankHeroSkill, () => flashHero())
+/** Flash toward a field point (the cursor), or along the hero's path, or forward. */
+function flashHero(point?: HeroPoint) {
+  const hero = activeView?.heroes?.[activeView.side]
+  if (!activeView || !hero || hero.hp <= 0 || activeView.winner !== null) return
+  if ((hero.flashAt ?? 0) > activeView.tick) {
+    toast(`Flash is ready in ${Math.ceil(((hero.flashAt ?? 0) - activeView.tick) / TICK_RATE)}s.`)
+    return
+  }
+  const from = arena.heroPosition() ?? hero
+  const heading = Math.hypot(hero.destination.x - from.x, hero.destination.z - from.z) > .5 ? hero.destination
+    : { x: from.x + sideDirection(activeView.side) * FLASH_RANGE, z: from.z }
+  clearArrowMovement(false)
+  if (aim !== null || heroAim !== null) setAim(null)
+  send({ type: 'hero-flash', ...fieldPoint(point ?? heading) })
+}
 function rankHeroSkill(skill: 0 | 1 | 2) {
   if (!activeView?.heroes?.[activeView.side]?.points || activeView.winner !== null) return
   send({ type: 'hero-rank', skill })
@@ -832,7 +847,7 @@ function updateBuffs(view: MatchView) {
 }
 function updateFeed(view: MatchView) {
   // Skill casts show on the battlefield; in the feed they would bury turrets, kills and waves.
-  const events = view.events.filter(event => event.kind !== 'impact' && event.kind !== 'orders' && event.kind !== 'heroSkill'
+  const events = view.events.filter(event => event.kind !== 'impact' && event.kind !== 'orders' && event.kind !== 'heroSkill' && event.kind !== 'heroFlash'
     && (event.kind !== 'wave' || event.side === view.side)
     && (event.kind !== 'heroLevel' || event.side === view.side)).slice(-5).reverse()
   const key = events.map(event => event.id).join(',')
@@ -1668,12 +1683,12 @@ window.addEventListener('keyup', event => {
 })
 window.addEventListener('keydown', event => {
   if (event.key === 'Escape' && (aim || heroAim !== null)) setAim(null)
-  // Ctrl+Q/W/E ranks a skill up, as in other hero games.
-  if (event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat && !isTextControl(event.target) && gameStatus.mode !== 'lobby' && activeView?.winner === null) {
+  // Shift+Q/W/E ranks a skill up. (Browsers keep Ctrl+W and Ctrl+Q for closing tabs and quitting.)
+  if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && !isTextControl(event.target) && gameStatus.mode !== 'lobby' && activeView?.winner === null && activeView.heroes?.[activeView.side]) {
     const skill = 'qwe'.indexOf(event.key.toLowerCase())
-    if (skill >= 0 && event.key.length === 1 && activeView.heroes?.[activeView.side]?.points) {
+    if (skill >= 0 && event.key.length === 1) {
       event.preventDefault()
-      rankHeroSkill(skill as 0 | 1 | 2)
+      if (!event.repeat) rankHeroSkill(skill as 0 | 1 | 2)
       return
     }
   }
@@ -1692,6 +1707,7 @@ window.addEventListener('keydown', event => {
   const key = event.key.toLowerCase()
   if (key === 'f') toggleFollow()
   else if (key === 'b') recallHero()
+  else if (key === 'd') flashHero(arena.hoveredPoint() ?? undefined)
   else {
     const skill = 'qwer'.indexOf(key)
     if (key.length !== 1 || skill < 0) return

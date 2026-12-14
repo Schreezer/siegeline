@@ -106,3 +106,10 @@ const GEAR_GLYPHS: Record<HeroGear, string> = {
 export function gearIcon(gear: HeroGear): string {
   return `<svg viewBox="0 0 48 48" aria-hidden="true" class="skill-icon"><defs><radialGradient id="gear-${gear}" cx="50%" cy="35%" r="70%"><stop offset="0" stop-color="#5a4630"/><stop offset="1" stop-color="#231a12"/></radialGradient></defs><rect width="48" height="48" fill="url(#gear-${gear})"/>${GEAR_GLYPHS[gear]}</svg>`
 }
+
+// Flash: a bright spark with a short trail.
+const FLASH = `<path d="M8 36l14-8" stroke="#ffe7a8" stroke-width="3" stroke-linecap="round" opacity=".55"/><path d="M12 40l10-6" stroke="#ffe7a8" stroke-width="2" stroke-linecap="round" opacity=".35"/><path d="M31 8l3.4 9.6L44 21l-9.6 3.4L31 34l-3.4-9.6L18 21l9.6-3.4z" fill="#fff4cf"/><circle cx="31" cy="21" r="3.2" fill="#ffd36a"/>`
+
+export function flashIcon(): string {
+  return `<svg viewBox="0 0 48 48" aria-hidden="true" class="skill-icon"><rect width="48" height="48" fill="#3a2c12"/>${FLASH}</svg>`
+}

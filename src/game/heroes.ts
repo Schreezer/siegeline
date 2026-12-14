@@ -258,6 +258,10 @@ export function heroAtShop(state: Pick<GameState, 'keeps'>, hero: Pick<Hero, 'x'
   return hero.hp <= 0 || Math.abs(hero.x - state.keeps[hero.side].x) <= BASE_REGEN_DISTANCE + EPSILON
 }
 
+/** Flash: every hero's short blink, on D. */
+export const FLASH_RANGE = 4.5
+export const FLASH_COOLDOWN_TICKS = 90 * TICK_RATE
+
 export const SKILL_MAX_RANK = 4
 /** An unspent skill point is spent for you after this long. */
 export const SKILL_POINT_AUTO_TICKS = 12 * TICK_RATE
@@ -832,7 +836,7 @@ function pickFocusTarget(state: GameState, side: Side, point: HeroPoint, vision:
 export function applyHeroCommand(
   state: GameState,
   side: Side,
-  command: Extract<Command, { type: 'hero-move' | 'hero-stop' | 'hero-attack' | 'hero-skill' | 'hero-recall' | 'hero-gear' | 'hero-rank' }>,
+  command: Extract<Command, { type: 'hero-move' | 'hero-stop' | 'hero-attack' | 'hero-skill' | 'hero-recall' | 'hero-gear' | 'hero-rank' | 'hero-flash' }>,
 ): CommandResult {
   if (!state.heroes) return reject('Heroes are disabled in this match.')
   if (state.winner !== null) return reject('The match is over.')
@@ -869,6 +873,22 @@ export function applyHeroCommand(
     } else {
       hero.destination = { x: command.x, z: command.z }
     }
+    return ok
+  }
+  if (command.type === 'hero-flash') {
+    if (!validPoint(command.x, command.z)) return reject('Target is outside the field.')
+    if ((hero.flashAt ?? 0) > state.tick) return reject(`Flash is ready in ${Math.ceil(((hero.flashAt ?? 0) - state.tick) / TICK_RATE)}s.`)
+    if (hero.pendingCast) return reject('Your hero is already casting.')
+    const idle = pointDistance(hero.destination, hero) < .2
+    const landing = clampDashTarget(hero, { x: command.x, z: command.z }, FLASH_RANGE)
+    hero.x = landing.x
+    hero.z = landing.z
+    // A standing hero stays where it lands; a moving or chasing one carries on.
+    if (idle) hero.destination = { ...landing }
+    hero.flashAt = state.tick + FLASH_COOLDOWN_TICKS
+    delete hero.recallUntil
+    delete hero.castIntent
+    emit(state, 'heroFlash', `${HERO[hero.kind].name} flashes`, side, landing.x, landing.z)
     return ok
   }
   if (command.type === 'hero-recall') {

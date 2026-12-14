@@ -77,6 +77,8 @@ export interface Hero extends HeroPoint {
   streak?: number
   /** Q, W and E ranks, 1-4 (missing means all 1). R ranks itself with level. */
   ranks?: [number, number, number]
+  /** Tick Flash is ready again (0 or missing: ready). */
+  flashAt?: number
   /** Unspent skill points, and the tick the oldest one arrived. */
   points?: number
   pointSince?: number
@@ -119,6 +121,7 @@ export type Command =
   | { type: 'hero-recall' }
   | { type: 'hero-gear'; gear: HeroGear }
   | { type: 'hero-rank'; skill: 0 | 1 | 2 }
+  | { type: 'hero-flash'; x: number; z: number }
 export type CommandResult = { ok: true } | { ok: false; reason: string }
 
 export interface Strike { x: number; z: number; tick: number }
@@ -200,7 +203,7 @@ export interface OrderUndo {
   composition: Composition
   posture: Player['posture']
 }
-export type GameEventKind = 'wave' | 'release' | 'turretDown' | 'rebuild' | 'upgrade' | 'ability' | 'impact' | 'phase' | 'victory' | 'starved' | 'orders' | 'heroSkill' | 'heroDown' | 'heroRespawn' | 'heroRecall' | 'heroLevel' | 'heroGear' | 'warden'
+export type GameEventKind = 'wave' | 'release' | 'turretDown' | 'rebuild' | 'upgrade' | 'ability' | 'impact' | 'phase' | 'victory' | 'starved' | 'orders' | 'heroSkill' | 'heroDown' | 'heroRespawn' | 'heroRecall' | 'heroLevel' | 'heroGear' | 'warden' | 'heroFlash'
 export interface GameEvent {
   id: number
   tick: number
