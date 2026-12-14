@@ -78,3 +78,58 @@
 :root[data-phone="landscape"] .announce-icon svg { width: 20px; height: 20px; }
 :root[data-phone="landscape"] .announce strong { font-size: 20px; }
 :root[data-phone="landscape"] .announce span { font-size: 9px; }
+
+/* Versus card at the start of a match. */
+.versus {
+  position: absolute;
+  z-index: 30;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: clamp(16px, 4vw, 60px);
+  padding: 0 6vw;
+  background: radial-gradient(ellipse 80% 60% at 50% 50%, #120e0ce6, #120e0cb8 70%, #120e0c80);
+  pointer-events: none;
+  animation: versus-fade .35s ease-out both;
+}
+.versus[hidden] { display: none; }
+.versus.leaving { animation: versus-out .5s ease-in both; }
+.versus-side { display: grid; justify-items: center; gap: 6px; text-align: center; animation: versus-left .55s cubic-bezier(.2, 1.2, .4, 1) both; }
+.versus-ember { animation-name: versus-right; }
+.versus-verdant { color: var(--mint); }
+.versus-ember { color: var(--ember); }
+.versus-crest {
+  display: grid;
+  place-items: center;
+  width: clamp(88px, 11vw, 150px);
+  height: clamp(88px, 11vw, 150px);
+  margin-bottom: 8px;
+  overflow: hidden;
+  border: 3px solid currentColor;
+  border-radius: 50%;
+  background: #191512;
+  box-shadow: 0 0 40px color-mix(in srgb, currentColor 45%, transparent), inset 0 0 20px #000a;
+}
+.versus-crest svg { display: block; width: 100%; height: 100%; }
+.versus-keep .crest { width: 52%; height: 52%; color: currentColor; }
+.versus-side .eyebrow { color: currentColor; font-size: 11px; }
+.versus-side strong { font: 700 clamp(26px, 3.4vw, 50px)/1 var(--display); color: #fff1d6; text-shadow: 0 3px 20px #000; white-space: nowrap; }
+.versus-side small { color: #e3d1b6; font: 600 11px/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+.versus-side.is-you .versus-crest { box-shadow: 0 0 0 4px #ffe4ad55, 0 0 50px color-mix(in srgb, currentColor 60%, transparent); }
+.versus-mark {
+  font: 800 clamp(48px, 7vw, 110px)/1 var(--display);
+  color: #ffe0a3;
+  text-shadow: 0 0 30px #e6b977aa, 0 4px 24px #000;
+  animation: versus-slam .5s .18s cubic-bezier(.2, 1.6, .4, 1) both;
+}
+.versus-map { position: absolute; left: 0; right: 0; bottom: 18%; margin: 0; text-align: center; color: var(--gold); font: 600 12px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; }
+@keyframes versus-fade { from { opacity: 0; } }
+@keyframes versus-out { to { opacity: 0; } }
+@keyframes versus-left { from { opacity: 0; transform: translateX(-60px); } }
+@keyframes versus-right { from { opacity: 0; transform: translateX(60px); } }
+@keyframes versus-slam { from { opacity: 0; transform: scale(2.2); } }
+@media (prefers-reduced-motion: reduce) { .versus, .versus-side, .versus-mark { animation-duration: .01s; } }
+:root[data-phone="landscape"] .versus-side strong { font-size: 24px; }
+:root[data-phone="landscape"] .versus-crest { width: 64px; height: 64px; margin-bottom: 2px; }
+:root[data-phone="landscape"] .versus-map { bottom: 10%; }

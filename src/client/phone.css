@@ -101,7 +101,7 @@
     border: 0;
     border-radius: 0;
   }
-  & .field:has(.result:not([hidden]), .pause-veil:not([hidden])) { z-index: 20; }
+  & .field:has(.result:not([hidden]), .pause-veil:not([hidden]), .versus:not([hidden])) { z-index: 20; }
 
   /* Menu: the utility buttons fold into a drop-down. */
   & .topbar {

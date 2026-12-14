@@ -100,6 +100,7 @@ root.innerHTML = `
           </div>
         </div>
         <div id="target-hint" class="target-hint" hidden></div>
+        <div id="versus" class="versus" aria-hidden="true" hidden></div>
         <div id="respawn" class="respawn" role="status" hidden><span class="eyebrow">YOUR ARMY FIGHTS ON</span><strong>Respawning in <b id="respawn-time">0</b></strong></div>
         <div id="hero-hud" class="hero-hud" aria-label="Hero skills" hidden></div>
         <button type="button" id="minimap" class="minimap" aria-label="Battlefield map. Select a position to move the camera." hidden></button>
@@ -261,6 +262,8 @@ const heldArrows = new Set<Arrow>()
 let nextKeyMoveAt = 0
 let keySteeringHero = false
 let resultShown = false
+let versusShown = false
+let versusTimer = 0
 let toastTimer = 0
 let lastFeed = ''
 let lastTurretToast = -1
@@ -749,6 +752,7 @@ function render(view: MatchView) {
     tutorialForce = false
   }
   arena.update(view)
+  if (!versusShown && view.winner === null && !training.active()) showVersus(view)
   const hero = view.heroes?.[view.side] ?? null
   if (hero) moveSequence = Math.max(moveSequence, hero.moveSequence)
   if (lastCastAim && (!hero || hero.hp <= 0 || hero.cooldowns[lastCastAim.skill] > view.tick
@@ -861,6 +865,31 @@ function render(view: MatchView) {
     if (view.winner !== 'draw') window.setTimeout(() => sound.play(won ? 'voice-victory' : 'voice-defeat'), 700)
     setAim(null)
   }
+}
+// The match opens on a short versus card: both Keeps, who commands each, and their heroes.
+function showVersus(view: MatchView) {
+  versusShown = true
+  if (view.tick > 3 * TICK_RATE) return
+  const rival = gameStatus.mode === 'online' ? 'Rival commander' : `${DIFFICULTY_LABELS[selectedDifficulty()]} AI`
+  const side = (index: 0 | 1) => {
+    const hero = view.heroes?.[index]
+    const own = index === view.side
+    return `<div class="versus-side versus-${index === 0 ? 'verdant' : 'ember'}${own ? ' is-you' : ''}">
+      ${hero ? `<span class="versus-crest" style="--hero-glow:${heroColor(hero.kind).glow}">${heroCrest(hero.kind)}</span>` : `<span class="versus-crest versus-keep">${crest}</span>`}
+      <span class="eyebrow">${own ? 'You' : rival}</span>
+      <strong>${index === 0 ? 'Verdant Keep' : 'Ember Keep'}</strong>
+      <small>${hero ? `${HERO[hero.kind].name} · ${heroClasses[hero.kind]}` : view.heroes ? 'Hero hidden by fog' : 'Army command'}</small>
+    </div>`
+  }
+  const host = element('versus')
+  host.innerHTML = `${side(0)}<div class="versus-mark">VS</div>${side(1)}<p class="versus-map">Ashenfall Pass · first wave at 0:08</p>`
+  host.classList.remove('leaving')
+  setHidden('versus', false)
+  window.clearTimeout(versusTimer)
+  versusTimer = window.setTimeout(() => {
+    host.classList.add('leaving')
+    versusTimer = window.setTimeout(() => setHidden('versus', true), 500)
+  }, 2600)
 }
 function renderResultStats(view: MatchView) {
   recordView(matchRecord, view)
@@ -1075,6 +1104,9 @@ function resetDisplay() {
   moveSequence = 0
   lastCastAim = null
   resultShown = false
+  versusShown = false
+  window.clearTimeout(versusTimer)
+  setHidden('versus', true)
   setHidden('result', true)
   setHidden('rival-line', true)
   setAim(null)

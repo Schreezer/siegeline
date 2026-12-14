@@ -53,7 +53,7 @@
         radial-gradient(ellipse 75% 70% at 50% 46%, transparent 52%, #120d0b8c 100%),
         linear-gradient(0deg, #120d0bb0, transparent 24%, transparent 86%, #120d0b80);
     }
-    & .field:has(.result:not([hidden]), .pause-veil:not([hidden])) { z-index: 40; }
+    & .field:has(.result:not([hidden]), .pause-veil:not([hidden]), .versus:not([hidden])) { z-index: 40; }
     & .map-name, & .field-bottom { display: none; }
 
     /* Menu buttons: a quiet row in the top-right corner. */
