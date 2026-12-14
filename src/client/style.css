@@ -161,8 +161,10 @@ p, h1, h2 { margin: 0; }
 .field-bottom > span { color: #dfceb5; font-weight: 500; letter-spacing: .015em; }
 .field-bottom i { display: inline-block; width: 5px; height: 5px; margin-right: 4px; background: var(--mint); border-radius: 50%; box-shadow: 0 0 9px var(--mint); vertical-align: 2px; }
 .arena-labels { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
+.field-marker.under-hud { opacity: .16; }
 .field-marker {
   position: absolute;
+  transition: opacity .18s;
   left: 0;
   top: 0;
   border-radius: 3px;

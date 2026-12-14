@@ -707,12 +707,21 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     warningMaterial.opacity = .48 + Math.sin(time / 110) * .23
     // Name tags that would land under the HUD's top strip or bottom console are hidden.
     const insets = markerDirty ? viewInsets() : null
-    if (markerDirty && insets) for (const item of allMarkers) {
+    // Tags that land under a floating HUD control (zoom, minimap, buff chips) fade so neither hides the other.
+    const blockers = markerDirty && insets ? hudBlockers(renderer.domElement) : []
+    // Measure every tag before moving any, so the loop never forces a layout per tag.
+    const sizes = blockers.length ? allMarkers.map(item => [item.element.offsetWidth / 2, item.element.offsetHeight] as const) : []
+    if (markerDirty && insets) for (const [index, item] of allMarkers.entries()) {
       projected.set(item.x, item.y, item.z).project(camera)
+      const screenX = (projected.x / 2 + .5) * width
       const screenY = (.5 - projected.y / 2) * height
       item.element.style.visibility = projected.z < -1 || projected.z > 1 || Math.abs(projected.x) > 1.06
         || Math.abs(projected.y) > 1.08 || (insets.top && screenY < insets.top + 24) || (insets.bottom && screenY > height - insets.bottom) ? 'hidden' : ''
-      item.element.style.transform = `translate3d(${(projected.x / 2 + .5) * width}px,${(.5 - projected.y / 2) * height}px,0) translate(-50%,-100%)`
+      item.element.style.transform = `translate3d(${screenX}px,${screenY}px,0) translate(-50%,-100%)`
+      // The tag hangs centred above its anchor.
+      const [half, tall] = sizes[index] ?? [0, 0]
+      const covered = half > 0 && blockers.some(box => screenX + half > box.left && screenX - half < box.right && screenY > box.top && screenY - tall < box.bottom)
+      item.element.classList.toggle('under-hud', covered)
     }
     markerDirty = false
     landscape.update(time)
@@ -1142,4 +1151,17 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
     queueHeroMove(point: HeroPoint, sequence: number) { if (view) actors.get(view.side)?.queue(point, sequence) },
     dispose() { cancelAnimationFrame(frame); input.dispose(); resize.disconnect(); damageNumbers.dispose(); canvas.remove() },
   }
+}
+
+const HUD_BLOCKERS = '.field-control:not([hidden]), .buff-strip:not([hidden]), .minimap:not([hidden]), .rail-button'
+/** Floating HUD controls as rectangles in the canvas's own coordinates. */
+function hudBlockers(canvas: HTMLCanvasElement) {
+  const frame = canvas.getBoundingClientRect()
+  const boxes: { left: number; right: number; top: number; bottom: number }[] = []
+  for (const element of document.querySelectorAll<HTMLElement>(HUD_BLOCKERS)) {
+    const box = element.getBoundingClientRect()
+    if (!box.width || !box.height) continue
+    boxes.push({ left: box.left - frame.left, right: box.right - frame.left, top: box.top - frame.top, bottom: box.bottom - frame.top })
+  }
+  return boxes
 }
