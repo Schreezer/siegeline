@@ -574,6 +574,17 @@ function focusTargetNear(view: MatchView, point: HeroPoint): HeroPoint | undefin
     .sort((a, b) => Math.hypot(a.x - point.x, a.z - point.z) - Math.hypot(b.x - point.x, b.z - point.z) || a.id - b.id)[0]
   return unit ? { x: unit.x, z: unit.z } : undefined
 }
+// The cursor turns into a sword over an enemy the hero would attack on right-click.
+let cursorFrame = 0
+element('field').addEventListener('pointermove', event => {
+  if (event.pointerType !== 'mouse' || cursorFrame) return
+  cursorFrame = requestAnimationFrame(() => {
+    cursorFrame = 0
+    const hero = activeView?.heroes?.[activeView.side]
+    const point = hero && hero.hp > 0 && activeView?.winner === null ? arena.hoveredPoint() : undefined
+    root.classList.toggle('cursor-attack', Boolean(point && activeView && focusTargetNear(activeView, fieldPoint(point))))
+  })
+})
 function moveHero(point: HeroPoint, allowAttack = false) {
   clearArrowMovement(false)
   if (aim !== null || heroAim !== null) setAim(null)

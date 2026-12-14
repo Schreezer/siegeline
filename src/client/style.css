@@ -985,3 +985,9 @@ p, h1, h2 { margin: 0; }
 .sb-pip { display: inline-block; width: 11px; height: 11px; margin: 0 2px; border-radius: 3px; transform: rotate(45deg); background: #ffffff1a; border: 1px solid #ffffff30; }
 .sb-pip.sb-up { background: var(--gold); border-color: #ffe0a3; }
 .sb-pip.sb-down { background: #4a1c14; border-color: #fa936c88; }
+
+/* Game cursors over the battlefield: a gold pointer, and a sword over an enemy the hero can attack. */
+@media (pointer: fine) {
+  .in-match:not(.aiming):not(.hero-aiming) .arena-canvas { cursor: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><path d='M3 2l20 9-8 3-3 8z' fill='%23f3cf8a' stroke='%232a1c0e' stroke-width='2' stroke-linejoin='round'/><path d='M6 5l13 6-5 2-2 5z' fill='%23fff3d6' opacity='.55'/></svg>") 3 2, default; }
+  .in-match.cursor-attack:not(.aiming):not(.hero-aiming) .arena-canvas { cursor: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><path d='M3 3l4 1 15 15-3 3L4 7z' fill='%23ffd2c2' stroke='%233a0f08' stroke-width='1.8' stroke-linejoin='round'/><path d='M17 24l7-7 2 2-2 2 4 4-3 3-4-4-2 2z' fill='%23ff6a4a' stroke='%233a0f08' stroke-width='1.8' stroke-linejoin='round'/></svg>") 3 3, crosshair; }
+}

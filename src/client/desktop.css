@@ -135,6 +135,8 @@
       font: 700 9px/1 var(--mono);
       text-shadow: 0 1px 2px #000;
     }
+    /* The strip lets clicks through to the field, except where its fog and phase hints live. */
+    & .match-header .keep-health, & .match-header .phases li { pointer-events: auto; }
     & .match-clock strong { font-size: 26px; }
     & .match-clock .eyebrow { font-size: 9px; }
     & .phases { margin-top: 4px; }
@@ -418,6 +420,9 @@
       transform: none;
       text-align: center;
     }
+
+    /* Training's objective card sits beside the treasury column instead of under it. */
+    & .training-tracker { top: 92px; left: calc(var(--hud-pad) + var(--left-w) + var(--hud-gap)); }
 
     /* Result and pause cover the whole screen. */
     & .result h2 { font-size: clamp(64px, 9vw, 128px); }

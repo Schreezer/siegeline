@@ -95,6 +95,9 @@ export function installTooltips() {
   })
   document.addEventListener('pointerover', event => {
     if (event.pointerType !== 'mouse') return
+    // Moving between the hovered control's own children keeps its card: its title is stripped while
+    // hovered, so closest() would no longer find it.
+    if (target && target.contains(event.target as Node)) return
     const element = (event.target as HTMLElement).closest<HTMLElement>('[title], [data-tip]')
     if (element === target) return
     release()
