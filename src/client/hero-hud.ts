@@ -112,7 +112,15 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
         timers[skill].textContent = locked ? `Lv ${HERO_ULT_UNLOCK_LEVEL}` : remaining ? `${remaining}s` : ''
         buttons[skill].classList.toggle('locked', locked)
         buttons[skill].classList.toggle('cooling', fraction > 0)
-        buttons[skill].classList.toggle('ready', !locked && fraction === 0 && !dead && !ended)
+        const ready = !locked && fraction === 0 && !dead && !ended
+        // A skill coming off cooldown flashes once, the way a ready ability should catch the eye.
+        if (ready && buttons[skill].classList.contains('cooling-was')) {
+          buttons[skill].classList.remove('flash')
+          void buttons[skill].offsetWidth
+          buttons[skill].classList.add('flash')
+        }
+        buttons[skill].classList.toggle('cooling-was', fraction > 0)
+        buttons[skill].classList.toggle('ready', ready)
         buttons[skill].style.setProperty('--cd', fraction.toFixed(4))
         const reason = dead ? 'Hero is down' : ended ? 'The match is over' : locked ? `Unlocks at level ${HERO_ULT_UNLOCK_LEVEL}` : remaining > 0 ? `Ready in ${remaining}s` : null
         buttons[skill].setAttribute('aria-disabled', String(Boolean(reason)))

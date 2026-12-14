@@ -100,6 +100,7 @@ root.innerHTML = `
           </div>
         </div>
         <div id="target-hint" class="target-hint" hidden></div>
+        <div id="respawn" class="respawn" role="status" hidden><span class="eyebrow">YOUR ARMY FIGHTS ON</span><strong>Respawning in <b id="respawn-time">0</b></strong></div>
         <div id="hero-hud" class="hero-hud" aria-label="Hero skills" hidden></div>
         <button type="button" id="minimap" class="minimap" aria-label="Battlefield map. Select a position to move the camera." hidden></button>
         <div class="phone-rail" id="phone-rail" hidden>
@@ -759,6 +760,12 @@ function render(view: MatchView) {
     refreshAim()
   }
   heroHud.update(hero, view.tick, heroAim, view.winner !== null)
+  // A fallen hero greys the battlefield and counts down to the respawn; a wounded one tints the edges.
+  const heroDown = Boolean(hero && hero.hp <= 0 && view.winner === null)
+  root.classList.toggle('hero-dead', heroDown)
+  root.classList.toggle('hero-low', Boolean(hero && hero.hp > 0 && hero.hp / hero.maxHp < .3 && view.winner === null))
+  setHidden('respawn', !heroDown)
+  if (heroDown && hero) text('respawn-time', `${Math.max(0, Math.ceil((hero.respawnAt - view.tick) / TICK_RATE))}`)
   setHidden('follow', !hero)
   setHidden('quick-cast', !hero)
   refreshFollow()

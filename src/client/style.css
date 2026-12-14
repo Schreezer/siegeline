@@ -875,3 +875,44 @@ p, h1, h2 { margin: 0; }
 .tip p { margin: 0; color: #e3d1b6; }
 .tip em { display: block; margin-top: 6px; color: var(--ember); font: 600 10.5px/1.35 var(--mono); font-style: normal; }
 @keyframes tip-in { from { opacity: 0; transform: translateY(3px); } }
+
+/* Hero down: grey battlefield and a respawn count; hero wounded: a red edge. */
+.arena-canvas { transition: filter .5s ease; }
+.hero-dead .arena-canvas { filter: grayscale(.85) brightness(.72) contrast(1.05); }
+.respawn {
+  position: absolute;
+  z-index: 12;
+  top: 34%;
+  left: 50%;
+  translate: -50% 0;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 10px 26px;
+  border-radius: 14px;
+  background: radial-gradient(ellipse at center, #0d0b0acc, #0d0b0a00 75%);
+  pointer-events: none;
+  text-align: center;
+}
+.respawn[hidden] { display: none; }
+.respawn .eyebrow { color: #ffb39a; }
+.respawn strong { font: 600 28px/1.1 var(--display); color: #f6e7cf; text-shadow: 0 2px 10px #000; }
+.respawn b { font: 700 34px/1 var(--mono); color: #fff; }
+.field::before {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse 80% 75% at 50% 50%, transparent 55%, #b3200e80 100%);
+  transition: opacity .3s;
+}
+.hero-low .field::before { opacity: 1; animation: low-pulse 1.4s ease-in-out infinite; }
+@keyframes low-pulse { 50% { opacity: .55; } }
+.hero-skills button.flash { animation: skill-ready .6s ease-out; }
+@keyframes skill-ready {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--hero-glow, #ffd695) 90%, transparent), inset 0 0 22px #fff8; filter: brightness(1.6); }
+  100% { box-shadow: 0 0 0 10px transparent, inset 0 0 10px transparent; filter: none; }
+}
+@media (prefers-reduced-motion: reduce) { .hero-low .field::before, .hero-skills button.flash { animation: none; } }
