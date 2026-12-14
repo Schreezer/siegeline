@@ -1326,3 +1326,60 @@
 .slc-sheet { display: contents; }
 .slc-close { display: none; }
 .slc-glance { display: none; }
+
+/* Unit badges and ability icons (army-icons.ts). */
+.slc-unithead { align-items: center; }
+.slc-unitbadge {
+  position: relative;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-right: 8px;
+  color: #bff3dc;
+  border: 1px solid rgba(128, 203, 173, .45);
+  border-radius: 8px;
+  background: radial-gradient(circle at 35% 30%, #2f6152, #142a24);
+  box-shadow: inset 0 1px 0 #ffffff1a;
+}
+.slc-unitbadge svg { width: 20px; height: 20px; }
+.slc-unitkey {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  min-width: 13px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: #0b0908;
+  border: 1px solid #ffffff2a;
+  color: #ffd695;
+  font: 700 8px/12px var(--slc-mono);
+  text-align: center;
+}
+.slc-unit.is-locked .slc-unitbadge { filter: grayscale(1) brightness(.6); }
+.slc-unithead { display: flex; }
+.slc-unitidentity { flex: 1; min-width: 0; }
+.slc-ability { position: relative; overflow: hidden; }
+.slc-abilityart {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  color: #ffe0a6;
+  border-radius: 6px;
+  background: radial-gradient(circle at 35% 30%, #6a4a22, #2a1c0e);
+  border: 1px solid #e6b97766;
+  overflow: hidden;
+}
+.slc-abilityart svg { width: 16px; height: 16px; }
+.slc-ability.is-cooling .slc-abilityart { filter: grayscale(.7) brightness(.7); }
+.slc-ability.is-cooling .slc-abilityart::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: conic-gradient(rgba(10, 8, 7, .78) calc(var(--cd, 0) * 360deg), transparent 0);
+}
+.slc-ability:not(.is-cooling):not([aria-disabled="true"]) .slc-abilityart { box-shadow: 0 0 8px #e6b97755; }

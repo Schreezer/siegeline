@@ -30,6 +30,7 @@ import {
 import { heldWaveCount } from '../game/sim.js'
 import { suggestWave, waveLabel } from './suggested-wave.js'
 import { goldNudge } from './treasury.js'
+import { abilityIcon, unitIcon } from './army-icons.js'
 import { replyText, stampReply, type ReplyStamp } from './general-reply.js'
 import { createVoiceInput, type VoiceRecognitionFactory } from './voice.js'
 import type { MatchView } from '../game/protocol.js'
@@ -563,12 +564,17 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     const card = node('article', 'slc-unit')
     card.dataset.unit = kind
     const head = node('div', 'slc-unithead')
+    const badge = node('i', 'slc-unitbadge')
+    badge.innerHTML = unitIcon(kind)
+    badge.title = `${UNIT[kind].name} · key ${index + 1}`
+    const hotkey = node('kbd', 'slc-unitkey', String(index + 1))
+    badge.append(hotkey)
     const identity = node('div', 'slc-unitidentity')
     const name = node('strong', '', UNIT[kind].name)
     const role = node('span', '', UNIT[kind].role)
     identity.append(name, role)
     const cost = node('span', 'slc-unitcost')
-    head.append(identity, cost)
+    head.append(badge, identity, cost)
     const meta = node('div', 'slc-unitmeta')
     const controls = node('div', 'slc-unitcontrols')
     const remove = node('button', 'slc-step', '−')
@@ -719,9 +725,11 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
     button.type = 'button'
     button.title = ABILITY[kind].role
     button.dataset.ability = kind
+    const art = node('i', 'slc-abilityart')
+    art.innerHTML = abilityIcon(kind)
     const name = node('span', 'slc-abilityname', ABILITY[kind].name)
     const cooldown = node('span', 'slc-cooldown')
-    button.append(name, cooldown)
+    button.append(art, name, cooldown)
     button.addEventListener('click', () => useAbility(kind, button))
     abilityButtons.set(kind, { button, cooldown })
     refs.abilities.append(button)
@@ -915,7 +923,7 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
       card.root.classList.toggle('is-empty', count === 0)
       const ramWaiting = kind === 'ram' && !isRamReady(own, view.nextWaveAt)
       card.root.classList.toggle('is-waiting', !locked && ramWaiting)
-      card.note.textContent = locked ? `Requires Keep ${ROMAN[definition.tier]}` : ramWaiting ? 'Not eligible next wave' : addReason === 'Wave full' ? 'Wave full' : ''
+      card.note.textContent = locked ? `Requires Keep ${ROMAN[definition.tier]}` : ramWaiting ? 'Not eligible next wave' : addReason === 'Wave full' ? 'No free slot' : ''
       setActionable(card.add, addReason)
       setActionable(card.remove, removeReason)
       card.chip.hidden = count === 0
@@ -1003,6 +1011,8 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
       const card = abilityButtons.get(kind)!
       const cooldown = Math.max(0, view.own.cooldowns[kind] - view.tick)
       card.cooldown.textContent = cooldown > 0 ? `${seconds(cooldown)}s` : activeAim === kind ? 'aim' : ''
+      card.button.style.setProperty('--cd', (cooldown / ABILITY[kind].cooldown).toFixed(4))
+      card.button.classList.toggle('is-cooling', cooldown > 0)
       card.button.classList.toggle('is-active', activeAim === kind)
       setActionable(card.button, abilityBlocker(kind))
     }
