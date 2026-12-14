@@ -1,17 +1,25 @@
 import { TICK_RATE } from '../game/catalog.js'
-import { HERO, HERO_MAX_LEVEL, HERO_RECALL_TICKS, HERO_ULT_UNLOCK_LEVEL, heroSkillUnlocked, heroXpProgress } from '../game/heroes.js'
+import { HERO, HERO_GEAR, HERO_GEAR_MAX_RANK, HERO_GEAR_SPEC, HERO_MAX_LEVEL, HERO_RECALL_TICKS, HERO_ULT_UNLOCK_LEVEL, gearRank, heroGearCost, heroSkillUnlocked, heroXpProgress } from '../game/heroes.js'
 import type { HeroView } from '../game/protocol.js'
-import type { HeroSkill } from '../game/types.js'
+import type { HeroGear, HeroSkill } from '../game/types.js'
 import { activeHeroStatuses, cooldownFraction } from './hero-readability.js'
-import { heroColor, heroCrest, recallIcon, skillIcon } from './skill-icons.js'
+import { gearIcon, heroColor, heroCrest, recallIcon, skillIcon } from './skill-icons.js'
 
 const KEYS = ['Q', 'W', 'E', 'R'] as const
 const SKILLS = [0, 1, 2, 3] as const
 
-export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => void, recall: () => void) {
+export interface GearShop { gold: number; open: boolean }
+
+export function gearSummary(gear: HeroGear, rank: number) {
+  const spec = HERO_GEAR_SPEC[gear]
+  return `+${Math.round(spec.perRank * rank * 100)}% ${spec.stat}`
+}
+
+export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => void, recall: () => void, buyGear: (gear: HeroGear) => void = () => {}) {
   root.innerHTML = `<div class="hero-vitals"><div class="hero-identity"><i class="hero-crest" aria-hidden="true"></i><b class="hero-level"></b><strong></strong></div><span></span><button type="button" class="hero-recall" title="Channel for 4s to return to your gate (B)" aria-label="Recall to gate (B)"><i class="recall-art" aria-hidden="true">${recallIcon()}</i><kbd>B</kbd> Recall</button><div class="hero-health"><i></i></div><div class="hero-xp"><i></i></div><div class="hero-recall-bar" hidden><i></i><span></span></div></div>
     <div class="hero-statuses" aria-label="Hero statuses" hidden></div>
-    <div class="hero-skills">${KEYS.map(key => `<button type="button"><i class="skill-art" aria-hidden="true"></i><kbd>${key}</kbd><span></span><small></small></button>`).join('')}</div>`
+    <div class="hero-skills">${KEYS.map(key => `<button type="button"><i class="skill-art" aria-hidden="true"></i><kbd>${key}</kbd><span></span><small></small></button>`).join('')}</div>
+    <div class="hero-gear" aria-label="Gear, bought at your gate">${HERO_GEAR.map(gear => `<button type="button" data-gear="${gear}" data-tip=""><i class="gear-art" aria-hidden="true">${gearIcon(gear)}</i><span class="gear-pips">${'<b></b>'.repeat(HERO_GEAR_MAX_RANK)}</span><small></small></button>`).join('')}</div>`
   const levelBadge = root.querySelector<HTMLElement>('.hero-level')!
   const name = root.querySelector<HTMLElement>('.hero-vitals strong')!
   const hp = root.querySelector<HTMLElement>('.hero-vitals > span')!
@@ -37,9 +45,15 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
     buttons[skill].addEventListener('click', () => select(skill))
   }
   recallButton.addEventListener('click', recall)
+  const gearRow = root.querySelector<HTMLElement>('.hero-gear')!
+  const gearButtons = HERO_GEAR.map(gear => gearRow.querySelector<HTMLButtonElement>(`[data-gear="${gear}"]`)!)
+  gearButtons.forEach((button, index) => button.addEventListener('click', () => {
+    if (button.getAttribute('aria-disabled') !== 'true') buyGear(HERO_GEAR[index])
+  }))
+  let lastGearKey = ''
 
   return {
-    update(hero: HeroView | null, tick: number, armed: HeroSkill | null, ended: boolean) {
+    update(hero: HeroView | null, tick: number, armed: HeroSkill | null, ended: boolean, shop: GearShop = { gold: 0, open: false }) {
       root.hidden = !hero
       if (!hero) {
         lastLevel = null
@@ -136,6 +150,27 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
         buttons[skill].dataset.reason = reason ?? ''
         buttons[skill].title = reason ? `${buttons[skill].dataset.baseTitle ?? ''} · ${reason}` : buttons[skill].dataset.baseTitle ?? ''
         buttons[skill].setAttribute('aria-pressed', String(armed === skill))
+      }
+      const shopOpen = shop.open && !ended
+      root.classList.toggle('shop-open', shopOpen)
+      const gearKey = `${shopOpen}|${Math.floor(shop.gold)}|${HERO_GEAR.map(gear => gearRank(hero, gear)).join('')}`
+      if (gearKey !== lastGearKey) {
+        lastGearKey = gearKey
+        HERO_GEAR.forEach((gear, index) => {
+          const button = gearButtons[index]
+          const rank = gearRank(hero, gear)
+          const cost = heroGearCost(hero, gear)
+          const spec = HERO_GEAR_SPEC[gear]
+          const reason = cost === undefined ? 'Fully upgraded' : !shopOpen ? 'Buy at your gate, or while your hero is down' : shop.gold < cost ? `Need ${cost} gold` : null
+          button.classList.toggle('maxed', cost === undefined)
+          button.classList.toggle('can-buy', reason === null)
+          button.querySelectorAll('.gear-pips b').forEach((pip, at) => pip.classList.toggle('on', at < rank))
+          button.querySelector('small')!.textContent = cost === undefined ? 'Max' : `${cost}g`
+          button.setAttribute('aria-disabled', String(reason !== null))
+          button.dataset.reason = reason ?? ''
+          button.setAttribute('aria-label', `${spec.name}, rank ${rank} of ${HERO_GEAR_MAX_RANK}${rank ? ` (${gearSummary(gear, rank)})` : ''}. ${cost === undefined ? '' : `Next rank ${cost} gold: ${gearSummary(gear, rank + 1)}. `}${reason ?? 'Click to buy.'}`)
+          button.title = button.getAttribute('aria-label')!
+        })
       }
     },
   }

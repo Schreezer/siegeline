@@ -320,6 +320,7 @@
     & .hero-skills button span { opacity: 0; transition: opacity .12s; }
     & .hero-skills button:hover span, & .hero-skills button.locked span { opacity: 1; }
     & .hero-skills button kbd { font-size: 10px; }
+    & .hero-gear { grid-template-columns: repeat(4, 66px); justify-content: space-between; gap: 6px; margin-top: 6px; }
     & .hero-recall { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px 3px 3px; border-radius: 8px; }
     & .recall-art { display: block; width: 20px; height: 20px; border-radius: 5px; overflow: hidden; }
     & .hero-statuses { position: absolute; left: 0; bottom: calc(100% + 6px); margin: 0; }
@@ -454,6 +455,9 @@
       & .hero-hud { width: 282px; padding: 8px; }
       & .hero-skills { grid-template-columns: repeat(4, 56px); }
       & .hero-skills button { height: 56px; }
+      & .hero-gear { grid-template-columns: repeat(4, 56px); }
+      & .hero-gear button { gap: 2px; padding-right: 3px; }
+      & .hero-gear .gear-pips { display: none; }
       & .slc-abilityname { display: none; }
       & .slc-ability { min-width: 0; padding: 0 8px; }
       & .slc-posture button { min-width: 50px; }

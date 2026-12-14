@@ -4,8 +4,9 @@ import {
 } from './catalog.js'
 import { applyCommand, compositionError, heldWaveCount } from './sim.js'
 import type { Difficulty } from './difficulty.js'
-import type { Composition, Doctrine, GameState, Phase, Player, Purchase, Side, Turret, TurretKind, TurretSlot, UnitKind } from './types.js'
+import type { Composition, Doctrine, GameState, HeroGear, HeroKind, Phase, Player, Purchase, Side, Turret, TurretKind, TurretSlot, UnitKind } from './types.js'
 import { inVision, visibleEnemies, visionFor } from './vision.js'
+import { gearRank, heroAtShop, heroGearCost } from './heroes.js'
 import { createHeroBotMemory, driveHero, observeHeroField, type HeroBotMemory, type HeroCommandDispatcher } from './hero-bot.js'
 
 type Archetype = 'swarm' | 'siege' | 'fortress'
@@ -45,6 +46,8 @@ interface Tuning {
   turretUpgrades?: boolean
   /** Highest Weapons and Armor level this level buys. */
   maxForge?: number
+  /** Highest gear rank the bot buys for its hero (default 3). */
+  heroGear?: number
 }
 
 interface Memory {
@@ -75,20 +78,20 @@ const TUNING: Record<Difficulty, Tuning> = {
     noise: .58, reserve: 115, tech: -.42, openingUpgradeDelay: 5, hold: .15, minCompWaves: 4,
     repairAt: .25, bombardScore: 155, rallyUnits: 10, swapDelay: 140 * TICK_RATE, defense: .24,
     insight: -.3, heroThinkInterval: 6, heroReactionDelay: 6, heroAimError: 2.0, heroDodgeChance: .15,
-    purchaseGap: 90 * TICK_RATE, maxKeep: 2, doctrines: false, turretUpgrades: false, maxForge: 1,
+    purchaseGap: 90 * TICK_RATE, maxKeep: 2, doctrines: false, turretUpgrades: false, maxForge: 1, heroGear: 0,
   },
   scout: {
     thinkInterval: 34, adaptation: .42, anticipation: .25, variationWaves: 2, draftFill: .7,
     noise: .44, reserve: 72, tech: -.15, openingUpgradeDelay: 2, hold: .35, minCompWaves: 3,
     repairAt: .42, bombardScore: 93, rallyUnits: 8, swapDelay: 80 * TICK_RATE, defense: .45,
     insight: -.6, heroThinkInterval: 5, heroReactionDelay: 4, heroAimError: 1.25, heroDodgeChance: .35,
-    purchaseGap: 75 * TICK_RATE, maxForge: 2, maxKeep: 2,
+    purchaseGap: 75 * TICK_RATE, maxForge: 2, maxKeep: 2, heroGear: 1,
   },
   captain: {
     thinkInterval: 20, adaptation: .6, anticipation: .4, variationWaves: 2, draftFill: 1,
     noise: .25, reserve: 42, tech: 0, openingUpgradeDelay: 0, hold: .65, minCompWaves: 2,
     repairAt: .62, bombardScore: 63, rallyUnits: 6, swapDelay: 50 * TICK_RATE, defense: .72,
-    insight: .1, heroThinkInterval: 4, heroReactionDelay: 2, heroAimError: .65, heroDodgeChance: .5,
+    insight: .1, heroThinkInterval: 4, heroReactionDelay: 2, heroAimError: .65, heroDodgeChance: .5, heroGear: 2,
   },
   marshal: {
     thinkInterval: 10, adaptation: .6, anticipation: .4, variationWaves: 1, draftFill: 1,
@@ -674,5 +677,29 @@ export function createBot(
     manageHolding(state, side, memory, tuning)
     manageTurretSwaps(state, side, memory, tuning)
     managePurchases(state, side, memory, tuning)
+    manageHeroGear(state, side, tuning)
+  }
+}
+
+const GEAR_ORDER: Record<HeroKind, readonly HeroGear[]> = {
+  vanguard: ['plate', 'blade', 'boots', 'sigil'],
+  ranger: ['blade', 'boots', 'plate', 'sigil'],
+  arcanist: ['sigil', 'boots', 'plate', 'blade'],
+  engineer: ['sigil', 'plate', 'boots', 'blade'],
+}
+
+/** Buys one gear rank when the hero is at the gate (or down) and the next wave stays funded. */
+function manageHeroGear(state: GameState, side: Side, tuning: Tuning) {
+  const hero = state.heroes?.[side]
+  const cap = tuning.heroGear ?? 3
+  if (!hero || cap <= 0 || !heroAtShop(state, hero)) return
+  for (let rank = 0; rank < cap; rank++) {
+    for (const gear of GEAR_ORDER[hero.kind]) {
+      if (gearRank(hero, gear) !== rank) continue
+      const cost = heroGearCost(hero, gear)
+      if (cost === undefined || !affordable(state, side, cost, tuning)) return
+      applyCommand(state, side, { type: 'hero-gear', gear })
+      return
+    }
   }
 }

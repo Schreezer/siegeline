@@ -5,10 +5,10 @@ import {
   turretSafe, turretUpgradeCost, unitCost, upgradeCost, waveSlots, waveTicks,
 } from './catalog.js'
 import { stepCombat } from './combat.js'
-import { HERO_MAX_LEVEL, HERO_XP_THRESHOLDS, applyHeroCommand, createHero, heroMaxHp, stepHeroes } from './heroes.js'
+import { HERO_GEAR, HERO_MAX_LEVEL, HERO_XP_THRESHOLDS, applyHeroCommand, createHero, gearRank, heroMaxHp, stepHeroes } from './heroes.js'
 import { activatePendingOrders, pushUndo, restoreUndo, snapshotOrders, stagePendingOrders } from './orders.js'
 import { finishByDamage } from './outcome.js'
-import type { Ability, CommandResult, Composition, GameState, HeroKind, Pair, Player, Purchase, Side, Tier, Turret, TurretSlot, UnitKind } from './types.js'
+import type { Ability, CommandResult, Composition, GameState, HeroGearRanks, HeroKind, Pair, Player, Purchase, Side, Tier, Turret, TurretSlot, UnitKind } from './types.js'
 import { isCommand } from './validate.js'
 import { visibleEnemies } from './vision.js'
 
@@ -60,7 +60,11 @@ export function normalizeGame(state: GameState): GameState {
       if (typeof hero.xp !== 'number' || !Number.isFinite(hero.xp) || hero.xp < 0) {
         hero.xp = HERO_XP_THRESHOLDS[hero.level - 1]
       }
-      const expectedMaxHp = heroMaxHp(hero.kind, hero.level)
+      if (hero.gear !== undefined) {
+        const gear = typeof hero.gear === 'object' && hero.gear !== null ? hero.gear : {}
+        hero.gear = Object.fromEntries(HERO_GEAR.map(item => [item, gearRank({ gear }, item)]).filter(([, rank]) => rank)) as HeroGearRanks
+      }
+      const expectedMaxHp = heroMaxHp(hero.kind, hero.level, hero.gear)
       if (typeof hero.maxHp !== 'number' || !Number.isFinite(hero.maxHp) || hero.maxHp !== expectedMaxHp) {
         const prevMaxHp = typeof hero.maxHp === 'number' && Number.isFinite(hero.maxHp) && hero.maxHp > 0 ? hero.maxHp : expectedMaxHp
         const delta = expectedMaxHp - prevMaxHp
@@ -226,6 +230,7 @@ export function applyCommand(state: GameState, side: Side, command: unknown): Co
     case 'hero-attack':
     case 'hero-skill':
     case 'hero-recall':
+    case 'hero-gear':
       return applyHeroCommand(state, side, command)
     case 'composition': {
       const error = compositionError(player, command.composition)

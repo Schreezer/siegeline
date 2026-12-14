@@ -14,10 +14,10 @@ import {
   unitStructureDamage,
 } from './catalog.js'
 import { applyHeroDamage, type HeroDamageIntent } from './combat.js'
-import type { Command, CommandResult, GameState, Hero, HeroKind, HeroPendingCast, HeroPoint, HeroSkill, HeroZone, Keep, Side, Turret, Unit } from './types.js'
+import type { Command, CommandResult, GameState, Hero, HeroGear, HeroGearRanks, HeroKind, HeroPendingCast, HeroPoint, HeroSkill, HeroZone, Keep, Side, Turret, Unit } from './types.js'
 import { inVision, visionFor, type Vision } from './vision.js'
 
-export { HERO_KINDS } from './types.js'
+export { HERO_GEAR, HERO_KINDS } from './types.js'
 
 export const HERO_DEPTH = 11
 export const HERO_MAX_LEVEL = 10
@@ -225,17 +225,72 @@ function heroSpawn(side: Side): HeroPoint {
   return { x: -direction(side) * (GATE_X + 4), z: 0 }
 }
 
-export function heroScale(hero: Pick<Hero, 'level'>) {
+export const HERO_GEAR_MAX_RANK = 3
+export interface HeroGearSpec {
+  name: string
+  /** What each rank raises, for tooltips. */
+  stat: string
+  perRank: number
+  costs: readonly [number, number, number]
+}
+/** Gear is bought with the same gold as the army, at the gate or while the hero is down. */
+export const HERO_GEAR_SPEC: Record<HeroGear, HeroGearSpec> = {
+  blade: { name: 'Warblade', stat: 'attack damage', perRank: .12, costs: [150, 260, 400] },
+  plate: { name: 'Bulwark Plate', stat: 'max health', perRank: .1, costs: [150, 260, 400] },
+  boots: { name: 'Striders', stat: 'move speed', perRank: .07, costs: [110, 200, 320] },
+  sigil: { name: 'Runed Sigil', stat: 'skill power', perRank: .1, costs: [170, 290, 430] },
+}
+
+export function gearRank(hero: { gear?: HeroGearRanks }, gear: HeroGear) {
+  const rank = hero.gear?.[gear]
+  return typeof rank === 'number' && Number.isInteger(rank) ? clamp(rank, 0, HERO_GEAR_MAX_RANK) : 0
+}
+
+/** The next rank's price, or undefined once the item is maxed. */
+export function heroGearCost(hero: { gear?: HeroGearRanks }, gear: HeroGear) {
+  const rank = gearRank(hero, gear)
+  return rank >= HERO_GEAR_MAX_RANK ? undefined : HERO_GEAR_SPEC[gear].costs[rank]
+}
+
+/** The shop is open near your own Keep, and while your hero waits to respawn. */
+export function heroAtShop(state: Pick<GameState, 'keeps'>, hero: Pick<Hero, 'x' | 'hp' | 'side'>) {
+  return hero.hp <= 0 || Math.abs(hero.x - state.keeps[hero.side].x) <= BASE_REGEN_DISTANCE + EPSILON
+}
+
+export function heroScale(hero: Pick<Hero, 'level'> & { gear?: HeroGearRanks }) {
   const bonus = Math.max(0, hero.level - 1)
+  const rank = (gear: HeroGear) => gearRank(hero, gear) * HERO_GEAR_SPEC[gear].perRank
   return {
-    hp: 1 + bonus * .03,
-    attack: 1 + bonus * .02,
-    skill: 1 + bonus * .02,
+    hp: (1 + bonus * .03) * (1 + rank('plate')),
+    attack: (1 + bonus * .02) * (1 + rank('blade')),
+    skill: (1 + bonus * .02) * (1 + rank('sigil')),
+    speed: 1 + rank('boots'),
   }
 }
 
-export function heroMaxHp(kind: HeroKind, level: number) {
-  return Math.round(HERO[kind].hp * heroScale({ level }).hp)
+export function heroMaxHp(kind: HeroKind, level: number, gear?: HeroGearRanks) {
+  return Math.round(HERO[kind].hp * heroScale({ level, gear }).hp)
+}
+
+function buyHeroGear(state: GameState, side: Side, gear: HeroGear): CommandResult {
+  const hero = state.heroes![side]
+  const player = state.players[side]
+  const spec = HERO_GEAR_SPEC[gear]
+  const cost = heroGearCost(hero, gear)
+  if (cost === undefined) return reject(`${spec.name} is fully upgraded.`)
+  if (!heroAtShop(state, hero)) return reject('Return to your gate to buy gear.')
+  if (player.gold + 1e-7 < cost) return reject(`Need ${cost} gold.`)
+  player.gold = Math.max(0, player.gold - cost)
+  const rank = gearRank(hero, gear) + 1
+  hero.gear = { ...hero.gear, [gear]: rank }
+  if (gear === 'plate') {
+    const nextMaxHp = heroMaxHp(hero.kind, hero.level, hero.gear)
+    const delta = nextMaxHp - hero.maxHp
+    hero.maxHp = nextMaxHp
+    if (hero.hp > 0 && delta > 0) hero.hp = quantize(Math.min(hero.maxHp, hero.hp + delta))
+  }
+  emit(state, 'heroGear', `Bought ${spec.name} ${['I', 'II', 'III'][rank - 1]}`, side)
+  return ok
 }
 
 export function heroSkillUnlocked(hero: Pick<Hero, 'level'>, skill: HeroSkill) {
@@ -269,7 +324,7 @@ export function grantHeroXp(state: GameState, hero: Hero, amount: number) {
   hero.xp = Math.min(cap, quantize(hero.xp + amount))
   while (hero.level < HERO_MAX_LEVEL && hero.xp >= HERO_XP_THRESHOLDS[hero.level]) {
     hero.level += 1
-    const nextMaxHp = heroMaxHp(hero.kind, hero.level)
+    const nextMaxHp = heroMaxHp(hero.kind, hero.level, hero.gear)
     const delta = nextMaxHp - hero.maxHp
     hero.maxHp = nextMaxHp
     if (hero.hp > 0 && delta > 0) hero.hp = quantize(Math.min(hero.maxHp, hero.hp + delta))
@@ -688,10 +743,11 @@ function pickFocusTarget(state: GameState, side: Side, point: HeroPoint, vision:
 export function applyHeroCommand(
   state: GameState,
   side: Side,
-  command: Extract<Command, { type: 'hero-move' | 'hero-stop' | 'hero-attack' | 'hero-skill' | 'hero-recall' }>,
+  command: Extract<Command, { type: 'hero-move' | 'hero-stop' | 'hero-attack' | 'hero-skill' | 'hero-recall' | 'hero-gear' }>,
 ): CommandResult {
   if (!state.heroes) return reject('Heroes are disabled in this match.')
   if (state.winner !== null) return reject('The match is over.')
+  if (command.type === 'hero-gear') return buyHeroGear(state, side, command.gear)
   const hero = state.heroes[side]
   if (hero.hp <= 0) return reject('Your hero is respawning.')
   if (isHeroStunned(hero, state.tick)) return reject('Stunned.')
@@ -773,7 +829,7 @@ export function applyHeroCommand(
 function moveHero(state: GameState, hero: Hero) {
   const haste = hero.hasteUntil !== undefined && hero.hasteUntil > state.tick ? HERO_HASTE_MULTIPLIER : 1
   const slow = isHeroSlowed(hero, state.tick) ? (hero.slowFactor ?? 1) : 1
-  const step = HERO[hero.kind].speed * haste * slow / TICK_RATE
+  const step = HERO[hero.kind].speed * heroScale(hero).speed * haste * slow / TICK_RATE
   const dx = hero.destination.x - hero.x
   const dz = hero.destination.z - hero.z
   const distance = Math.hypot(dx, dz)

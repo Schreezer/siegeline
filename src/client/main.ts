@@ -4,15 +4,15 @@ import {
 } from '../game/catalog.js'
 import { createBot } from '../game/bot.js'
 import { DEFAULT_DIFFICULTY, DIFFICULTIES, DIFFICULTY_LABELS, isDifficulty } from '../game/difficulty.js'
-import { HERO, HERO_DEPTH, HERO_ULT_UNLOCK_LEVEL, heroSkillUnlocked } from '../game/heroes.js'
+import { HERO, HERO_DEPTH, HERO_ULT_UNLOCK_LEVEL, heroAtShop, heroSkillUnlocked } from '../game/heroes.js'
 import { keepDamageDealt } from '../game/outcome.js'
 import { matchView } from '../game/protocol.js'
-import type { MatchView, ServerMessage } from '../game/protocol.js'
+import type { HeroView, MatchView, ServerMessage } from '../game/protocol.js'
 import { scoutReport } from '../game/scout.js'
 import { applyCommand, createGame, heldWaveCount, stepGame } from '../game/sim.js'
 import { createLessonGame } from '../game/training.js'
 import type { Lesson } from '../game/training.js'
-import { HERO_KINDS, type Ability, type Command, type GameState, type HeroPoint, type HeroSkill, type Personality, type GameEvent } from '../game/types.js'
+import { HERO_KINDS, type Ability, type Command, type GameState, type HeroGear, type HeroPoint, type HeroSkill, type Personality, type GameEvent } from '../game/types.js'
 import { isHeroKind } from '../game/validate.js'
 import { createArena } from './arena.js'
 import { createCombatAudio } from './combat-audio.js'
@@ -223,6 +223,7 @@ root.innerHTML = `
       <dt>Command the field</dt><dd>Fire Bombard by choosing a point on the lane. Aim Repair at one of your own damaged turrets. Rally and Recall act immediately.</dd>
       <dt>Move the camera</dt><dd>Click and drag in free camera. Alt-drag or middle-drag pans even while following a hero. In army-only mode, the arrow keys pan too. Scroll or pinch to zoom, or tap the minimap to jump.</dd>
       <dt>Play a hero</dt><dd>Right-click or tap open ground to move, or right-click/tap a visible enemy to focus-attack. Hold the arrow keys or drag while following your hero. Press Q, W, E or R, then click or tap to cast (out-of-range casts walk into range first; toggle Quick cast to fire at the cursor). Right-click cancels aim. Press B or Recall to channel back to your gate for fast healing. Heroes also regenerate slowly out of combat and gain brief haste after respawning or recalling. Press F to toggle follow.</dd>
+      <dt>Buy gear</dt><dd>The four slots under your skills are gear: Warblade, Bulwark Plate, Striders and Runed Sigil, three ranks each. They glow when you are near your gate (or waiting to respawn) and can afford the next rank. Gear spends the same gold as your waves.</dd>
       <dt>Scoreboard</dt><dd>Hold Tab to compare both sides: your Keep, upgrades and turrets, and whatever your scouts have seen of the rival's.</dd>
       <dt>Speak an order</dt><dd>With the general enabled, hold V or the microphone button, speak, then release. Review and send the transcript to queue the order for the next wave.</dd>
       <dt>Overtime at ${OVERTIME_MINUTE}:00</dt><dd>For five minutes, waves arrive every ${ENDGAME_WAVE_SECONDS} seconds and troops move ${OVERTIME_SPEED_BOOST * 100}% faster. Units cost less, Bombard strengthens, and fallen turrets stay down.</dd>
@@ -340,7 +341,14 @@ function playAnnouncementCue(announcement: Announcement) {
   sound.play(`voice-${announcement.voice}`)
 }
 const minimap = createMinimap(element<HTMLButtonElement>('minimap'), point => arena.focus(point))
-const heroHud = createHeroHud(element('hero-hud'), selectHeroSkill, recallHero)
+const heroHud = createHeroHud(element('hero-hud'), selectHeroSkill, recallHero, buyHeroGear)
+function gearShop(view: MatchView, hero: HeroView | null) {
+  return { gold: view.own.gold, open: Boolean(hero && heroAtShop(view, hero)) }
+}
+function buyHeroGear(gear: HeroGear) {
+  if (!activeView?.heroes?.[activeView.side] || activeView.winner !== null) return
+  send({ type: 'hero-gear', gear })
+}
 const planner = createPlanner(element<HTMLDialogElement>('planner'), send)
 const orderConsole = createConsole(element('orders'), {
   send, ask, aim: setAim, scout, notify: toast, closeDrawer: () => setDrawer(null),
@@ -532,7 +540,7 @@ function refreshAim() {
   if (activeView) {
     orderConsole.update(activeView, ai, aim)
     if (heroAim !== null && hero) text('target-hint', `${HERO[hero.kind].skills[heroAim].name} · choose a target`)
-    heroHud.update(hero, activeView.tick, heroAim, activeView.winner !== null)
+    heroHud.update(hero, activeView.tick, heroAim, activeView.winner !== null, gearShop(activeView, hero))
   }
 }
 function selectHeroSkill(skill: HeroSkill) {
@@ -775,6 +783,7 @@ const FEED_ICONS: Partial<Record<GameEvent['kind'], string>> = {
   heroRespawn: feedSvg('<path d="M36 18a14 14 0 1 0 2 12" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/><path d="M38 6v13H25z"/>'),
   heroRecall: feedSvg('<path d="M36 18a14 14 0 1 0 2 12" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/><path d="M38 6v13H25z"/>'),
   heroLevel: feedSvg('<path d="M24 6l14 14h-9v18H19V20h-9z"/>'),
+  heroGear: feedSvg('<path d="M24 4l5 6v20h-10V10z"/><path d="M13 30h22v4H13zM22 34h4v9h-4z"/>'),
   phase: feedSvg('<circle cx="24" cy="24" r="16" fill="none" stroke="currentColor" stroke-width="4"/><path d="M24 14v11l7 5" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>'),
   victory: feedSvg('<path d="M7 36l-2-22 10 9 9-15 9 15 10-9-2 22z"/>'),
   starved: feedSvg('<circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" stroke-width="4"/><path d="M14 34L34 14" stroke="currentColor" stroke-width="4"/>'),
@@ -854,7 +863,7 @@ function render(view: MatchView) {
     heroAim = null
     refreshAim()
   }
-  heroHud.update(hero, view.tick, heroAim, view.winner !== null)
+  heroHud.update(hero, view.tick, heroAim, view.winner !== null, gearShop(view, hero))
   // A fallen hero greys the battlefield and counts down to the respawn; a wounded one tints the edges.
   const heroDown = Boolean(hero && hero.hp <= 0 && view.winner === null)
   root.classList.toggle('hero-dead', heroDown)

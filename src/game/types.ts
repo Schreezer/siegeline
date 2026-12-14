@@ -12,6 +12,9 @@ export type Phase = 'opening' | 'mid' | 'late' | 'overtime' | 'sudden'
 export type MatchEnd = 'keep' | 'tiebreak' | 'forfeit' | 'interrupted'
 export const HERO_KINDS = ['vanguard', 'ranger', 'arcanist', 'engineer'] as const
 export type HeroKind = typeof HERO_KINDS[number]
+export const HERO_GEAR = ['blade', 'plate', 'boots', 'sigil'] as const
+export type HeroGear = typeof HERO_GEAR[number]
+export type HeroGearRanks = Partial<Record<HeroGear, number>>
 export type HeroSkill = 0 | 1 | 2 | 3
 export interface HeroPoint { x: number; z: number }
 export type HeroFocus = { type: 'hero' } | { type: 'unit'; id: number }
@@ -68,6 +71,8 @@ export interface Hero extends HeroPoint {
   empowerBonus?: number
   nextAttack: number
   strike?: Strike
+  /** Gear ranks bought at the gate, 0-3 each. */
+  gear?: HeroGearRanks
 }
 export type Composition = Partial<Record<UnitKind, number>>
 export type Purchase =
@@ -99,6 +104,7 @@ export type Command =
   | { type: 'hero-attack'; x: number; z: number; sequence: number }
   | { type: 'hero-skill'; skill: HeroSkill; x: number; z: number }
   | { type: 'hero-recall' }
+  | { type: 'hero-gear'; gear: HeroGear }
 export type CommandResult = { ok: true } | { ok: false; reason: string }
 
 export interface Strike { x: number; z: number; tick: number }
@@ -165,7 +171,7 @@ export interface OrderUndo {
   composition: Composition
   posture: Player['posture']
 }
-export type GameEventKind = 'wave' | 'release' | 'turretDown' | 'rebuild' | 'upgrade' | 'ability' | 'impact' | 'phase' | 'victory' | 'starved' | 'orders' | 'heroSkill' | 'heroDown' | 'heroRespawn' | 'heroRecall' | 'heroLevel'
+export type GameEventKind = 'wave' | 'release' | 'turretDown' | 'rebuild' | 'upgrade' | 'ability' | 'impact' | 'phase' | 'victory' | 'starved' | 'orders' | 'heroSkill' | 'heroDown' | 'heroRespawn' | 'heroRecall' | 'heroLevel' | 'heroGear'
 export interface GameEvent {
   id: number
   tick: number

@@ -2,7 +2,7 @@ import { ABILITIES, DOCTRINES, KEEP_X, SLOTS, TURRET_KINDS, UNIT_KINDS, UPGRADES
 import { HERO_DEPTH } from './heroes.js'
 import { ORDER_CLEARS } from './orders.js'
 import type { Command, Composition, OrderClear, Purchase, StandingOrders } from './types.js'
-import { HERO_KINDS } from './types.js'
+import { HERO_GEAR, HERO_KINDS } from './types.js'
 
 export function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -50,6 +50,7 @@ export function isCommand(value: unknown): value is Command {
     case 'hero-skill': return keys(value, ['type', 'x', 'z', 'skill'])
       && isFieldPoint(value) && integer(value.skill, 0, 3)
     case 'hero-recall': return keys(value, ['type'])
+    case 'hero-gear': return keys(value, ['type', 'gear']) && member(HERO_GEAR, value.gear)
     case 'composition': return keys(value, ['type', 'composition']) && isComposition(value.composition)
     case 'posture': return keys(value, ['type', 'posture']) && (value.posture === 'hold' || value.posture === 'march')
     case 'purchase': return keys(value, ['type', 'purchase']) && isPurchase(value.purchase)

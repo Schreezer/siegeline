@@ -51,6 +51,8 @@ Vanguard leads the frontline, Ranger fights from range, Arcanist hits clusters, 
 
 Press **B** or click **Recall** to channel for 4 seconds and return to your gate (cancelled by damage or new commands). Heroes regenerate rapidly near their Keep, recover slowly after 5 seconds out of combat, respawn at their gate, and gain an 8-second speed boost after respawning or recalling (cleared on dealing or taking damage). Press **F** or use the camera button to toggle follow.
 
+**Gear.** Four item slots sit under the skills: Warblade (+12% attack damage a rank), Bulwark Plate (+10% max health), Striders (+7% move speed) and Runed Sigil (+10% skill power). Each item has three ranks. The shop is open near your gate and while your hero waits to respawn, and gear costs the same gold as your army, so every rank is a smaller wave. The slots glow when the shop is open and you can pay. Captain and harder AIs buy gear too. Recruit never does, and Scout stops at rank I.
+
 Turrets punish dives behind the front line. The Gate turret protects the Keep from direct hero damage until it falls or sudden death starts.
 
 Continue using the Army, Keep, and Defenses tabs and the typed or voice general while controlling your hero.

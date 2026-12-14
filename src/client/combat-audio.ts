@@ -101,7 +101,7 @@ export function diffSnapshots(prev: MatchView | null, next: MatchView): CueEvent
       cues.push({ cue: 'death', x: event.x, z: event.z, side: event.side, gain: 1 })
     } else if (event.kind === 'heroLevel') {
       cues.push({ cue: 'level-up', x: next.keeps[event.side ?? next.side].x, side: event.side, gain: .85 })
-    } else if (event.kind === 'upgrade') {
+    } else if (event.kind === 'upgrade' || event.kind === 'heroGear') {
       cues.push({ cue: 'upgrade', x: next.keeps[event.side ?? next.side].x, side: event.side, gain: .8 })
     }
   }

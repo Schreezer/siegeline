@@ -1,9 +1,16 @@
 import { DOCTRINE, TURRET_NAMES, otherSide } from '../game/catalog.js'
-import { HERO } from '../game/heroes.js'
-import type { MatchView } from '../game/protocol.js'
+import { HERO, HERO_GEAR, HERO_GEAR_SPEC, gearRank } from '../game/heroes.js'
+import type { HeroView, MatchView } from '../game/protocol.js'
+import { gearIcon } from './skill-icons.js'
 import type { MatchRecord } from './match-stats.js'
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV']
+
+function gearStrip(hero: HeroView) {
+  const owned = HERO_GEAR.filter(gear => gearRank(hero, gear) > 0)
+  if (!owned.length) return '<span class="sb-none">None</span>'
+  return owned.map(gear => `<span class="sb-gear" title="${HERO_GEAR_SPEC[gear].name} ${ROMAN[gearRank(hero, gear)]}"><i>${gearIcon(gear)}</i>${ROMAN[gearRank(hero, gear)]}</span>`).join('')
+}
 
 /**
  * The hold-Tab overview: everything about your side, and only what you have seen of the rival's.
@@ -31,6 +38,7 @@ export function scoreboardHtml(view: MatchView, record: MatchRecord, rivalLabel:
   ]
   if (view.heroes) {
     rows.push(['Hero', ownHero ? `${HERO[ownHero.kind].name} · Lv ${ownHero.level}` : '—', rivalHero ? `${HERO[rivalHero.kind].name} · Lv ${rivalHero.level}` : unknown])
+    rows.push(['Gear', ownHero ? gearStrip(ownHero) : '—', rivalHero ? gearStrip(rivalHero) : unknown])
     rows.push(['Heroes slain', String(record.heroKills[you]), String(record.heroKills[rival])])
   }
   return `<header><span class="sb-you">You</span><strong>Scoreboard</strong><span class="sb-rival">${rivalLabel}</span></header>

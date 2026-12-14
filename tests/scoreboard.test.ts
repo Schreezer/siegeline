@@ -23,3 +23,13 @@ test('hero matches add the hero rows', () => {
   assert.match(html, /Sera Nyx · Lv 1/)
   assert.match(html, /Heroes slain/)
 })
+
+test('the gear row lists your ranks and hides a rival hero out of sight', () => {
+  const state = createGame({ heroes: true, heroClasses: ['ranger', 'arcanist'] })
+  state.heroes![0].gear = { blade: 2 }
+  state.heroes![1].gear = { sigil: 1 }
+  const html = scoreboardHtml(matchView(state, 0), freshMatchRecord(), 'Rival')
+  assert.match(html, /title="Warblade II"/)
+  assert.doesNotMatch(html, /Runed Sigil/)
+  assert.match(html, /<th>Gear<\/th><td><span class="sb-unknown"/)
+})

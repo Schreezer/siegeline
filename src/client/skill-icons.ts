@@ -1,4 +1,4 @@
-import type { HeroKind } from '../game/types.js'
+import type { HeroGear, HeroKind } from '../game/types.js'
 
 /**
  * Painted ability icons for the hero bar: one glyph per skill on a class-coloured enamel tile, plus a
@@ -90,3 +90,19 @@ export function recallIcon(): string {
 }
 
 export function heroColor(kind: HeroKind) { return PALETTE[kind] }
+
+// Gear glyphs on a bronze tile, drawn on the same 48×48 grid.
+const GEAR_GLYPHS: Record<HeroGear, string> = {
+  // Warblade: a broad sword, point up.
+  blade: `<path d="M24 4l5 6v20h-10V10z" fill="#f2e3c4"/><path d="M24 7v22" stroke="#9c8a6c" stroke-width="1.6"/><path d="M13 30h22v4H13z" fill="#e0a85a"/><path d="M22 34h4v8h-4z" fill="#7a4e2a"/><circle cx="24" cy="44" r="2.6" fill="#e0a85a"/>`,
+  // Bulwark Plate: a breastplate with a rivet line.
+  plate: `<path d="M10 12l8-5c2 3 4 4 6 4s4-1 6-4l8 5-3 8v18c-4 3-7 4-11 4s-7-1-11-4V20z" fill="#d9dde3"/><path d="M24 12v28" stroke="#8a929c" stroke-width="2"/><path d="M14 22c3 2 6 3 10 3s7-1 10-3" fill="none" stroke="#8a929c" stroke-width="2"/><circle cx="17" cy="30" r="1.6" fill="#e0a85a"/><circle cx="31" cy="30" r="1.6" fill="#e0a85a"/>`,
+  // Striders: a winged boot.
+  boots: `<path d="M16 8h10v20l12 6c2 1 3 3 3 5v3H12V28z" fill="#c98a4b"/><path d="M12 38h29" stroke="#5a3820" stroke-width="3"/><path d="M26 12c5-4 11-5 16-3-4 1-7 3-9 6 3-1 6-1 8 0-4 1-8 3-11 6" fill="#f2e3c4"/>`,
+  // Runed Sigil: a glowing rune stone.
+  sigil: `<path d="M24 5l15 9v20l-15 9-15-9V14z" fill="#4b3a6e"/><path d="M24 12v24M17 18l14 12M31 18L17 30" stroke="#d6b4ff" stroke-width="2.6" stroke-linecap="round"/><circle cx="24" cy="24" r="4" fill="#fff0c8"/>`,
+}
+
+export function gearIcon(gear: HeroGear): string {
+  return `<svg viewBox="0 0 48 48" aria-hidden="true" class="skill-icon"><defs><radialGradient id="gear-${gear}" cx="50%" cy="35%" r="70%"><stop offset="0" stop-color="#5a4630"/><stop offset="1" stop-color="#231a12"/></radialGradient></defs><rect width="48" height="48" fill="url(#gear-${gear})"/>${GEAR_GLYPHS[gear]}</svg>`
+}

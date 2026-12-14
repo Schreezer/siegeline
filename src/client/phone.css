@@ -489,6 +489,10 @@
     white-space: normal;
   }
   & .hero-hud .hero-identity strong { display: none; }
+  /* Gear only takes room while the gate shop is open. */
+  & .hero-gear { grid-column: 1 / -1; grid-row: 6; margin-top: 1px; }
+  & .hero-hud:not(.shop-open) .hero-gear { display: none; }
+  & .hero-gear button { height: 30px; }
 
   /* Drawers: the Army / Keep / Defenses panel and the General, as semi-transparent bottom sheets. */
   &.has-hero { --sheet-right: calc(var(--pad-r) + var(--hero-w) + 8px); }
