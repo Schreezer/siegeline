@@ -15,6 +15,7 @@ import { createBattleFog } from './battle-fog.js'
 import { terrain } from './terrain.js'
 import { createAtmosphere } from './atmosphere.js'
 import { lightQuality } from './quality.js'
+import { displayFlag } from './display-settings.js'
 import { battleCamera, viewInsets, bindBattleInput, type ArenaInput } from './camera.js'
 import { createDamageNumbers } from './damage-numbers.js'
 import { createBattleVfx, type ShotStyle } from './battle-vfx.js'
@@ -408,7 +409,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
         if (dash) heroEffects.dash(dash, now)
       }
       const deltas = diffDamageNumbers(latest, view)
-      if (deltas.length) damageNumbers.push(deltas, now)
+      if (deltas.length && displayFlag('damageNumbers')) damageNumbers.push(deltas, now)
     }
     wasInMatch = inMatch
     syncBombards(view)
@@ -717,7 +718,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     landscape.update(time)
     structureFx.update(time)
     atmosphere.update(time)
-    const shake = vfx.shake()
+    const shake = displayFlag('shake') ? vfx.shake() : 0
     if (shake > .002) {
       shakeX = camera.position.x
       shakeY = camera.position.y
@@ -1112,7 +1113,7 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
           if (segment) trails.push({ segment, start: now })
         }
         const deltas = diffDamageNumbers(view, next)
-        if (deltas.length) damageNumbers.push(deltas, now)
+        if (deltas.length && displayFlag('damageNumbers')) damageNumbers.push(deltas, now)
       }
       inMatch = match
       for (const side of [0, 1] as const) {

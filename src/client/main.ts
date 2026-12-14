@@ -23,6 +23,7 @@ import { createConfirm } from './confirm.js'
 import { createConsole } from './console.js'
 import { heroAimPreview } from './hero-effects.js'
 import { createHeroHud } from './hero-hud.js'
+import { displayFlag, graphicsSetting, setDisplayFlag, setGraphicsSetting, type GraphicsSetting } from './display-settings.js'
 import { recapHtml, recapRows } from './death-recap.js'
 import { endMessage, formatFeedEvent, keepAlertLevel, turretFallToast } from './hero-readability.js'
 import { createMinimap } from './minimap.js'
@@ -252,6 +253,13 @@ root.innerHTML = `
       <label class="settings-toggle"><input type="checkbox" id="set-sound"> Sound effects and announcer</label>
       <label class="settings-toggle"><input type="checkbox" id="set-music"> Music</label>
       ${(['master', 'effects', 'voice', 'music'] as const).map(kind => `<label class="settings-slider"><span>${{ master: 'Master', effects: 'Effects', voice: 'Announcer', music: 'Music' }[kind]}</span><input type="range" min="0" max="100" step="1" data-volume="${kind}"><output data-volume-out="${kind}"></output></label>`).join('')}
+    </section>
+    <section class="settings-group">
+      <h3>Display</h3>
+      <label class="settings-select"><span>Graphics</span><select id="set-graphics"><option value="auto">Auto (by screen)</option><option value="high">High: shadows and full effects</option><option value="low">Low: faster on older devices</option></select></label>
+      <p class="settings-note" id="graphics-note" hidden>Graphics change on the next page load.</p>
+      <label class="settings-toggle"><input type="checkbox" id="set-damage-numbers"> Damage numbers</label>
+      <label class="settings-toggle"><input type="checkbox" id="set-shake"> Screen shake on big impacts</label>
     </section>
     <section class="settings-group">
       <h3>Heroes</h3>
@@ -1577,6 +1585,9 @@ function refreshSettings() {
   element<HTMLInputElement>('set-sound').checked = sound.enabled()
   element<HTMLInputElement>('set-music').checked = sound.musicEnabled()
   element<HTMLInputElement>('set-quick-cast').checked = quickCast
+  element<HTMLSelectElement>('set-graphics').value = graphicsSetting()
+  element<HTMLInputElement>('set-damage-numbers').checked = displayFlag('damageNumbers')
+  element<HTMLInputElement>('set-shake').checked = displayFlag('shake')
   for (const input of document.querySelectorAll<HTMLInputElement>('[data-volume]')) {
     const kind = input.dataset.volume as VolumeKind
     input.value = String(Math.round(sound.volume(kind) * 100))
@@ -1586,6 +1597,12 @@ function refreshSettings() {
 onClick('settings', () => { refreshSettings(); element<HTMLDialogElement>('settings-dialog').showModal() })
 element('set-sound').addEventListener('change', () => { sound.toggle(); refreshSound(); refreshSettings(); sound.play('click') })
 element('set-music').addEventListener('change', () => { sound.toggleMusic(); refreshSound(); refreshSettings() })
+element('set-graphics').addEventListener('change', () => {
+  setGraphicsSetting(element<HTMLSelectElement>('set-graphics').value as GraphicsSetting)
+  setHidden('graphics-note', false)
+})
+element('set-damage-numbers').addEventListener('change', () => setDisplayFlag('damageNumbers', element<HTMLInputElement>('set-damage-numbers').checked))
+element('set-shake').addEventListener('change', () => setDisplayFlag('shake', element<HTMLInputElement>('set-shake').checked))
 element('set-quick-cast').addEventListener('change', () => { quickCast = element<HTMLInputElement>('set-quick-cast').checked; saveQuickCast(quickCast); refreshQuickCast() })
 for (const input of document.querySelectorAll<HTMLInputElement>('[data-volume]')) {
   input.addEventListener('input', () => {
