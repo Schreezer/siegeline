@@ -578,11 +578,12 @@ function moveHero(point: HeroPoint, allowAttack = false) {
     const to = fieldPoint(point)
     const target = focusTargetNear(activeView, to)
     if (target) {
-      sendHeroAttack(to, target)
+      if (sendHeroAttack(to, target)) arena.pingMove(target, true)
       return
     }
   }
   sendHeroMove(point)
+  if (allowAttack) arena.pingMove(point, false)
 }
 function sendHeroAttack(point: HeroPoint, target: HeroPoint) {
   const hero = activeView?.heroes?.[activeView.side]

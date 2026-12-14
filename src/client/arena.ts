@@ -56,7 +56,7 @@ type HeroMesh = {
   hit: number
   defeated: number
 }
-type Pulse = { mesh: T.Mesh; material: T.MeshBasicMaterial; start: number; duration: number; x: number; scale: number }
+type Pulse = { mesh: T.Mesh; material: T.MeshBasicMaterial; start: number; duration: number; x: number; z?: number; scale: number; shrink?: boolean }
 const tint = (side: Side) => side === 0 ? 'mint' : 'ember'
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
 
@@ -253,6 +253,20 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     mesh.rotation.x = -Math.PI / 2
     scene.add(mesh)
     pulses.push({ mesh, material: slot.material, x: event.x, start: performance.now(), duration: 580, scale: 4.5 })
+  }
+  // A ring that closes in on the spot the hero was ordered to: green to move, red to attack.
+  function pingMove(point: HeroPoint, attack: boolean) {
+    const slot = pulsePool.pop() ?? (() => {
+      const material = new T.MeshBasicMaterial({ transparent: true, side: T.DoubleSide, depthWrite: false })
+      return { mesh: new T.Mesh(pulseGeometry, material), material }
+    })()
+    slot.mesh.material = slot.material
+    slot.material.color.setHex(attack ? 0xff6a4a : 0x8ff0c8)
+    slot.material.opacity = .9
+    slot.mesh.rotation.x = -Math.PI / 2
+    scene.add(slot.mesh)
+    pulses.push({ mesh: slot.mesh, material: slot.material, x: point.x, z: point.z, start: performance.now(), duration: 420, scale: 1.3, shrink: true })
+    dirty = true
   }
   function shoot(x: number, y: number, z: number, hit: Strike, style: ShotStyle, arc: number) {
     vfx.shoot(x, y, z, hit.x, hit.z, style, arc)
@@ -631,9 +645,9 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
         pulsePool.push({ mesh: current.mesh, material: current.material })
         pulses.splice(index, 1)
       } else {
-        current.mesh.position.set(current.x, .30, 0)
-        current.mesh.scale.setScalar(.33 + progress * current.scale)
-        current.material.opacity = (1 - progress) * .84
+        current.mesh.position.set(current.x, .30, current.z ?? 0)
+        current.mesh.scale.setScalar(current.shrink ? .25 + (1 - progress) * current.scale : .33 + progress * current.scale)
+        current.material.opacity = (1 - progress) * (current.shrink ? .95 : .84)
       }
     }
     warningMaterial.opacity = .48 + Math.sin(time / 110) * .23
@@ -667,6 +681,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       dirty = true
     },
     aimHero(preview: HeroAimPreview | null) { heroAim = preview; dirty = true },
+    pingMove,
     zoom: fieldCamera.zoom,
     focus: fieldCamera.focus,
     viewport: fieldCamera.viewport,
@@ -1054,6 +1069,7 @@ function createFallback(root: HTMLElement, select: (target: Target) => void, con
     },
     aim(active: boolean) { aiming = active; root.classList.toggle('aiming', active) },
     aimHero(preview: HeroAimPreview | null) { heroAim = preview; dirty = true },
+    pingMove(_point: HeroPoint, _attack: boolean) {},
     zoom: fieldCamera.zoom,
     focus: fieldCamera.focus,
     viewport: fieldCamera.viewport,
