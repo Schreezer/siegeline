@@ -484,10 +484,16 @@
   & .hero-skills button:nth-child(4) { grid-column: 4; }
   & .hero-skills .rank-up { grid-row: 5; min-height: 0; height: 18px; padding: 0; border-radius: 6px; font-size: 13px; translate: 0 -55%; }
   & .skill-pips b { width: 5px; }
+  /* Flash and Recall share the fifth column, one above the other. */
+  & .hero-flash { grid-column: 5; grid-row: 5; align-self: start; justify-content: center; height: 21px; min-height: 0; padding: 0 4px; }
+  & .hero-flash span { display: inline; }
+  & .hero-flash .recall-art { width: 14px; height: 14px; }
   & .hero-recall {
     grid-column: 5;
     grid-row: 5;
-    min-height: 46px;
+    align-self: end;
+    min-height: 0;
+    height: 23px;
     padding: 2px;
     border-radius: 3px;
     font-size: 9px;

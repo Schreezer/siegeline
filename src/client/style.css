@@ -477,7 +477,7 @@ p, h1, h2 { margin: 0; }
   box-shadow: 0 3px 14px #181612b7;
 }
 .hero-hud { left: 12px; width: min(340px, calc(100% - 190px)); padding: 7px; }
-.hero-vitals { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 8px; align-items: center; }
+.hero-vitals { display: grid; grid-template-columns: 1fr auto auto auto; gap: 4px 8px; align-items: center; }
 .hero-identity { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .hero-level {
   padding: 1px 5px;
@@ -502,6 +502,17 @@ p, h1, h2 { margin: 0; }
 .hero-recall kbd { font: 700 9px/1 var(--mono); color: #88e6ff; margin-right: 2px; }
 .hero-recall:disabled, .hero-recall[aria-disabled="true"] { opacity: .5; }
 .hero-recall[aria-pressed="true"] { border-color: #88e6ff; background: #2c4a55; }
+/* Flash: a compact key next to Recall; the countdown replaces the label while it recharges. */
+.hero-flash {
+  display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px 2px 2px; border: 1px solid #ffd36a66; border-radius: 3px;
+  background: #33280f; color: #ffe7a8; font: 700 9px/1.2 var(--mono); white-space: nowrap;
+}
+.hero-flash kbd { font: 700 9px/1 var(--mono); color: #ffd36a; }
+.hero-flash .recall-art { display: block; width: 16px; height: 16px; border-radius: 3px; overflow: hidden; }
+.hero-flash:not(.cooling) span { display: none; }
+.hero-flash.cooling { opacity: .62; }
+.hero-flash.cooling kbd { display: none; }
+.hero-flash[aria-disabled="true"]:not(.cooling) { opacity: .5; }
 .hero-health { grid-column: 1 / -1; height: 3px; background: #f5c79829; }
 .hero-health i { display: block; height: 100%; background: #a2ddc0; transition: width .16s linear; }
 .hero-xp { grid-column: 1 / -1; height: 2px; background: #f5c7981c; border-radius: 1px; overflow: hidden; }
@@ -767,7 +778,7 @@ p, h1, h2 { margin: 0; }
    hero panel needs a taller field so the hero is not hidden behind it. */
 @media (pointer: coarse) {
   #quick-cast { display: none; }
-  .hero-skills kbd, .hero-recall kbd { display: none; }
+  .hero-skills kbd, .hero-recall kbd, .hero-flash kbd { display: none; }
 }
 @media (pointer: coarse) and (max-width: 700px) {
   .in-match .field:has(.hero-hud:not([hidden])) { height: clamp(400px, 64svh, 600px); }
