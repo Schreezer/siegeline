@@ -13,8 +13,10 @@ const TEAM = ['#9ce3c9', '#ff9677']
 
 export function createMinimap(host: HTMLButtonElement, focus: (point: HeroPoint) => void) {
   const canvas = document.createElement('canvas')
-  canvas.width = WIDTH
-  canvas.height = HEIGHT
+  // Drawn at the screen's pixel density (up to 2×) so the map stays crisp on high-DPI displays.
+  const density = Math.min(2, Math.max(1, Math.round(globalThis.devicePixelRatio || 1)))
+  canvas.width = WIDTH * density
+  canvas.height = HEIGHT * density
   canvas.setAttribute('aria-hidden', 'true')
   host.append(canvas)
   const ctx = canvas.getContext('2d')
@@ -26,6 +28,7 @@ export function createMinimap(host: HTMLButtonElement, focus: (point: HeroPoint)
 
   function draw(center?: HeroPoint) {
     if (!ctx || !view || host.hidden) return
+    ctx.setTransform(density, 0, 0, density, 0, 0)
     ctx.globalAlpha = 1
     ctx.fillStyle = '#101613'
     ctx.fillRect(0, 0, WIDTH, HEIGHT)
