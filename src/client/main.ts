@@ -13,7 +13,7 @@ import { scoutReport } from '../game/scout.js'
 import { applyCommand, createGame, heldWaveCount, stepGame } from '../game/sim.js'
 import { createLessonGame } from '../game/training.js'
 import type { Lesson } from '../game/training.js'
-import { HERO_KINDS, type Ability, type Command, type GameState, type HeroGear, type HeroPoint, type HeroSkill, type Personality, type GameEvent } from '../game/types.js'
+import { HERO_KINDS, type Ability, type Command, type GameState, type HeroGear, type HeroKind, type HeroPoint, type HeroSkill, type Personality, type GameEvent } from '../game/types.js'
 import { isHeroKind } from '../game/validate.js'
 import { createArena } from './arena.js'
 import { createCombatAudio } from './combat-audio.js'
@@ -23,6 +23,7 @@ import { createConfirm } from './confirm.js'
 import { createConsole } from './console.js'
 import { heroAimPreview } from './hero-effects.js'
 import { createHeroHud } from './hero-hud.js'
+import { recapHtml, recapRows } from './death-recap.js'
 import { endMessage, formatFeedEvent, keepAlertLevel, turretFallToast } from './hero-readability.js'
 import { createMinimap } from './minimap.js'
 import { createPhone, enterLandscapeFullscreen, leaveLandscapeFullscreen, rotateBlocked, type PhoneMode } from './phone.js'
@@ -106,7 +107,7 @@ root.innerHTML = `
         </div>
         <div id="target-hint" class="target-hint" hidden></div>
         <div id="versus" class="versus" aria-hidden="true" hidden></div>
-        <div id="respawn" class="respawn" role="status" hidden><span class="eyebrow">YOUR ARMY FIGHTS ON</span><strong>Respawning in <b id="respawn-time">0</b></strong></div>
+        <div id="respawn" class="respawn" role="status" hidden><span class="eyebrow">YOUR ARMY FIGHTS ON</span><strong>Respawning in <b id="respawn-time">0</b></strong><div id="death-recap" class="death-recap"></div></div>
         <div id="hero-hud" class="hero-hud" aria-label="Hero skills" hidden></div>
         <button type="button" id="minimap" class="minimap" aria-label="Battlefield map. Select a position to move the camera." hidden></button>
         <div class="phone-rail" id="phone-rail" hidden>
@@ -797,6 +798,9 @@ const FEED_ICONS: Partial<Record<GameEvent['kind'], string>> = {
   starved: feedSvg('<circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" stroke-width="4"/><path d="M14 34L34 14" stroke="currentColor" stroke-width="4"/>'),
 }
 let lastBuffs = ''
+let lastRecapKey = ''
+/** The rival's hero class, remembered from the last sighting so recaps can name its skills in fog. */
+let rivalHeroKind: HeroKind | undefined
 /** Timers under the clock: the Warden's Blessing on either side. */
 function updateBuffs(view: MatchView) {
   const crystal = '<svg viewBox="0 0 48 48" fill="currentColor" aria-hidden="true"><path d="M24 3l10 15-10 25-10-25z"/></svg>'
@@ -889,12 +893,23 @@ function render(view: MatchView) {
     refreshAim()
   }
   heroHud.update(hero, view.tick, heroAim, view.winner !== null, gearShop(view, hero))
+  const seenRival = view.heroes?.[otherSide(view.side)]
+  if (seenRival) rivalHeroKind = seenRival.kind
+  if (view.tick < TICK_RATE) rivalHeroKind = seenRival?.kind
   // A fallen hero greys the battlefield and counts down to the respawn; a wounded one tints the edges.
   const heroDown = Boolean(hero && hero.hp <= 0 && view.winner === null)
   root.classList.toggle('hero-dead', heroDown)
   root.classList.toggle('hero-low', Boolean(hero && hero.hp > 0 && hero.hp / hero.maxHp < .3 && view.winner === null))
   setHidden('respawn', !heroDown)
-  if (heroDown && hero) text('respawn-time', `${Math.max(0, Math.ceil((hero.respawnAt - view.tick) / TICK_RATE))}`)
+  if (heroDown && hero) {
+    text('respawn-time', `${Math.max(0, Math.ceil((hero.respawnAt - view.tick) / TICK_RATE))}`)
+    const key = `${hero.respawnAt}`
+    if (key !== lastRecapKey) {
+      lastRecapKey = key
+      const rivalKind = view.heroes?.[otherSide(view.side)]?.kind ?? rivalHeroKind
+      element('death-recap').innerHTML = recapHtml(recapRows(hero.deathRecap, rivalKind), rivalKind)
+    }
+  }
   setHidden('follow', !hero)
   setHidden('quick-cast', !hero)
   refreshFollow()

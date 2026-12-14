@@ -68,8 +68,30 @@ type DamageIntent = {
   amount: number
   sourceSide: Side
   slowUntil?: number
+  /** What dealt it, for the death recap; see HurtEntry. */
+  source?: string
 }
 export type HeroDamageIntent = DamageIntent
+
+const HURT_WINDOW = 10 * TICK_RATE
+/** Adds a hit to the hero's recent-damage log, merging repeat hits from one source within a second. */
+function logHurt(state: GameState, hero: Hero, source: string, amount: number) {
+  const log = (hero.hurtLog ?? []).filter(entry => state.tick - entry.tick <= HURT_WINDOW)
+  const last = log.findLast(entry => entry.source === source)
+  if (last && state.tick - last.tick < TICK_RATE) last.amount = quantize(last.amount + amount)
+  else log.push({ source, amount: quantize(amount), tick: state.tick })
+  hero.hurtLog = log.slice(-24)
+}
+
+function deathRecap(state: GameState, hero: Hero) {
+  const totals = new Map<string, number>()
+  for (const entry of hero.hurtLog ?? []) {
+    if (state.tick - entry.tick > HURT_WINDOW) continue
+    totals.set(entry.source, (totals.get(entry.source) ?? 0) + entry.amount)
+  }
+  return [...totals].map(([source, amount]) => ({ source, amount: Math.round(amount), tick: state.tick }))
+    .sort((a, b) => b.amount - a.amount || a.source.localeCompare(b.source)).slice(0, 5)
+}
 
 type UnitHealIntent = { unit: Unit; amount: number }
 
@@ -298,7 +320,7 @@ function addUnitDamage(state: GameState, damage: DamageIntent[], attacker: Unit,
 
 function addHeroDamage(state: GameState, damage: DamageIntent[], attacker: Unit, target: Hero, scale = 1) {
   const amount = quantize(unitDamageAgainstHero(state, attacker) * scale)
-  if (amount > 0) damage.push({ target: { type: 'hero', hero: target }, amount, sourceSide: attacker.side })
+  if (amount > 0) damage.push({ target: { type: 'hero', hero: target }, amount, sourceSide: attacker.side, source: `unit:${attacker.kind}` })
 }
 
 function heroTargetForUnit(state: GameState, unit: Unit) {
@@ -450,6 +472,7 @@ function collectTurretActions(state: GameState, context: CombatContext, damage: 
         amount,
         sourceSide: side,
         slowUntil: target.type === 'unit' && turret.kind === 'frost' ? state.tick + FROST_SLOW_TICKS + (turret.tier - 1) * 5 : undefined,
+        source: `turret:${turret.kind}`,
       })
       if (turret.kind === 'mortar') {
         for (const splash of enemies) {
@@ -460,7 +483,7 @@ function collectTurretActions(state: GameState, context: CombatContext, damage: 
         const splashHero = liveEnemyHero(state, side)
         if (splashHero && (target.type !== 'hero' || splashHero !== target.hero)
           && pointDistance(splashHero.x, splashHero.z, centerX, centerZ) <= MORTAR_SPLASH_RADIUS + EPSILON) {
-          damage.push({ target: { type: 'hero', hero: splashHero }, amount: quantize(amount * MORTAR_SPLASH_DAMAGE), sourceSide: side })
+          damage.push({ target: { type: 'hero', hero: splashHero }, amount: quantize(amount * MORTAR_SPLASH_DAMAGE), sourceSide: side, source: `turret:${turret.kind}` })
         }
       }
       turret.strike = { x: centerX, z: centerZ, tick: state.tick }
@@ -484,7 +507,7 @@ function collectEffectActions(state: GameState, context: CombatContext, damage: 
       const gap = pointDistance(hero.x, hero.z, x, 0)
       if (gap <= BOMBARD_RADIUS + EPSILON) {
         const falloff = 1 - .45 * gap / BOMBARD_RADIUS
-        damage.push({ target: { type: 'hero', hero }, amount: quantize(BOMBARD_DAMAGE * falloff), sourceSide: effect.side })
+        damage.push({ target: { type: 'hero', hero }, amount: quantize(BOMBARD_DAMAGE * falloff), sourceSide: effect.side, source: 'bombard' })
       }
     }
     const bombardDamage = isEndgame(state.phase) ? ENDGAME_BOMBARD_STRUCTURE_DAMAGE : BOMBARD_STRUCTURE_DAMAGE
@@ -579,6 +602,7 @@ function resolveDamage(
       if (intent.slowUntil !== undefined) slowByUnit.set(intent.target.unit, Math.max(slowByUnit.get(intent.target.unit) ?? 0, intent.slowUntil))
     } else if (intent.target.type === 'hero') {
       addDamage(damageByHero, intent.target.hero, intent.sourceSide, intent.amount)
+      if (intent.source && intent.amount > 0 && intent.target.hero.hp > EPSILON) logHurt(state, intent.target.hero, intent.source, intent.amount)
     } else if (intent.target.type === 'warden') {
       damageToWarden.set(intent.sourceSide, (damageToWarden.get(intent.sourceSide) ?? 0) + intent.amount)
     } else if (intent.target.type === 'turret') {
@@ -647,6 +671,8 @@ function resolveDamage(
     hero.hp = 0
     const { bounty, shutdown, streak } = creditHeroKill(state, hero, victimLevel, damageByHero.get(hero), pendingKillXp)
     delete hero.streak
+    hero.deathRecap = deathRecap(state, hero)
+    delete hero.hurtLog
     hero.respawnAt = state.tick + heroRespawnTicks(victimLevel)
     hero.destination = { x: hero.x, z: hero.z }
     delete hero.pendingCast

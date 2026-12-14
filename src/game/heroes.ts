@@ -565,7 +565,7 @@ function castSkill(
   if (enemyHero) {
     if (spec.heroDamage !== undefined) {
       const amount = quantize(spec.heroDamage * scale)
-      if (amount > 0) damage.push({ target: { type: 'hero', hero: enemyHero }, amount, sourceSide: hero.side })
+      if (amount > 0) damage.push({ target: { type: 'hero', hero: enemyHero }, amount, sourceSide: hero.side, source: `skill:${skill}` })
     }
     if (spec.stun !== undefined) {
       statuses.push({ hero: enemyHero, stunUntil: state.tick + Math.max(1, Math.round(spec.stun * TICK_RATE)) })
@@ -697,7 +697,7 @@ function stepHeroZones(state: GameState) {
         const unitGap = nearestUnit ? pointDistance(nearestUnit, point) : Infinity
         const heroGap = enemyHero ? pointDistance(enemyHero, point) : Infinity
         if (enemyHero && (!nearestUnit || heroGap <= unitGap + EPSILON)) {
-          if (zone.heroDamage) damage.push({ target: { type: 'hero', hero: enemyHero }, amount: zone.heroDamage, sourceSide: zone.side })
+          if (zone.heroDamage) damage.push({ target: { type: 'hero', hero: enemyHero }, amount: zone.heroDamage, sourceSide: zone.side, source: `skill:${zone.skill}` })
         } else if (nearestUnit && zone.unitDamage) {
           damage.push({ target: { type: 'unit', unit: nearestUnit }, amount: zone.unitDamage, sourceSide: zone.side })
         }
@@ -709,7 +709,7 @@ function stepHeroZones(state: GameState) {
         }
         if (zone.heroDamage) {
           const enemyHero = enemyHeroInRadius(state, zone.side, point, zone.radius)
-          if (enemyHero) damage.push({ target: { type: 'hero', hero: enemyHero }, amount: zone.heroDamage, sourceSide: zone.side })
+          if (enemyHero) damage.push({ target: { type: 'hero', hero: enemyHero }, amount: zone.heroDamage, sourceSide: zone.side, source: `skill:${zone.skill}` })
         }
       }
     }
@@ -995,7 +995,7 @@ export function stepHeroes(state: GameState): void {
   const wardenHits = stepWarden(state)
   if (wardenHits.length) {
     // Neutral damage: credited to the victim's own side, so a Warden kill pays no bounty.
-    applyHeroDamage(state, wardenHits.map(hit => ({ target: { type: 'hero', hero: hit.hero }, amount: hit.amount, sourceSide: hit.hero.side })))
+    applyHeroDamage(state, wardenHits.map(hit => ({ target: { type: 'hero', hero: hit.hero }, amount: hit.amount, sourceSide: hit.hero.side, source: 'warden' })))
     if (state.winner !== null) return
   }
 
@@ -1099,7 +1099,7 @@ export function stepHeroes(state: GameState): void {
     }
     if (amount > 0) {
       if (target.type === 'unit') damage.push({ target: { type: 'unit', unit: target.unit }, amount, sourceSide: side })
-      else if (target.type === 'hero') damage.push({ target: { type: 'hero', hero: target.hero }, amount, sourceSide: side })
+      else if (target.type === 'hero') damage.push({ target: { type: 'hero', hero: target.hero }, amount, sourceSide: side, source: 'basic' })
       else if (target.type === 'warden') damage.push({ target: { type: 'warden' }, amount, sourceSide: side })
       else damage.push({ target, amount, sourceSide: side })
     }

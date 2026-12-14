@@ -1076,3 +1076,18 @@ body:has(.scoreboard:not([hidden])) :is(.announcer, .respawn) { visibility: hidd
 .buff { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px 4px 6px; border-radius: 999px; font: 700 10px/1 var(--mono); letter-spacing: .04em; background: #1b1526e8; border: 1px solid #9d7bff88; color: #dccbff; box-shadow: 0 0 14px #9d7bff44; }
 .buff svg { width: 12px; height: 12px; }
 .buff-enemy { border-color: #ff8a6b88; color: #ffc3b0; background: #2a1814e8; box-shadow: 0 0 14px #ff7a5c33; }
+
+/* Death recap under the respawn timer: who brought the hero down, by damage share. */
+.death-recap { display: grid; justify-items: center; gap: 6px; margin-top: 8px; min-width: 260px; }
+.death-recap:empty { display: none; }
+.recap-headline { margin: 0; font: 700 12px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: #ffb59c; text-shadow: 0 1px 4px #000; }
+.death-recap ul { display: grid; gap: 4px; width: 100%; margin: 0; padding: 8px 10px; list-style: none; border-radius: 10px; background: #140f0dd9; border: 1px solid #ffffff14; }
+.death-recap li { display: grid; grid-template-columns: 9.5em 1fr 3em; align-items: center; gap: 8px; font: 600 11px/1.2 var(--mono); color: #eadfcd; }
+.death-recap li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.death-recap li i { height: 6px; border-radius: 3px; background: linear-gradient(90deg, currentColor var(--share), #ffffff14 var(--share)); }
+.death-recap li b { text-align: right; font: 700 12px/1 var(--mono); }
+.death-recap li.recap-hero { color: #ff8f73; }
+.death-recap li.recap-army { color: #f2c46e; }
+.death-recap li.recap-turret { color: #e0a85a; }
+.death-recap li.recap-neutral { color: #b99aff; }
+.death-recap li span, .death-recap li b { color: #eadfcd; }

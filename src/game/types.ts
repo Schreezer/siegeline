@@ -75,7 +75,13 @@ export interface Hero extends HeroPoint {
   gear?: HeroGearRanks
   /** Hero kills since this hero last died. */
   streak?: number
+  /** Recent damage taken by source, for the death recap (last ~10s). */
+  hurtLog?: HurtEntry[]
+  /** What brought the hero down, biggest first; kept until the next death. */
+  deathRecap?: HurtEntry[]
 }
+/** source: 'basic' | 'skill:N' | 'unit:kind' | 'turret:kind' | 'bombard' | 'warden'. */
+export interface HurtEntry { source: string; amount: number; tick: number }
 export type Composition = Partial<Record<UnitKind, number>>
 export type Purchase =
   | { kind: 'upgrade'; upgrade: Upgrade }

@@ -16,7 +16,7 @@ export interface HeroWindupView extends HeroPoint {
   length?: number
   width?: number
 }
-export interface HeroView extends Omit<Hero, 'pendingCast' | 'focus'> {
+export interface HeroView extends Omit<Hero, 'pendingCast' | 'focus' | 'hurtLog'> {
   focusPoint?: HeroPoint
   recalling?: boolean
   windup?: HeroWindupView
@@ -151,7 +151,7 @@ export function matchView(state: GameState, side: Side, options: { reveal?: bool
     const shielded = isHeroShielded(unit, state.tick)
     const taunting = isHeroTaunting(unit, state.tick)
     if (id === side) {
-      const { pendingCast: _pendingCast, focus: _focus, ...ownHero } = unit
+      const { pendingCast: _pendingCast, focus: _focus, hurtLog: _hurtLog, ...ownHero } = unit
       const fp = focusPoint(unit)
       const windup = buildWindup(unit, true)
       return {
