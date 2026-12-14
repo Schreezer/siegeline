@@ -811,3 +811,39 @@ p, h1, h2 { margin: 0; }
 }
 /* The result screen owns the battlefield: in-match HUD pieces step aside. */
 .field:has(.result:not([hidden])) :is(.hero-hud, .minimap, .field-top, .announcer, .target-hint, .phone-rail) { display: none; }
+
+/* Hero select in the lobby. */
+.hero-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 212px)); gap: 8px; justify-content: center; margin-top: 12px; }
+.hero-cards[hidden] { display: none; }
+.hero-card {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  gap: 6px 9px;
+  align-items: center;
+  padding: 8px;
+  color: var(--ink);
+  text-align: left;
+  border: 1px solid #e6ba7d40;
+  border-radius: 12px;
+  background: linear-gradient(160deg, #2a221ae6, #16120fe6);
+  box-shadow: 0 6px 20px #0008;
+  cursor: pointer;
+  transition: transform .14s, border-color .14s, box-shadow .14s;
+}
+.hero-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--hero-glow) 55%, transparent); }
+.hero-card[aria-checked="true"] {
+  border-color: var(--hero-glow);
+  box-shadow: 0 0 0 1px var(--hero-glow), 0 0 26px color-mix(in srgb, var(--hero-glow) 35%, transparent), 0 6px 20px #0008;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--hero-glow) 16%, #2a221a), #16120fe6);
+}
+.hero-card-crest { grid-row: 1 / 3; width: 44px; height: 44px; border-radius: 50%; overflow: hidden; border: 2px solid color-mix(in srgb, var(--hero-glow) 60%, transparent); }
+.hero-card-crest svg, .hero-card-skills svg { display: block; width: 100%; height: 100%; }
+.hero-card-text { display: grid; min-width: 0; }
+.hero-card-text strong { font: 650 13px/1.15 var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hero-card-text small { color: color-mix(in srgb, var(--hero-glow) 75%, #fff); font: 600 9px/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+.hero-card-skills { display: flex; gap: 3px; }
+.hero-card-skills i { width: 22px; height: 22px; border-radius: 5px; overflow: hidden; border: 1px solid #00000080; }
+/* The dropdown stays for keyboard users and narrow screens; the cards replace it where they fit. */
+@media (min-width: 820px) and (min-height: 600px) { #hero-picker { display: none; } }
+@media (max-width: 819px), (max-height: 599px) { .hero-cards { display: none; } }

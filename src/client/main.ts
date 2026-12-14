@@ -39,6 +39,7 @@ import './announcer.css'
 import { collectAnnouncements, freshAnnouncerMemory, type Announcement } from './announcements.js'
 import { createAnnouncer } from './announcer.js'
 import { freshMatchRecord, keepChart, recordView, resultRows } from './match-stats.js'
+import { heroColor, heroCrest, skillIcon } from './skill-icons.js'
 
 const root = document.querySelector<HTMLElement>('#app')!
 const crest = '<span class="crest" aria-hidden="true"><i></i><i></i><i></i></span>'
@@ -149,6 +150,7 @@ root.innerHTML = `
                 </select>
               </div>
             </div>
+            <div class="hero-cards" id="hero-cards" role="radiogroup" aria-label="Choose hero" hidden></div>
             <p class="training-nudge" id="training-nudge" hidden>New here? <button type="button" id="training-nudge-start">Start with Training</button></p>
             <p id="lobby-info" class="lobby-info" role="status"></p>
             <p class="landscape-note" id="landscape-note">Best played in landscape — turn your phone sideways.</p>
@@ -462,7 +464,7 @@ function setWaiting(active: boolean, message = '') {
   if (!message && hosted && !unlocked && !active && !inviting) message = LOCKED_MESSAGE
   setHidden('difficulty-option', inviting)
   setHidden('heroes-option', inviting)
-  setHidden('hero-picker', inviting ? !inviteHeroMode : !heroesOn())
+  showHeroPicker(inviting ? inviteHeroMode : heroesOn())
   setHidden('waiting-actions', !active)
   setHidden('copy-invite', !(active && ownRoom))
   if (active || inviting) setHidden('training-nudge', true)
@@ -865,6 +867,30 @@ function selectedDifficulty() {
   return isDifficulty(level) ? level : DEFAULT_DIFFICULTY
 }
 const heroesOn = () => element<HTMLInputElement>('heroes-enabled').checked
+// The hero select: one card per class with its crest and skills, kept in step with the #hero-class select.
+function buildHeroCards() {
+  const host = element('hero-cards')
+  const select = element<HTMLSelectElement>('hero-class')
+  host.innerHTML = HERO_KINDS.map(kind => `<button type="button" role="radio" class="hero-card" data-kind="${kind}" aria-checked="false" style="--hero-glow:${heroColor(kind).glow}">
+      <span class="hero-card-crest">${heroCrest(kind)}</span>
+      <span class="hero-card-text"><strong>${HERO[kind].name}</strong><small>${heroClasses[kind]}</small></span>
+      <span class="hero-card-skills">${HERO[kind].skills.map((skill, index) => `<i title="${'QWER'[index]} · ${skill.name}">${skillIcon(kind, index as 0 | 1 | 2 | 3)}</i>`).join('')}</span>
+    </button>`).join('')
+  const refresh = () => host.querySelectorAll<HTMLElement>('.hero-card').forEach(card => card.setAttribute('aria-checked', String(card.dataset.kind === select.value)))
+  host.addEventListener('click', event => {
+    const card = (event.target as HTMLElement).closest<HTMLElement>('.hero-card')
+    if (!card?.dataset.kind) return
+    select.value = card.dataset.kind
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    refresh()
+  })
+  select.addEventListener('change', refresh)
+  refresh()
+}
+function showHeroPicker(show: boolean) {
+  setHidden('hero-picker', !show)
+  setHidden('hero-cards', !show)
+}
 function chosenHero() {
   const value = element<HTMLSelectElement>('hero-class').value
   return isHeroKind(value) ? value : 'vanguard'
@@ -1237,7 +1263,8 @@ onClick('quick', () => {
   setWaiting(true, 'Looking for a rival…')
   connection.send({ type: 'quick', ...lobbyOptions() })
 })
-element('heroes-enabled').addEventListener('change', () => setHidden('hero-picker', !heroesOn()))
+buildHeroCards()
+element('heroes-enabled').addEventListener('change', () => showHeroPicker(heroesOn()))
 onClick('join-invite', () => {
   if (!unlocked && guestRoom !== roomParameter) return
   phoneFullscreen()
