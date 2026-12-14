@@ -13,7 +13,7 @@ function view(events: Partial<GameEvent>[], options: { side?: Side; tick?: numbe
   const enemy = keep(options.enemy ?? 1000, options.enemyVisible ?? true)
   return {
     side,
-    heroes: undefined,
+    heroes: null,
     tick: options.tick ?? 100,
     winner: null,
     keeps: (side === 0 ? [own, enemy] : [enemy, own]) as MatchView['keeps'],

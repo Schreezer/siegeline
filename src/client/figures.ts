@@ -52,6 +52,67 @@ const base = (() => {
   return mergeGeometries(parts)
 })()
 
+// Kenney's palette paints the figures' cloth copper and salmon, which reads as Ember on both sides, and
+// the archer's hood green, which reads as Verdant. Each side gets its own copy of the 16×16-swatch
+// palette with the cloth swatches repainted in its colour, keeping each swatch's shading gradient.
+// Cells are [column, first row, last row] of the swatch grid, found from the models' UVs.
+const TEAM_SWATCHES: Record<FigureName, readonly [Cells, Cells]> = {
+  knight: [[[3, 12, 15, 168, .55]], []],
+  'orc-raider': [[], [[1, 8, 11, 8, .7]]],
+  archer: [[[15, 12, 15, 168, .55], [3, 12, 15, 150, .5]], [[3, 12, 15, 6, .72], [15, 12, 15, 14, .7]]],
+}
+type Cells = readonly (readonly [column: number, top: number, bottom: number, hue: number, saturation: number])[]
+const teamMaterials = new Map<string, T.Material>()
+function rgb(h: number, s: number, v: number) {
+  const f = (n: number) => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)) }
+  return [f(5), f(3), f(1)]
+}
+function teamPalette(image: { width: number; height: number } & CanvasImageSource, cells: Cells) {
+  const canvas = document.createElement('canvas')
+  canvas.width = image.width
+  canvas.height = image.height
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) return null
+  context.drawImage(image, 0, 0)
+  const size = canvas.width / 16
+  for (const [column, top, bottom, hue, saturation] of cells) {
+    const pixels = context.getImageData(column * size, top * size, size, (bottom - top + 1) * size)
+    const data = pixels.data
+    for (let index = 0; index < data.length; index += 4) {
+      const value = Math.max(data[index], data[index + 1], data[index + 2]) / 255
+      const [r, g, b] = rgb(hue, saturation, value * .92)
+      data[index] = r * 255
+      data[index + 1] = g * 255
+      data[index + 2] = b * 255
+    }
+    context.putImageData(pixels, column * size, top * size)
+  }
+  return canvas
+}
+function teamMaterial(name: FigureName, side: Side, original: T.Material) {
+  const key = `${name}:${side}:${original.uuid}`
+  const cached = teamMaterials.get(key)
+  if (cached) return cached
+  const source = original as T.MeshStandardMaterial
+  const image = source.map?.image as ({ width: number; height: number } & CanvasImageSource) | undefined
+  const cells = TEAM_SWATCHES[name][side]
+  const canvas = image && cells.length && typeof document !== 'undefined' ? teamPalette(image, cells) : null
+  let material: T.Material = original
+  if (canvas && source.map) {
+    const texture = new T.CanvasTexture(canvas)
+    texture.flipY = source.map.flipY
+    texture.colorSpace = source.map.colorSpace
+    texture.magFilter = source.map.magFilter
+    texture.minFilter = source.map.minFilter
+    texture.wrapS = source.map.wrapS
+    texture.wrapT = source.map.wrapT
+    material = source.clone()
+    ;(material as T.MeshStandardMaterial).map = texture
+  }
+  teamMaterials.set(key, material)
+  return material
+}
+
 export async function loadFigures() {
   const base = import.meta.env.BASE_URL
   await Promise.allSettled([
@@ -61,7 +122,8 @@ export async function loadFigures() {
 }
 export function createFigure(kind: UnitKind, side: Side): Figure | null {
   if (kind !== 'footman' && kind !== 'archer' && kind !== 'shieldbearer') return null
-  const source = models.get(kind === 'archer' ? 'archer' : side === 0 ? 'knight' : 'orc-raider')
+  const name: FigureName = kind === 'archer' ? 'archer' : side === 0 ? 'knight' : 'orc-raider'
+  const source = models.get(name)
   if (!source) return null
   const model = new T.Group()
   const figure = clone(source.scene)
@@ -81,7 +143,10 @@ export function createFigure(kind: UnitKind, side: Side): Figure | null {
   tabard.castShadow = false
   model.add(tabard)
   figure.traverse(child => {
-    if ((child as T.Mesh).isMesh) child.castShadow = false
+    const mesh = child as T.Mesh
+    if (!mesh.isMesh) return
+    mesh.castShadow = false
+    if (!Array.isArray(mesh.material)) mesh.material = teamMaterial(name, side, mesh.material)
   })
   const item = gear.get(kind === 'archer' ? 'bow' : kind === 'shieldbearer' ? 'shield-round' : 'sword')?.clone()
   if (item) {
