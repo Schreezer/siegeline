@@ -35,6 +35,9 @@ import { browserVoiceRecognitionFactory, voiceRecognitionSupported } from './voi
 import './style.css'
 import './phone.css'
 import './desktop.css'
+import './announcer.css'
+import { collectAnnouncements, freshAnnouncerMemory, type Announcement } from './announcements.js'
+import { createAnnouncer } from './announcer.js'
 
 const root = document.querySelector<HTMLElement>('#app')!
 const crest = '<span class="crest" aria-hidden="true"><i></i><i></i><i></i></span>'
@@ -255,6 +258,7 @@ let toastTimer = 0
 let lastFeed = ''
 let lastTurretToast = -1
 let keepAlertFired = 100
+let announcerMemory = freshAnnouncerMemory()
 const lastSeenKeep: ({ percent: number; at: string } | null)[] = [null, null]
 let scoutPending = false
 let lastUpdateSeconds = -1
@@ -291,6 +295,10 @@ const arena = createArena(element('field'), ({ x, slot }) => {
   }
   setAim(null)
 }, { move: moveHero, cast: castHero, frame: driveArrowMovement })
+const announcer = createAnnouncer(element('field'), playAnnouncementCue)
+function playAnnouncementCue(announcement: Announcement) {
+  sound.play(announcement.tone === 'enemy' ? 'low-keep' : announcement.tone === 'neutral' ? 'wave-horn' : 'level-up')
+}
 const minimap = createMinimap(element<HTMLButtonElement>('minimap'), point => arena.focus(point))
 const heroHud = createHeroHud(element('hero-hud'), selectHeroSkill, recallHero)
 const planner = createPlanner(element<HTMLDialogElement>('planner'), send)
@@ -715,7 +723,8 @@ function announceLosses(view: MatchView) {
     if (message) toast(message)
   }
   const own = view.keeps[view.side]
-  const level = view.winner === null ? keepAlertLevel(own.hp, own.maxHp, keepAlertFired) : null
+  // Outside training the announcer calls the Keep alerts out in the middle of the screen.
+  const level = view.winner === null && training.active() ? keepAlertLevel(own.hp, own.maxHp, keepAlertFired) : null
   if (level !== null) {
     keepAlertFired = level
     toast(`Your Keep is under attack — ${level}% left`)
@@ -818,6 +827,7 @@ function render(view: MatchView) {
   combatAudio.update(view, arena.viewport().x)
   updateFeed(view)
   announceLosses(view)
+  if (!training.active()) announcer.announce(collectAnnouncements(view, announcerMemory))
   if (view.winner !== null && !resultShown && gameStatus.mode !== 'lobby' && !training.active()) {
     resultShown = true
     const won = view.winner === view.side
@@ -1000,6 +1010,8 @@ function resetDisplay() {
   setHidden('scout-line', true)
   lastTurretToast = -1
   keepAlertFired = 100
+  announcerMemory = freshAnnouncerMemory()
+  announcer.reset()
   lastSeenKeep.fill(null)
   clearArrowMovement(false)
   localPaused = false
