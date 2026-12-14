@@ -33,6 +33,7 @@ On a desktop or tablet window at least 1100×640, the battlefield fills the scre
 - **Announcer.** Big moments get a banner and a spoken line: first blood, heroes slain, turrets falling, the first wave, the Warden waking and being claimed, killing sprees, rampages and shutdowns, late game, overtime, sudden death, and either Keep crossing 75, 50 and 25%. The voice is AI-generated (see [CREDITS.md](CREDITS.md)).
 - **Hold Tab** for a scoreboard: your Keep, doctrine, upgrades and turrets against whatever your scouts have seen of the rival's.
 - **Settings** sets master, effects, announcer and music volume, graphics quality (Auto, High or Low, applied on the next load), damage numbers, screen shake and quick cast. Hover a skill, unit card or ability for its stats.
+- **Ranked ladder.** Finished matches move you through Iron, Bronze, Silver, Gold, Platinum and Diamond, four divisions each, 100 LP a division. Beating a stronger AI pays more LP and losing to it costs less; once you outrank a bot, beating it is worth little. Your rank shows in the lobby and the LP swing on the result screen. It is stored in this browser.
 - **After the match**, a report compares both sides (Keep damage, turrets, kills, troops, heroes) and charts both Keeps' health over time, marking turret falls, hero kills and Warden claims.
 
 - **Army** changes the draft for the next wave. The first wave leaves at eight seconds, with a new wave every 15 seconds after that. Each unit occupies slots and costs gold at deployment.

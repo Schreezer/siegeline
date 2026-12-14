@@ -1124,3 +1124,20 @@ body:has(.scoreboard:not([hidden])) :is(.announcer, .respawn) { visibility: hidd
 .skill-pips b { width: 6px; height: 3px; border-radius: 1px; background: #ffffff2a; box-shadow: 0 0 0 1px #0006; }
 .skill-pips b.on { background: #ffd770; }
 .hero-skills button.locked .skill-pips { display: none; }
+
+/* Ranked ladder: the result card's LP line and the lobby record's rank. */
+.result-rank { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; margin: 10px 0 4px; padding: 8px 12px; border-radius: 10px; background: #ffffff0a; border: 1px solid #ffffff14; }
+.result-rank[hidden] { display: none; }
+.result-rank .rank-label { display: block; font: 700 12px/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: #f1e3cb; }
+.rank-bar { display: block; height: 5px; margin-top: 5px; border-radius: 3px; background: #ffffff1a; overflow: hidden; }
+.rank-bar i { display: block; height: 100%; background: linear-gradient(90deg, #e7b860, #ffe29a); animation: rank-fill .9s ease-out; }
+@keyframes rank-fill { from { width: 0; } }
+.rank-change { font: 800 16px/1 var(--mono); }
+.rank-change.is-up { color: var(--mint); }
+.rank-change.is-down { color: var(--ember); }
+.rank-change.is-even { color: var(--muted); }
+.rank-promoted, .rank-demoted { grid-column: 1 / -1; justify-self: center; font: 700 11px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+.rank-promoted { color: #ffe29a; text-shadow: 0 0 10px #e7b86088; }
+.rank-demoted { color: #ffb59c; }
+.record-rank { display: inline-flex; align-items: center; gap: 6px; }
+.record-rank b { color: #f1e3cb; }

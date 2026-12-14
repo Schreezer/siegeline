@@ -23,6 +23,7 @@ import { createConfirm } from './confirm.js'
 import { createConsole } from './console.js'
 import { heroAimPreview } from './hero-effects.js'
 import { createHeroHud } from './hero-hud.js'
+import { applyRankResult, rankEmblem, rankFor, readRank, type RankResult } from './rank.js'
 import { displayFlag, graphicsSetting, setDisplayFlag, setGraphicsSetting, type GraphicsSetting } from './display-settings.js'
 import { recapHtml, recapRows } from './death-recap.js'
 import { endMessage, formatFeedEvent, keepAlertLevel, turretFallToast } from './hero-readability.js'
@@ -179,6 +180,7 @@ root.innerHTML = `
             <div><dt>Keep damage rival dealt</dt><dd id="result-enemy-damage"></dd></div>
           </dl>
           <div class="result-stats" id="result-stats" hidden></div>
+          <div class="result-rank" id="result-rank" hidden></div>
           <div class="lobby-actions"><button class="primary" id="return" type="button">Back to lobby</button>
           <button class="secondary" id="review-field" type="button">Review battlefield</button></div></div>
         </section>
@@ -1036,7 +1038,7 @@ function render(view: MatchView) {
     }
     renderResultStats(view)
     announcer.reset()
-    addHistory({
+    const entry: MatchEntry = {
       at: Date.now(),
       result: view.winner === 'draw' ? 'draw' : won ? 'victory' : 'defeat',
       mode: gameStatus.mode === 'online' ? 'online' : 'ai',
@@ -1045,7 +1047,9 @@ function render(view: MatchView) {
       seconds: second,
       keepDamage: Math.round(keepDamageDealt(view, view.side)),
       turrets: view.players[view.side].stats?.turretKills ?? 0,
-    })
+    }
+    addHistory(entry)
+    showRankResult(applyRankResult(entry))
     element('result').dataset.outcome = view.winner === 'draw' ? 'draw' : won ? 'victory' : 'defeat'
     setHidden('result', false)
     sound.play(won ? 'victory' : 'defeat')
@@ -1107,11 +1111,24 @@ function refreshRecord() {
   const level = selectedDifficulty()
   const vs = summarize(entries, entry => entry.mode === 'ai' && entry.difficulty === level)
   const streak = summarize(entries).streak
-  host.innerHTML = `<span>vs ${DIFFICULTY_LABELS[level].split(' · ')[0]} <b>${vs.wins}–${vs.losses}</b></span>
+  const ladder = readRank()
+  const rank = rankFor(ladder.points)
+  host.innerHTML = `${ladder.games ? `<span class="record-rank" title="Ranked ladder against the AI: wins against stronger bots pay more">${rankEmblem(rank, 22)}<b>${rank.label}</b> ${rank.lp} LP</span>` : ''}<span>vs ${DIFFICULTY_LABELS[level].split(' · ')[0]} <b>${vs.wins}–${vs.losses}</b></span>
     ${streak && streak.count > 1 && streak.result !== 'draw' ? `<span class="record-streak is-${streak.result}">${streak.count} ${streak.result === 'victory' ? 'wins' : 'losses'} in a row</span>` : ''}
     <span class="record-recent" aria-label="Recent results">${entries.slice(0, 8).map(entry => `<i class="is-${entry.result}" title="${new Date(entry.at).toLocaleString()} · ${historyLabel(entry)}">${RESULT_MARK[entry.result]}</i>`).join('')}</span>
     <button type="button" id="open-history" class="link-button">History</button>`
   setHidden('lobby-record', false)
+}
+/** The result card's ladder line: emblem, rank, the LP swing and a bar that fills to the new LP. */
+function showRankResult(result: RankResult) {
+  const host = element('result-rank')
+  const sign = result.change > 0 ? '+' : result.change < 0 ? '−' : '±'
+  const note = result.promoted ? `<strong class="rank-promoted">Promoted to ${result.after.label}</strong>`
+    : result.demoted ? `<strong class="rank-demoted">Demoted to ${result.after.label}</strong>` : ''
+  host.innerHTML = `${rankEmblem(result.after, 34)}<div><span class="rank-label">${result.after.label} · ${result.after.lp} LP</span>
+    <span class="rank-bar"><i style="width:${result.after.lp}%"></i></span></div>
+    <b class="rank-change is-${result.change > 0 ? 'up' : result.change < 0 ? 'down' : 'even'}">${sign}${Math.abs(result.change)} LP</b>${note}`
+  host.hidden = false
 }
 function historyLabel(entry: MatchEntry) {
   const against = entry.mode === 'online' ? 'Online rival' : entry.difficulty ? DIFFICULTY_LABELS[entry.difficulty].split(' · ')[0] : 'AI'
@@ -1340,6 +1357,9 @@ function resetDisplay() {
   announcer.reset()
   matchRecord = freshMatchRecord()
   setHidden('result-stats', true)
+  setHidden('result-rank', true)
+  lastRecapKey = ''
+  lastBuffs = ''
   lastSeenKeep.fill(null)
   clearArrowMovement(false)
   localPaused = false
