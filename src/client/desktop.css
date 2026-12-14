@@ -439,6 +439,25 @@
     & .result h2 { font-size: clamp(64px, 9vw, 128px); }
   }
 
+  /* Narrower desktop windows: a slimmer right column and hero panel, icon-only abilities. */
+  @media (max-width: 1399px) {
+    :root:not([data-phone]) #app.in-match {
+      --side-w: 252px;
+      --left-w: 228px;
+      &.has-hero { --hero-w: calc(282px + var(--hud-gap)); }
+      & .hero-hud { width: 282px; padding: 8px; }
+      & .hero-skills { grid-template-columns: repeat(4, 56px); }
+      & .hero-skills button { height: 56px; }
+      & .slc-abilityname { display: none; }
+      & .slc-ability { min-width: 0; padding: 0 8px; }
+      & .slc-posture button { min-width: 50px; }
+      & .faction strong { font-size: 14px; }
+      & .match-header { column-gap: 10px; padding-inline: 12px; }
+      & .field-control { padding: 7px 7px; font-size: 9px; letter-spacing: .02em; }
+      & .camera-controls { gap: 3px; }
+    }
+  }
+
   /* Short desktop windows: a slimmer console. */
   @media (max-height: 820px) {
     :root:not([data-phone]) #app.in-match {
