@@ -29,7 +29,9 @@ const MIN_COUNT: Partial<Record<UnitKind, number>> = { footman: 1 }
 
 export function waveBudget({ income, gold, phase }: Pick<WaveContext, 'income' | 'gold' | 'phase'>) {
   const sustainable = Math.max(0, income) * waveTicks(phase) / TICK_RATE
-  return sustainable + Math.min(Math.max(0, gold), sustainable) * .5
+  // Banked gold only stretches the wave once a full wave's worth is already in hand, so a wave
+  // suggested right after a purchase does not deploy short.
+  return sustainable + Math.min(Math.max(0, gold - sustainable), sustainable) * .5
 }
 
 function removeOne(composition: Composition, kind: UnitKind) {

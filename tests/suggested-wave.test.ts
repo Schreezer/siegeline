@@ -55,6 +55,8 @@ test('suggested wave honours doctrine discounts and overtime costs', () => {
   const overtime = suggestWave({ ...base, keep: 1, phase: 'overtime' })
   assert.ok(compositionCost(overtime, null, 'overtime') < 84)
   assert.equal(waveBudget({ income: 9, gold: 0, phase: 'overtime' }), 90)
+  assert.equal(waveBudget({ income: 9, gold: 135, phase: 'opening' }), 135)
+  assert.equal(waveBudget({ income: 9, gold: 1000, phase: 'opening' }), 202.5)
 })
 
 test('suggested wave is deterministic and labelled', () => {
