@@ -12,7 +12,7 @@ import { scoutReport } from '../game/scout.js'
 import { applyCommand, createGame, heldWaveCount, stepGame } from '../game/sim.js'
 import { createLessonGame } from '../game/training.js'
 import type { Lesson } from '../game/training.js'
-import { HERO_KINDS, type Ability, type Command, type GameState, type HeroPoint, type HeroSkill, type Personality } from '../game/types.js'
+import { HERO_KINDS, type Ability, type Command, type GameState, type HeroPoint, type HeroSkill, type Personality, type GameEvent } from '../game/types.js'
 import { isHeroKind } from '../game/validate.js'
 import { createArena } from './arena.js'
 import { createCombatAudio } from './combat-audio.js'
@@ -279,6 +279,7 @@ let nextKeyMoveAt = 0
 let keySteeringHero = false
 let resultShown = false
 let versusShown = false
+let goldSeen: { gold: number; tick: number } | null = null
 let versusTimer = 0
 let toastTimer = 0
 let lastFeed = ''
@@ -712,8 +713,26 @@ function refreshSound() {
   text('music', music ? 'Music on' : 'Music off')
   element('music').setAttribute('aria-pressed', String(music))
 }
+const feedSvg = (body: string) => `<svg viewBox="0 0 48 48" fill="currentColor">${body}</svg>`
+const FEED_ICONS: Partial<Record<GameEvent['kind'], string>> = {
+  wave: feedSvg('<path d="M8 30c10-2 20-10 26-20l4 3c-2 12-10 22-24 26z"/><circle cx="11" cy="34" r="5"/>'),
+  release: feedSvg('<path d="M10 24h22M24 12l12 12-12 12" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>'),
+  turretDown: feedSvg('<path d="M14 40h20l-2-18H16z"/><path d="M13 22h22v-8h-4v4h-4v-4h-6v4h-4v-4h-4z"/>'),
+  rebuild: feedSvg('<path d="M30 6l8 8-5 5-3-3-16 16 3 3-5 5-8-8 5-5 3 3 16-16-3-3z"/>'),
+  upgrade: feedSvg('<path d="M24 6l14 14h-9v18H19V20h-9z"/>'),
+  ability: feedSvg('<path d="M26 4L10 28h12l-4 16 20-26H26z"/>'),
+  heroSkill: feedSvg('<path d="M24 4l5.6 13.6L44 18.6l-11 9.4 3.4 14.4L24 34.6l-12.4 7.8L15 28 4 18.6l14.4-1z"/>'),
+  heroDown: feedSvg('<path d="M24 6c-9 0-15 6-15 14 0 5 2 8 5 10v6h20v-6c3-2 5-5 5-10 0-8-6-14-15-14z"/><circle cx="18" cy="21" r="4" fill="#120d0b"/><circle cx="30" cy="21" r="4" fill="#120d0b"/>'),
+  heroRespawn: feedSvg('<path d="M36 18a14 14 0 1 0 2 12" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/><path d="M38 6v13H25z"/>'),
+  heroRecall: feedSvg('<path d="M36 18a14 14 0 1 0 2 12" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/><path d="M38 6v13H25z"/>'),
+  heroLevel: feedSvg('<path d="M24 6l14 14h-9v18H19V20h-9z"/>'),
+  phase: feedSvg('<circle cx="24" cy="24" r="16" fill="none" stroke="currentColor" stroke-width="4"/><path d="M24 14v11l7 5" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>'),
+  victory: feedSvg('<path d="M7 36l-2-22 10 9 9-15 9 15 10-9-2 22z"/>'),
+  starved: feedSvg('<circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" stroke-width="4"/><path d="M14 34L34 14" stroke="currentColor" stroke-width="4"/>'),
+}
 function updateFeed(view: MatchView) {
-  const events = view.events.filter(event => event.kind !== 'impact' && event.kind !== 'orders'
+  // Skill casts show on the battlefield; in the feed they would bury turrets, kills and waves.
+  const events = view.events.filter(event => event.kind !== 'impact' && event.kind !== 'orders' && event.kind !== 'heroSkill'
     && (event.kind !== 'wave' || event.side === view.side)
     && (event.kind !== 'heroLevel' || event.side === view.side)).slice(-5).reverse()
   const key = events.map(event => event.id).join(',')
@@ -724,10 +743,14 @@ function updateFeed(view: MatchView) {
     const time = document.createElement('time')
     time.textContent = mmss(Math.floor(event.tick / TICK_RATE))
     const label = document.createElement('span')
+    const icon = document.createElement('i')
+    icon.className = `feed-icon feed-${event.kind}`
+    icon.setAttribute('aria-hidden', 'true')
+    icon.innerHTML = FEED_ICONS[event.kind] ?? ''
     const formatted = formatFeedEvent(event, view)
     label.textContent = formatted.text
     if (formatted.tone !== 'normal') item.className = formatted.tone
-    item.append(time, label)
+    item.append(time, icon, label)
     return item
   })
   if (!items.length) {
@@ -842,6 +865,12 @@ function render(view: MatchView) {
     gold: view.own.gold,
   })
   text('gold', String(Math.floor(view.own.gold)))
+  // Gold beyond the steady income is a bounty (a turret or a hero): it pops up by the treasury.
+  if (goldSeen && view.tick > goldSeen.tick && view.tick - goldSeen.tick < 3 * TICK_RATE) {
+    const bonus = view.own.gold - goldSeen.gold - income * (view.tick - goldSeen.tick) / TICK_RATE
+    if (bonus >= 20 && view.winner === null) popGold(Math.round(bonus))
+  }
+  goldSeen = { gold: view.own.gold, tick: view.tick }
   text('income', treasury.summary)
   element('treasury').classList.toggle('is-short', treasury.shortfall > 0)
   element('treasury').title = treasury.warning ?? (treasury.upkeep ? UPKEEP_HINT : 'Net income, and the cost of the drafted wave.')
@@ -906,6 +935,14 @@ function showVersus(view: MatchView) {
     host.classList.add('leaving')
     versusTimer = window.setTimeout(() => setHidden('versus', true), 500)
   }, 2600)
+}
+function popGold(amount: number) {
+  const pop = document.createElement('span')
+  pop.className = 'gold-pop'
+  pop.textContent = `+${amount}`
+  element('treasury').append(pop)
+  pop.addEventListener('animationend', () => pop.remove())
+  sound.play('upgrade')
 }
 function renderResultStats(view: MatchView) {
   recordView(matchRecord, view)
@@ -1121,6 +1158,7 @@ function resetDisplay() {
   lastCastAim = null
   resultShown = false
   versusShown = false
+  goldSeen = null
   window.clearTimeout(versusTimer)
   setHidden('versus', true)
   setHidden('result', true)
