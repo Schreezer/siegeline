@@ -585,6 +585,28 @@ function focusTargetNear(view: MatchView, point: HeroPoint): HeroPoint | undefin
     .sort((a, b) => Math.hypot(a.x - point.x, a.z - point.z) - Math.hypot(b.x - point.x, b.z - point.z) || a.id - b.id)[0]
   return unit ? { x: unit.x, z: unit.z } : undefined
 }
+// Desktop HUD: the General folds down to its header and latest reply until opened. Enter opens it
+// and puts the cursor in the order box, the way a chat line opens in other games; Escape folds it.
+function setGeneralOpen(open: boolean) {
+  root.classList.toggle('general-open', open)
+  const box = document.querySelector<HTMLTextAreaElement>('.slc-aiform textarea')
+  if (open) box?.focus()
+  else if (box && document.activeElement === box) box.blur()
+}
+document.querySelector('.slc-aihead')?.addEventListener('click', event => {
+  if ((event.target as HTMLElement).closest('.slc-close') || phone.mode() !== null || !battleHud.matches) return
+  setGeneralOpen(!root.classList.contains('general-open'))
+})
+window.addEventListener('keydown', event => {
+  if (gameStatus.mode === 'lobby' || !ai.enabled || phone.mode() !== null || !battleHud.matches) return
+  const box = document.querySelector<HTMLTextAreaElement>('.slc-aiform textarea')
+  if (event.key === 'Escape' && document.activeElement === box) { setGeneralOpen(false); return }
+  if (event.key !== 'Enter' || event.repeat || isTextControl(event.target) || document.querySelector('dialog[open]')) return
+  // Enter on a focused button or select keeps its usual meaning.
+  if ((event.target as HTMLElement).closest?.('button, select, a')) return
+  event.preventDefault()
+  setGeneralOpen(true)
+})
 // The cursor turns into a sword over an enemy the hero would attack on right-click.
 let cursorFrame = 0
 element('field').addEventListener('pointermove', event => {
