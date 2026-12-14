@@ -205,6 +205,19 @@ export function createHeroEffects(scene: T.Scene) {
   }
 
   function event(item: GameEvent, time: number, view?: MatchView) {
+    // A level gained flares gold at the hero; a respawn or recall lands with a pale ring at the gate.
+    if ((item.kind === 'heroLevel' || item.kind === 'heroRespawn' || item.kind === 'heroRecall') && item.x !== undefined && item.z !== undefined) {
+      const color = item.kind === 'heroLevel' ? 0xffd36a : 0x9fe8ff
+      const ring = makeMesh(outline, { color, opacity: .95 })
+      ring.position.set(item.x, .3, item.z)
+      ring.scale.setScalar(.3)
+      const fill = makeMesh(filled, { color, opacity: .3 })
+      fill.position.set(item.x, .28, item.z)
+      fill.scale.setScalar(.3)
+      scene.add(ring, fill)
+      bursts.push({ kind: 'circle', ring, fill, start: time, duration: item.kind === 'heroLevel' ? 800 : 600, radius: item.kind === 'heroLevel' ? 2.6 : 2 })
+      return
+    }
     if (item.kind !== 'heroSkill' || item.side === undefined || item.skill === undefined || item.x === undefined || item.z === undefined) return
     const kind = view?.heroes?.[item.side]?.kind ?? knownKinds[item.side]
     if (!kind) return
