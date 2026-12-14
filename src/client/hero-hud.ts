@@ -31,7 +31,10 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
   let lastKind: HeroView['kind'] | null = null
   let lastUltLocked: boolean | null = null
   let lastStatusKey = ''
-  for (const skill of SKILLS) buttons[skill].addEventListener('click', () => select(skill))
+  for (const skill of SKILLS) {
+    buttons[skill].dataset.skill = String(skill)
+    buttons[skill].addEventListener('click', () => select(skill))
+  }
   recallButton.addEventListener('click', recall)
 
   return {
@@ -113,6 +116,7 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
         buttons[skill].style.setProperty('--cd', fraction.toFixed(4))
         const reason = dead ? 'Hero is down' : ended ? 'The match is over' : locked ? `Unlocks at level ${HERO_ULT_UNLOCK_LEVEL}` : remaining > 0 ? `Ready in ${remaining}s` : null
         buttons[skill].setAttribute('aria-disabled', String(Boolean(reason)))
+        buttons[skill].dataset.reason = reason ?? ''
         buttons[skill].title = reason ? `${buttons[skill].dataset.baseTitle ?? ''} · ${reason}` : buttons[skill].dataset.baseTitle ?? ''
         buttons[skill].setAttribute('aria-pressed', String(armed === skill))
       }

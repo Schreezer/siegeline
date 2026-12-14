@@ -563,10 +563,10 @@ export function createConsole(root: HTMLElement, actions: ConsoleActions): Conso
   UNIT_KINDS.forEach((kind, index) => {
     const card = node('article', 'slc-unit')
     card.dataset.unit = kind
+    card.dataset.tip = ''
     const head = node('div', 'slc-unithead')
     const badge = node('i', 'slc-unitbadge')
     badge.innerHTML = unitIcon(kind)
-    badge.title = `${UNIT[kind].name} · key ${index + 1}`
     const hotkey = node('kbd', 'slc-unitkey', String(index + 1))
     badge.append(hotkey)
     const identity = node('div', 'slc-unitidentity')

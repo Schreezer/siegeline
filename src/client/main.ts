@@ -40,6 +40,8 @@ import { collectAnnouncements, freshAnnouncerMemory, type Announcement } from '.
 import { createAnnouncer } from './announcer.js'
 import { freshMatchRecord, keepChart, recordView, resultRows } from './match-stats.js'
 import { heroColor, heroCrest, skillIcon } from './skill-icons.js'
+import { installTooltips } from './tooltip.js'
+import { registerGameTips } from './tips.js'
 
 const root = document.querySelector<HTMLElement>('#app')!
 const crest = '<span class="crest" aria-hidden="true"><i></i><i></i><i></i></span>'
@@ -1264,6 +1266,8 @@ onClick('quick', () => {
   connection.send({ type: 'quick', ...lobbyOptions() })
 })
 buildHeroCards()
+registerGameTips()
+installTooltips()
 element('heroes-enabled').addEventListener('change', () => showHeroPicker(heroesOn()))
 onClick('join-invite', () => {
   if (!unlocked && guestRoom !== roomParameter) return

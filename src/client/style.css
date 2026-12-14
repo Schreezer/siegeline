@@ -847,3 +847,31 @@ p, h1, h2 { margin: 0; }
 /* The dropdown stays for keyboard users and narrow screens; the cards replace it where they fit. */
 @media (min-width: 820px) and (min-height: 600px) { #hero-picker { display: none; } }
 @media (max-width: 819px), (max-height: 599px) { .hero-cards { display: none; } }
+
+/* Hover cards (tooltip.ts). */
+.tip {
+  position: fixed;
+  z-index: 200;
+  width: max-content;
+  max-width: 300px;
+  padding: 9px 12px 10px;
+  color: #efe0c7;
+  border: 1px solid #e7c69866;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #2a2219f7, #16120ff7);
+  box-shadow: 0 10px 30px #000c, inset 0 1px 0 #ffffff12;
+  font: 12px/1.45 var(--sans);
+  pointer-events: none;
+  animation: tip-in .12s ease-out;
+}
+.tip[hidden] { display: none; }
+.tip header { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; margin-bottom: 5px; }
+.tip header strong { font: 650 15px/1.2 var(--display); color: #fff1d6; }
+.tip header span { color: var(--gold); font: 600 10px/1 var(--mono); letter-spacing: .06em; white-space: nowrap; }
+.tip dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 12px; margin: 0 0 6px; padding: 5px 0; border-block: 1px solid #ffffff14; font: 10.5px/1.4 var(--mono); }
+.tip dl div { display: flex; justify-content: space-between; gap: 8px; }
+.tip dt { color: var(--muted); }
+.tip dd { margin: 0; color: #fff3dc; }
+.tip p { margin: 0; color: #e3d1b6; }
+.tip em { display: block; margin-top: 6px; color: var(--ember); font: 600 10.5px/1.35 var(--mono); font-style: normal; }
+@keyframes tip-in { from { opacity: 0; transform: translateY(3px); } }
