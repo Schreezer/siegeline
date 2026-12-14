@@ -208,4 +208,20 @@ An agent tester played the new build as a first-time player: the guide, Training
 
 Fixed from its report: unit cards that ran off the console (now a compact 4×2 grid), a review mode that left live-looking controls and a stale banner, the guide opening over the versus card, hover cards covering guide steps, the announcer showing through the scoreboard, the unexplained "Hidden" rival Keep (now "Not in sight", with a fog hint on hover), Suggested wave drafting a wave the treasury could not pay for after a purchase, no hint for gold piling up once everything was bought, map name tags behind the title, and the narrow-window console clipping Repair and Recall.
 
-Still open: a first win against Recruit takes about 15 minutes because Keep armor fades until 15:00, a few battlefield name tags show through the HUD's edges, and with heroes on a phone's open Army drawer leaves only a strip of battlefield.
+Still open: a first win against Recruit takes about 15 minutes because Keep armor fades until 15:00, and with heroes on a phone's open Army drawer leaves only a strip of battlefield. Battlefield name tags that would land under the HUD's top strip or console are now hidden.
+
+### Hero depth: gear, skill ranks, the Warden, streaks
+
+| | |
+| --- | --- |
+| [The Warden, provoked](league-warden.jpg) | [Warden's Blessing claimed](league-blessing.jpg) |
+| [Death recap](league-recap.jpg) | [Skill ranks and gear slots](league-ranks.jpg) |
+
+- **Gear** (`HERO_GEAR_SPEC` in `heroes.ts`): Warblade, Bulwark Plate, Striders and Runed Sigil, three ranks each, bought near your gate or while your hero is down, with the same gold as the army. Bots buy by difficulty: Recruit never, Scout to rank I, Captain to rank II.
+- **Skill ranks:** a point per level, spent with Ctrl+Q/W/E or the + badge. Q, W and E go from rank 1 to 4, and the ultimate ranks itself at levels 4, 7 and 10. Ranks replace the old per-level skill scaling, and a point left for 12 s is spent on the hero's main skill.
+- **The Warden** (`warden.ts`, `warden-model.ts`): a neutral crystal guardian behind midfield. It wakes at 3:00, fights only heroes that strike it, and resets if they leave. The side that finishes it gets 60 gold, hero XP and +20% army damage for 90 s. It respawns 2:30 later. Players always see its timer and see its health while it is in sight. Captain and harder heroes contest it.
+- **Streaks and shutdowns:** hero kills without dying build a streak, and ending a streak of two or more pays 40 gold per kill past the first, up to 160. The announcer calls sprees, rampages and shutdowns (seven new AI voice lines in total with the Warden calls).
+- **Death recap:** hero damage carries its source, and the respawn screen shows what dealt the last ten seconds of damage.
+- **Also:** gear and bounties on the Tab scoreboard, blessing timers under the clock, violet rings on blessed troops, turning points marked on the report's Keep chart, and Display settings (graphics quality, damage numbers, screen shake).
+
+With heroes on, the newcomer benchmark (`--heroes`, idle hero at the gate) reads Recruit hinted 9/16 and Scout hinted 3/16, against 10/16 and 4/16 before this round; the difference is within seed noise. Two reviews found and fixed: ranged heroes killing the Warden from outside its reach, the Warden's bolt revealing a fogged rival hero, and hero motion prediction ignoring Striders.
