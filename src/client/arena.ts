@@ -32,6 +32,8 @@ type UnitMesh = {
   model: T.Group
   health: T.Mesh
   shadow: T.Mesh
+  /** Violet ring while the unit's side holds the Warden's Blessing. */
+  blessing: T.Mesh
   unit: Unit
   hit: number
   hurt: number
@@ -90,6 +92,10 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
   const damageNumbers = createDamageNumbers(root)
   const structureFx = createStructureFx(scene)
   const wardenModel = createWardenModel(scene)
+  const blessingGeometry = new T.RingGeometry(.95, 1.22, 32)
+  blessingGeometry.rotateX(-Math.PI / 2)
+  const blessingMaterial = new T.MeshBasicMaterial({ color: 0xb18cff, transparent: true, opacity: .7, depthWrite: false, blending: T.AdditiveBlending })
+  let blessedSides: [boolean, boolean] = [false, false]
   let lastWardenStrike = -1
 
   const labels = document.createElement('div')
@@ -465,6 +471,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     }
     structureFx.sync(view, [centers[0].anchor.scale.y, centers[1].anchor.scale.y])
     syncWarden(view, inMatch, reset)
+    blessedSides = [0, 1].map(side => inMatch && (view.players[side as Side].blessingUntil ?? 0) > view.tick) as [boolean, boolean]
     const active = new Set<number>()
     const foes: [Unit[], Unit[]] = [[], []]
     for (const unit of view.units) if (unit.hp > 0) foes[unit.side === 0 ? 1 : 0].push(unit)
@@ -491,9 +498,14 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
         const shadow = blobShadow(unit.kind === 'ram' ? 2.6 : 1.35)
         shadow.position.y = -.05
         group.add(shadow)
+        const blessing = new T.Mesh(blessingGeometry, blessingMaterial)
+        blessing.position.y = .02
+        blessing.scale.setScalar(unit.kind === 'ram' ? 1.8 : 1)
+        blessing.visible = false
+        group.add(blessing)
         scene.add(group)
         mesh = {
-          figure, group, model, health, shadow, unit, hit: 0, hurt: 0, tick: -1,
+          figure, group, model, health, shadow, blessing, unit, hit: 0, hurt: 0, tick: -1,
           track: createTrack(unit.x, unit.z, now), facing, walk: 0, walkTarget: 0,
           bar: 0, barTarget: 0, enemyAngle: null, removing: null,
         }
@@ -591,7 +603,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     }
     if (fieldCamera.update(delta / 1000, local?.motion.pose)) dirty = markerDirty = true
     const wardenAnimating = wardenModel.update(time / 1000, delta / 1000)
-    const castingFx = heroEffects.animate(time) || wardenAnimating
+    const castingFx = heroEffects.animate(time) || wardenAnimating || blessedSides[0] || blessedSides[1]
     vfx.update(time, height * renderer.getPixelRatio())
     const ownIntent = !heroAim && local && local.hero.hp > 0 ? local.hero.castIntent : undefined
     const focusPoint = local?.hero.hp ? local.hero.focusPoint : undefined
@@ -634,8 +646,10 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     heroEffects.aim(preview, local?.motion.pose, aimTarget, Boolean(ownIntent), latest?.side ?? 0)
     heroEffects.markers(focusPoint, heroMarkers, time)
     const seconds = delta / 1000
+    blessingMaterial.opacity = .75 + Math.sin(time / 260) * .25
     for (const [id, mesh] of units) {
       const { figure, group, model, health, unit, track } = mesh
+      mesh.blessing.visible = blessedSides[unit.side] && !mesh.removing
       if (mesh.removing) {
         const duration = mesh.removing.mode === 'death' ? 340 : 190
         const progress = clamp((time - mesh.removing.at) / duration, 0, 1)
@@ -744,6 +758,8 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       damageNumbers.dispose()
       structureFx.dispose()
       wardenModel.dispose()
+      blessingGeometry.dispose()
+      blessingMaterial.dispose()
       vfx.dispose()
       pointInput.dispose()
       for (const [id, mesh] of [...units]) disposeUnitMesh(id, mesh)

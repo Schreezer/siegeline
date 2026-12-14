@@ -940,7 +940,7 @@ export function driveHero(
 
     // Hold the longest range the hero can safely attack from. A faster hero that out-ranges
     // its opponent kites instead of standing still and trading blows.
-    const canKite = HERO[hero.kind].speed > HERO[enemyHero.kind].speed + .1
+    const canKite = HERO[hero.kind].speed * heroScale(hero).speed > HERO[enemyHero.kind].speed + .1
       && HERO[hero.kind].attack.range > HERO[enemyHero.kind].attack.range + 1.2
     const standoff = HERO[hero.kind].attack.range - .4
     if (!isSelfRooted() && !hero.castIntent) {
@@ -969,7 +969,7 @@ export function driveHero(
     const rivalClose = enemyHero !== undefined && distance(enemyHero, WARDEN_POINT) < 13
     const finishing = fighting && warden.hp < warden.maxHp * .3
     if (hpRatio > (fighting ? .4 : .72) && !homeThreat && (!rivalClose || finishing) && !isSelfRooted() && !hero.castIntent) {
-      if (!hero.pendingCast && wardenGap <= WARDEN_RANGE + 2) {
+      if (!hero.pendingCast && wardenGap <= WARDEN_RANGE) {
         for (const skill of [0, 1, 2] as const) {
           const spec = skills[skill]
           if (!canCast(skill) || !spec.unitDamage || spec.dash || spec.heal || spec.shield) continue

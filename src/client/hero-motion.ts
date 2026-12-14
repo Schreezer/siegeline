@@ -1,4 +1,4 @@
-import { HERO, HERO_HASTE_MULTIPLIER } from '../game/heroes.js'
+import { HERO, HERO_HASTE_MULTIPLIER, heroScale } from '../game/heroes.js'
 import type { HeroView } from '../game/protocol.js'
 import type { HeroPoint } from '../game/types.js'
 
@@ -42,7 +42,7 @@ export function createHeroMotion(initial: HeroView) {
         const target = pending?.destination ?? remote.destination
         const haste = remote.hasteUntil !== undefined && remote.hasteUntil > remoteTick ? HERO_HASTE_MULTIPLIER : 1
         const slow = remote.slowUntil !== undefined && remote.slowUntil > remoteTick ? (remote.slowFactor ?? 1) : 1
-        const speed = HERO[remote.kind].speed * haste * slow
+        const speed = HERO[remote.kind].speed * heroScale(remote).speed * haste * slow
         advance(pose, target, speed * delta)
         if (!pending) {
           const reference = { x: remote.x, z: remote.z }

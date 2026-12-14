@@ -1183,6 +1183,8 @@ const LOCAL_TICK_MS = 1000 / TICK_RATE
 // Slow devices fire timers late; catch up a few ticks per wake so the match keeps real time.
 const LOCAL_MAX_CATCH_UP = 5
 // Dev builds accept ?speed=N (up to 40) so playtests can reach overtime without waiting 20 minutes.
+// Dev builds also expose the local match state to playtest scripts (never in production).
+if (import.meta.env.DEV) (window as unknown as { siegelineLocal?: () => GameState | null }).siegelineLocal = () => local
 const LOCAL_SPEED = import.meta.env.DEV ? Math.min(40, Math.max(1, Math.floor(Number(new URL(location.href).searchParams.get('speed')) || 1))) : 1
 function startLocalClock() {
   window.clearInterval(localTimer)

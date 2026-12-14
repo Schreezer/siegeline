@@ -130,3 +130,44 @@ test('saved hero games without a Warden get one', () => {
   delete state.warden
   assert.ok(normalizeGame(state).warden)
 })
+
+test('ranged heroes at full reach still draw its fire', () => {
+  for (const [kind, range] of [['ranger', 9.2], ['arcanist', 7.8], ['engineer', 7]] as const) {
+    const state = createGame({ heroes: true, heroClasses: [kind, 'vanguard'] })
+    for (const turrets of state.turrets) for (const turret of turrets) turret.nextAttack = 1e9
+    awaken(state)
+    // Standing at the edge of basic-attack reach, measured to the crystal's near edge.
+    const shooter = place(state, 0, WARDEN_POINT.x - (range + 1.2), WARDEN_POINT.z)
+    const start = shooter.hp
+    assert.equal(applyCommand(state, 0, { type: 'hero-attack', ...WARDEN_POINT, sequence: 1 }).ok, true)
+    for (let i = 0; i < 5 * TICK_RATE; i++) { state.tick++; stepHeroes(state) }
+    assert.ok(state.warden!.hp < state.warden!.maxHp, `${kind} hits it`)
+    assert.ok(shooter.hp < start, `${kind} is hit back`)
+  }
+})
+
+test('pokes from beyond its reach heal away', () => {
+  const state = heroGame()
+  awaken(state)
+  place(state, 0, WARDEN_POINT.x - 20, WARDEN_POINT.z)
+  damageWarden(state, new Map([[0, 100]]))
+  for (let i = 0; i < 12 * TICK_RATE; i++) { state.tick++; stepHeroes(state) }
+  assert.equal(state.warden!.hp, state.warden!.maxHp)
+})
+
+test('its bolt does not reveal a rival hero in fog', () => {
+  const state = heroGame()
+  awaken(state)
+  place(state, 0, -40, 0)
+  state.turrets[0][0].hp = 0
+  // A unit of ours sees the Warden but not the rival hero beside it.
+  state.units.push({ id: state.nextId++, side: 0, kind: 'footman', wave: 1, x: -17, z: -9, hp: 100, maxHp: 100, nextAttack: 0, slowUntil: 0, stance: 'march' })
+  const rival = place(state, 1, 6.5, -9)
+  damageWarden(state, new Map([[1, 10]]))
+  state.warden!.strike = { x: rival.x, z: rival.z, tick: state.tick }
+  const view = matchView(state, 0)
+  assert.equal(view.heroes?.[1], null)
+  assert.equal(view.warden?.visible, true)
+  assert.equal(view.warden?.strike, undefined)
+  assert.equal(view.warden?.provoked, 0)
+})

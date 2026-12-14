@@ -43,7 +43,7 @@ export function recordView(record: MatchRecord, view: Pick<MatchView, 'tick' | '
 
 export interface StatRow { label: string; you: string; rival: string; better: 'you' | 'rival' | 'even' }
 
-export function resultRows(view: Pick<MatchView, 'side' | 'players' | 'keeps' | 'heroes'>, record: MatchRecord): StatRow[] {
+export function resultRows(view: Pick<MatchView, 'side' | 'players' | 'keeps' | 'heroes'> & Partial<Pick<MatchView, 'warden'>>, record: MatchRecord): StatRow[] {
   const you = view.side
   const rival = otherSide(you)
   const rows: StatRow[] = []
@@ -58,6 +58,7 @@ export function resultRows(view: Pick<MatchView, 'side' | 'players' | 'keeps' | 
   if (view.heroes?.[you] || view.heroes?.[rival]) {
     add('Heroes slain', record.heroKills[you], record.heroKills[rival])
     add('Hero level', view.heroes?.[you]?.level ?? 0, view.heroes?.[rival]?.level ?? 0)
+    if (view.warden) add('Wardens claimed', view.warden.claims[you], view.warden.claims[rival])
   }
   const keepTier = (side: Side) => view.players[side].keep ?? 1
   add('Keep tier', keepTier(you), keepTier(rival), n => ['I', 'II', 'III', 'IV'][n - 1] ?? String(n))

@@ -15,8 +15,9 @@ export const WARDEN_POINT: HeroPoint = { x: WARDEN_X, z: WARDEN_Z }
 export const WARDEN_RADIUS = 1.5
 export const WARDEN_FIRST_AT = 3 * 60 * TICK_RATE
 export const WARDEN_RESPAWN_TICKS = 150 * TICK_RATE
-export const WARDEN_RANGE = 7
-const WARDEN_LEASH = 10
+/** It fires at any provoking hero this close; the longest basic attack (Ranger, 9.2 to the edge) stays inside it. */
+export const WARDEN_RANGE = 12
+const WARDEN_LEASH = WARDEN_RANGE
 const WARDEN_RESET_TICKS = 3 * TICK_RATE
 const WARDEN_RESET_HEAL_PER_SEC = .12
 const WARDEN_ATTACK_TICKS = Math.round(1.6 * TICK_RATE)
@@ -67,7 +68,12 @@ export function damageWarden(state: GameState, bySide: Map<Side, number>) {
   }
   if (total <= 0) return
   warden.hp = quantize(Math.max(0, warden.hp - total))
-  warden.quietSince = state.tick
+  // Pokes from beyond its reach do not keep it fighting: it settles and heals them away.
+  const withinReach = [...bySide.keys()].some(side => {
+    const hero = state.heroes?.[side]
+    return hero && hero.hp > 0 && distance(hero, WARDEN_POINT) <= WARDEN_LEASH + EPSILON
+  })
+  if (withinReach) warden.quietSince = state.tick
   if (warden.hp > EPSILON) return
   // The heavier hitter this tick takes it; a tie goes to the side that provoked it last.
   let claimer: Side = warden.aggro ?? 0
@@ -133,9 +139,8 @@ export function stepWarden(state: GameState): Array<{ hero: Hero; amount: number
   }
   warden.quietSince = state.tick
   if (state.tick < warden.nextAttack) return []
-  const inRange = fighters.filter(hero => distance(hero, WARDEN_POINT) <= WARDEN_RANGE + EPSILON)
-  const target = inRange.find(hero => hero.side === warden.aggro)
-    ?? inRange.sort((a, b) => distance(a, WARDEN_POINT) - distance(b, WARDEN_POINT) || a.side - b.side)[0]
+  const target = fighters.find(hero => hero.side === warden.aggro)
+    ?? fighters.sort((a, b) => distance(a, WARDEN_POINT) - distance(b, WARDEN_POINT) || a.side - b.side)[0]
   if (!target) return []
   warden.nextAttack = state.tick + WARDEN_ATTACK_TICKS
   warden.strike = { x: target.x, z: target.z, tick: state.tick }

@@ -183,6 +183,15 @@ export function matchView(state: GameState, side: Side, options: { reveal?: bool
       ...(taunting ? { taunting: true } : {}),
     }
   }
+  // The Warden's bolt and anger would give away a rival hero standing in fog.
+  const fogWarden = (view: WardenView | null) => {
+    if (!view) return view
+    if (view.strike && !sees(view.strike.x, view.strike.z)) delete view.strike
+    const rival = state.heroes?.[otherSide(side)]
+    const rivalSeen = Boolean(rival && rival.hp > 0 && sees(rival.x, rival.z))
+    if (view.provoked !== undefined) view.provoked &= (1 << side) | (rivalSeen ? 1 << otherSide(side) : 0)
+    return view
+  }
   const publicPlayer = (id: Side): PublicPlayer => {
     const { keep, doctrine, stats, blessingUntil } = state.players[id]
     // A claimed blessing is announced to both sides, so its timer is public.
@@ -197,7 +206,7 @@ export function matchView(state: GameState, side: Side, options: { reveal?: bool
     players: [publicPlayer(0), publicPlayer(1)],
     keeps: [keep(0), keep(1)], turrets: [turrets(0), turrets(1)],
     heroes: state.heroes ? [hero(0), hero(1)] : null,
-    ...(state.warden ? { warden: wardenView(state.warden, visibility, ended || options.reveal === true) } : {}),
+    ...(state.warden ? { warden: fogWarden(wardenView(state.warden, visibility, ended || options.reveal === true)) } : {}),
     heroZones: state.heroZones
       .filter(zone => zone.side === side || sees(zone.x, zone.z))
       .map(zone => ({ ...zone, id: publicId(zone.id) })),
