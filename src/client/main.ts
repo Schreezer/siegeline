@@ -164,6 +164,11 @@ root.innerHTML = `
             </div>
             <div class="hero-cards" id="hero-cards" role="radiogroup" aria-label="Choose hero" hidden></div>
             <div class="lobby-record" id="lobby-record" hidden></div>
+            <aside class="whats-new" id="whats-new" hidden aria-label="What's new">
+              <span class="eyebrow">WHAT'S NEW</span>
+              <p>Heroes get gear, skill ranks (Shift+Q/W/E), Flash on D, kill streaks and the Warden at 3:00. Every match now counts toward a ranked ladder against the AI.</p>
+              <button type="button" class="link-button" id="whats-new-close">Got it</button>
+            </aside>
             <p class="training-nudge" id="training-nudge" hidden>New here? <button type="button" id="training-nudge-start">Start with Training</button></p>
             <p id="lobby-info" class="lobby-info" role="status"></p>
             <p class="landscape-note" id="landscape-note">Best played in landscape — turn your phone sideways.</p>
@@ -1115,6 +1120,7 @@ const RESULT_MARK = { victory: 'W', defeat: 'L', draw: 'D' } as const
 function refreshRecord() {
   const entries = readHistory()
   const host = element('lobby-record')
+  refreshWhatsNew()
   if (!entries.length) { setHidden('lobby-record', true); return }
   const level = selectedDifficulty()
   const vs = summarize(entries, entry => entry.mode === 'ai' && entry.difficulty === level)
@@ -1138,6 +1144,17 @@ function showRankResult(result: RankResult) {
     <b class="rank-change is-${result.change > 0 ? 'up' : result.change < 0 ? 'down' : 'even'}">${sign}${Math.abs(result.change)} LP</b>${note}`
   host.hidden = false
 }
+// Returning players see one short card about this round of hero features, until they dismiss it.
+const WHATS_NEW_KEY = 'siegeline.seen.hero-depth'
+function refreshWhatsNew() {
+  let seen = true
+  try { seen = localStorage.getItem(WHATS_NEW_KEY) === '1' } catch { /* storage off: never show */ }
+  setHidden('whats-new', seen || readHistory().length === 0)
+}
+element('whats-new-close').addEventListener('click', () => {
+  try { localStorage.setItem(WHATS_NEW_KEY, '1') } catch { /* storage off */ }
+  setHidden('whats-new', true)
+})
 function historyLabel(entry: MatchEntry) {
   const against = entry.mode === 'online' ? 'Online rival' : entry.difficulty ? DIFFICULTY_LABELS[entry.difficulty].split(' · ')[0] : 'AI'
   return `${against}${entry.hero ? ` · ${HERO[entry.hero].name}` : ''} · ${formatTime(entry.seconds)}`

@@ -1141,3 +1141,10 @@ body:has(.scoreboard:not([hidden])) :is(.announcer, .respawn) { visibility: hidd
 .rank-demoted { color: #ffb59c; }
 .record-rank { display: inline-flex; align-items: center; gap: 6px; }
 .record-rank b { color: #f1e3cb; }
+
+/* The lobby's one-time "What's new" card. */
+.whats-new { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 14px; max-width: 640px; margin: 10px auto 0; padding: 9px 14px; border: 1px solid #e7b86055; border-radius: 10px; background: #1b1610d9; text-align: left; }
+.whats-new[hidden] { display: none; }
+.whats-new .eyebrow { grid-column: 1; color: var(--gold); }
+.whats-new p { grid-column: 1; margin: 0; color: #eadfcd; font: 13px/1.4 var(--sans); }
+.whats-new button { grid-column: 2; grid-row: 1 / 3; }
