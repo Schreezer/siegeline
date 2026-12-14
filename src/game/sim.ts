@@ -234,7 +234,7 @@ function ability(state: GameState, side: Side, kind: Ability, x?: number, slot?:
 }
 export function applyCommand(state: GameState, side: Side, command: unknown): CommandResult {
   if (state.winner !== null) return reject('The match is over.')
-  if (!isCommand(command)) return reject('Invalid order.')
+  if (!isCommand(command)) return reject('Invalid order. If the game was just updated, refresh the page.')
   const player = state.players[side]
   switch (command.type) {
     case 'hero-move':
