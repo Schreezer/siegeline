@@ -1018,3 +1018,9 @@ p, h1, h2 { margin: 0; }
 .history-list li.is-defeat b { color: var(--ember); }
 .history-list span { color: #efe0c7; font: 12px/1.3 var(--sans); }
 .history-list small { color: var(--muted); font: 10px/1.3 var(--mono); }
+.hero-hud.leveled .hero-crest, .hero-hud.leveled .hero-level { animation: level-flash 1.1s ease-out; }
+@keyframes level-flash {
+  0% { box-shadow: 0 0 0 0 #ffe08a, 0 0 24px #ffd06a; filter: brightness(1.8); }
+  100% { box-shadow: 0 0 0 14px transparent, 0 0 0 transparent; filter: none; }
+}
+@media (prefers-reduced-motion: reduce) { .hero-hud.leveled .hero-crest, .hero-hud.leveled .hero-level { animation: none; } }

@@ -31,6 +31,7 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
   let lastKind: HeroView['kind'] | null = null
   let lastUltLocked: boolean | null = null
   let lastStatusKey = ''
+  let lastLevel: number | null = null
   for (const skill of SKILLS) {
     buttons[skill].dataset.skill = String(skill)
     buttons[skill].addEventListener('click', () => select(skill))
@@ -41,6 +42,7 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
     update(hero: HeroView | null, tick: number, armed: HeroSkill | null, ended: boolean) {
       root.hidden = !hero
       if (!hero) {
+        lastLevel = null
         if (lastStatusKey) {
           lastStatusKey = ''
           statusRow.hidden = true
@@ -72,6 +74,13 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
         buttons[3].title = `${prefix}${ult.description}`
         buttons[3].setAttribute('aria-label', `${ult.name} (${KEYS[3]}). ${prefix}${ult.description}`)
       }
+      // A level gained flashes the portrait once.
+      if (lastLevel !== null && hero.level > lastLevel) {
+        root.classList.remove('leveled')
+        void root.offsetWidth
+        root.classList.add('leveled')
+      }
+      lastLevel = hero.level
       levelBadge.textContent = `Lv ${hero.level}`
       levelBadge.setAttribute('aria-label', `Level ${hero.level}`)
       const xp = heroXpProgress(hero)
