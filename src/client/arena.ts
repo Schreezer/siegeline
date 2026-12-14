@@ -378,7 +378,8 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
     syncHeroes(view, reset)
     heroEffects.overlays(view, now)
     dirty = true
-    if (inMatch && (view.units.length || view.heroes)) animatedUntil = now + 420
+    // The title screen's battle animates too, not only matches.
+    if (view.units.length || view.heroes) animatedUntil = now + 420
     latest = view
     for (const center of centers) {
       const side = center.anchor.position.x < 0 ? 0 : 1

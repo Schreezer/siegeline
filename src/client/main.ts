@@ -457,6 +457,7 @@ function selectMode(mode: typeof gameStatus.mode) {
   const inLobby = mode === 'lobby'
   if (inLobby) orderConsole.resetVoice(true)
   root.classList.toggle('in-match', !inLobby)
+  if (!inLobby) stopAttract()
   setHidden('lobby', !inLobby)
   for (const id of ['back', 'plans', 'dispatch', 'orders', 'zoom', 'field-bottom', 'minimap', 'phone-rail']) setHidden(id, inLobby)
   setDrawer(null)
@@ -1246,6 +1247,7 @@ function returnToLobby() {
   resetHeader()
   const empty = matchView(createGame(), 0)
   arena.update(empty)
+  startAttract()
 }
 function requestLeave() {
   if (gameStatus.mode === 'lobby') return
@@ -1537,12 +1539,39 @@ window.addEventListener('keydown', event => {
 selectMode('lobby')
 refreshSound()
 refreshQuickCast()
-const demo = createGame()
-for (const side of [0, 1] as const) for (let i = 0; i < 4; i++) {
-  const kind = i === 0 ? 'shieldbearer' : i === 3 ? 'archer' : 'footman'
-  demo.units.push({ id: demo.nextId++, side, kind, wave: 0, x: (side === 0 ? -1 : 1) * (30 + i * 2.35), z: i % 2 ? -.9 : 1.1, hp: UNIT[kind].hp, maxHp: UNIT[kind].hp, nextAttack: 0, slowUntil: 0, stance: 'march' })
+// Title screen: two Captain bots fight a live battle behind the lobby, and the camera drifts with
+// the front line. It pauses with the tab and restarts after a few minutes or a fallen Keep.
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+let attractTimer = 0
+function startAttract() {
+  stopAttract()
+  const demo = createGame({ heroes: true, heroClasses: [HERO_KINDS[Math.floor(Math.random() * 4)], HERO_KINDS[Math.floor(Math.random() * 4)]] })
+  if (reduceMotion.matches) {
+    arena.update(matchView(demo, 0, { reveal: true }))
+    return
+  }
+  const seed = Math.floor(Math.random() * 1e9)
+  const bots = [createBot('captain', seed), createBot('captain', seed + 7)] as const
+  let focusX = 0
+  attractTimer = window.setInterval(() => {
+    if (document.hidden || gameStatus.mode !== 'lobby') return
+    bots[0](demo, 0)
+    bots[1](demo, 1)
+    stepGame(demo)
+    if (demo.winner !== null || demo.tick > 6 * 60 * TICK_RATE) { startAttract(); return }
+    arena.update(matchView(demo, 0, { reveal: true }))
+    if (demo.tick % TICK_RATE === 0 && demo.units.length) {
+      const front = demo.units.reduce((sum, unit) => sum + unit.x, 0) / demo.units.length
+      focusX += (Math.max(-40, Math.min(40, front)) - focusX) * .35
+      arena.focus({ x: focusX, z: 0 })
+    }
+  }, 1000 / TICK_RATE)
 }
-arena.update(matchView(demo, 0))
+function stopAttract() {
+  window.clearInterval(attractTimer)
+  attractTimer = 0
+}
+startAttract()
 function configureLobby(message = '') {
   if (roomParameter && roomParameter !== connection.seat?.room) connection.forget()
   setWaiting(false, message || ((unlocked || guestRoom === roomParameter) && roomParameter

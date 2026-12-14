@@ -59,7 +59,8 @@ export type ServerMessage =
 // Assign stable render identities only on first sight, so gaps cannot reveal unseen deployments.
 const identities = new WeakMap<GameState, Pair<Map<number, number>>>()
 
-export function matchView(state: GameState, side: Side): MatchView {
+/** `reveal` lifts the fog, for the title screen's spectated battle; matches never pass it. */
+export function matchView(state: GameState, side: Side, options: { reveal?: boolean } = {}): MatchView {
   let maps = identities.get(state)
   if (!maps) {
     maps = [new Map(), new Map()]
@@ -76,7 +77,7 @@ export function matchView(state: GameState, side: Side): MatchView {
   }
   const visibility = visionFor(state, side)
   const ended = state.winner !== null
-  const sees = (x: number, z?: number) => ended || inVision(visibility, x, z)
+  const sees = (x: number, z?: number) => ended || options.reveal === true || inVision(visibility, x, z)
   const safeStrike = (strike: Strike | undefined) => strike && sees(strike.x, strike.z) ? strike : undefined
   const keep = (id: Side) => {
     const structure = state.keeps[id]
