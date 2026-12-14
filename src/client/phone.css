@@ -232,6 +232,9 @@
   @media (max-width: 760px) { & .endgame-banner #endgame-rule { display: none; } }
 
   /* Feed: the latest event as one quiet line; toasts take its place for a few seconds. */
+  /* Blessing chips sit under the one-line event ticker, not on it. */
+  & .buff-strip { top: calc(100% + 24px); gap: 4px; }
+  & .buff { padding: 2px 7px 2px 5px; font-size: 9px; }
   & .field-ticker {
     position: fixed;
     z-index: 8;
