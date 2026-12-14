@@ -208,6 +208,12 @@ export function formatFeedEvent(
     if (event.side === view.side) return { text: `Your ${victim} fell`, tone: 'critical' }
     return { text: `Enemy ${victim} slain${bounty ? ` ${bounty}` : ''}`, tone: 'positive' }
   }
+  if (event.kind === 'warden') {
+    if (event.side === undefined) return { text: event.text, tone: 'normal' }
+    return event.side === view.side
+      ? { text: `You claimed the Warden's Blessing`, tone: 'positive' }
+      : { text: `Rival claimed the Warden's Blessing`, tone: 'critical' }
+  }
   if (event.kind === 'victory') return { text: endMessage(event, view.side), tone: event.side === view.side ? 'positive' : 'critical' }
   if (event.kind === 'turretDown' && event.side !== undefined) {
     const name = event.text.replace(/ turret falls$/, '')

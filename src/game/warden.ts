@@ -9,7 +9,7 @@ import { inVision, type Vision } from './vision.js'
  * The side whose damage finishes it earns the Warden's Blessing for its army.
  */
 export const WARDEN_X = 0
-export const WARDEN_Z = 8
+export const WARDEN_Z = -9
 export const WARDEN_POINT: HeroPoint = { x: WARDEN_X, z: WARDEN_Z }
 /** Hit radius for focus clicks and skill areas. */
 export const WARDEN_RADIUS = 1.5
@@ -31,11 +31,11 @@ const quantize = (value: number) => Math.sign(value) * Math.round(Math.abs(value
 const distance = (a: HeroPoint, b: HeroPoint) => Math.hypot(a.x - b.x, a.z - b.z)
 
 export function wardenMaxHp(tick: number) {
-  return Math.round(520 + 60 * tick / (60 * TICK_RATE))
+  return Math.round(480 + 55 * tick / (60 * TICK_RATE))
 }
 
 export function wardenDamage(tick: number) {
-  return quantize(18 + 1.2 * tick / (60 * TICK_RATE))
+  return quantize(15 + 1.1 * tick / (60 * TICK_RATE))
 }
 
 export function createWarden(): Warden {

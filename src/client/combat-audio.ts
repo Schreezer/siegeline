@@ -106,6 +106,11 @@ export function diffSnapshots(prev: MatchView | null, next: MatchView): CueEvent
     }
   }
 
+  const wardenStrike = next.warden?.strike
+  if (wardenStrike && wardenStrike.tick !== prev.warden?.strike?.tick && next.tick - wardenStrike.tick < 3) {
+    cues.push({ cue: 'magic-hit', x: wardenStrike.x, z: wardenStrike.z, gain: .9 })
+  }
+
   const waveAnnounced = newEvents.some(event => event.kind === 'wave')
   if (!waveAnnounced && next.wave > prev.wave) {
     cues.push({ cue: 'wave-horn', x: next.keeps[next.side].x, side: next.side, gain: .9 })

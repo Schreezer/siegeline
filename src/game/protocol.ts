@@ -5,7 +5,7 @@ import type { Command, GameState, GeneralReply, Hero, HeroKind, HeroPendingCast,
 import { inVision, visionFor, type Vision } from './vision.js'
 import { WARDEN_POINT, wardenAlive, wardenView, type WardenView } from './warden.js'
 
-export type PublicPlayer = Partial<Pick<Player, 'keep' | 'doctrine' | 'stats'>>
+export type PublicPlayer = Partial<Pick<Player, 'keep' | 'doctrine' | 'stats' | 'blessingUntil'>>
 export interface HeroWindupView extends HeroPoint {
   skill: HeroSkill
   originX?: number
@@ -184,9 +184,11 @@ export function matchView(state: GameState, side: Side, options: { reveal?: bool
     }
   }
   const publicPlayer = (id: Side): PublicPlayer => {
-    const { keep, doctrine, stats } = state.players[id]
-    if (side === id || ended) return { keep, doctrine, stats }
-    return sees(state.keeps[id].x) ? { keep } : {}
+    const { keep, doctrine, stats, blessingUntil } = state.players[id]
+    // A claimed blessing is announced to both sides, so its timer is public.
+    const blessing = blessingUntil !== undefined && blessingUntil > state.tick ? { blessingUntil } : {}
+    if (side === id || ended) return { keep, doctrine, stats, ...blessing }
+    return sees(state.keeps[id].x) ? { keep, ...blessing } : blessing
   }
   return {
     tick: state.tick, nextWaveAt: state.nextWaveAt, wave: state.wave, phase: state.phase, winner: state.winner, endReason: state.endReason,

@@ -85,6 +85,20 @@ export function createMinimap(host: HTMLButtonElement, focus: (point: HeroPoint)
       ctx.fillText('?', gx, gz + .5)
       ctx.restore()
     }
+    if (view.warden) {
+      // The Warden: a violet diamond, hollow while it sleeps.
+      const wx = xPixel(view.warden.x)
+      const wz = zPixel(view.warden.z)
+      const awake = view.warden.respawnAt === 0
+      ctx.save()
+      ctx.translate(wx, wz)
+      ctx.rotate(Math.PI / 4)
+      ctx.fillStyle = ctx.strokeStyle = view.warden.provoked ? '#ff9a7c' : '#b99aff'
+      ctx.lineWidth = 1.5
+      if (awake) ctx.fillRect(-4, -4, 8, 8)
+      else ctx.strokeRect(-3.5, -3.5, 7, 7)
+      ctx.restore()
+    }
     for (const hero of view.heroes ?? []) {
       if (!hero || hero.hp <= 0) continue
       ctx.fillStyle = TEAM[hero.side]

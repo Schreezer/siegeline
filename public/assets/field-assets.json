@@ -89,7 +89,10 @@
     "voice-enemy-keep": "assets/audio/announcer/enemy-keep.ogg",
     "voice-ultimate": "assets/audio/announcer/ultimate.ogg",
     "voice-victory": "assets/audio/announcer/victory.ogg",
-    "voice-defeat": "assets/audio/announcer/defeat.ogg"
+    "voice-defeat": "assets/audio/announcer/defeat.ogg",
+    "voice-warden-awakens": "assets/audio/announcer/warden-awakens.ogg",
+    "voice-warden-ally": "assets/audio/announcer/warden-ally.ogg",
+    "voice-warden-enemy": "assets/audio/announcer/warden-enemy.ogg"
   },
   "music": {
     "battle": "assets/audio/music/battle.ogg",

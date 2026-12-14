@@ -30,7 +30,7 @@ Your first match against the AI opens a four-step guide, and the battle waits wh
 
 On a desktop or tablet window at least 1100×640, the battlefield fills the screen. Gold, the next wave and the field dispatch sit top-left; the Keeps and clock hang from the top edge; the Army, Keep and Defenses console docks at the bottom; the General and the minimap take the right column. Smaller windows keep the stacked layout, and phones play in landscape (see the [playtest notes](docs/playtest/README.md#phones)).
 
-- **Announcer.** Big moments get a banner and a spoken line: first blood, heroes slain, turrets falling, the first wave, late game, overtime, sudden death, and either Keep crossing 75, 50 and 25%. The voice is AI-generated (see [CREDITS.md](CREDITS.md)).
+- **Announcer.** Big moments get a banner and a spoken line: first blood, heroes slain, turrets falling, the first wave, the Warden waking and being claimed, late game, overtime, sudden death, and either Keep crossing 75, 50 and 25%. The voice is AI-generated (see [CREDITS.md](CREDITS.md)).
 - **Hold Tab** for a scoreboard: your Keep, doctrine, upgrades and turrets against whatever your scouts have seen of the rival's.
 - **Settings** sets master, effects, announcer and music volume and quick cast. Hover a skill, unit card or ability for its stats.
 - **After the match**, a report compares both sides (Keep damage, turrets, kills, troops, heroes) and charts both Keeps' health over time.
@@ -52,6 +52,8 @@ Vanguard leads the frontline, Ranger fights from range, Arcanist hits clusters, 
 Press **B** or click **Recall** to channel for 4 seconds and return to your gate (cancelled by damage or new commands). Heroes regenerate rapidly near their Keep, recover slowly after 5 seconds out of combat, respawn at their gate, and gain an 8-second speed boost after respawning or recalling (cleared on dealing or taking damage). Press **F** or use the camera button to toggle follow.
 
 **Gear.** Four item slots sit under the skills: Warblade (+12% attack damage a rank), Bulwark Plate (+10% max health), Striders (+7% move speed) and Runed Sigil (+10% skill power). Each item has three ranks. The shop is open near your gate and while your hero waits to respawn, and gear costs the same gold as your army, so every rank is a smaller wave. The slots glow when the shop is open and you can pay. Captain and harder AIs buy gear too. Recruit never does, and Scout stops at rank I.
+
+**The Warden.** At 3:00 a neutral crystal guardian wakes beside midfield, on the far side of the lane. It ignores heroes until one strikes it, then fires at whoever provoked it, and it heals if they walk away. Right-click it or hit it with skills. The side that finishes it gets 60 gold, 150 hero XP and the Warden's Blessing: 20% more army damage for 90 seconds, shown as a timer under the clock. It wakes again 2:30 after it falls. Its timer is public; its health shows only while it is in sight. Captain and harder AI heroes contest it.
 
 Turrets punish dives behind the front line. The Gate turret protects the Keep from direct hero damage until it falls or sudden death starts.
 

@@ -132,7 +132,7 @@ Pack licence copies: `public/assets/licenses/kenney-impact-sounds-license.txt`, 
 
 ## Announcer voice (added 2026-12-14)
 
-The fourteen lines in `public/assets/audio/announcer/` are AI-generated speech, not a recording of a person. They were produced with OpenAI's `gpt-4o-mini-tts` model (voice `onyx`) from short scripted lines ("First blood!", "Enemy turret destroyed.", and so on), then processed with FFmpeg (a bass shelf, a short echo, loudness normalisation) and encoded as Ogg Opus. Under OpenAI's terms the output belongs to the project; OpenAI's usage policies ask that players be told the voice is AI-generated, which this note does.
+The seventeen lines in `public/assets/audio/announcer/` are AI-generated speech, not a recording of a person. They were produced with OpenAI's `gpt-4o-mini-tts` model (voice `onyx`) from short scripted lines ("First blood!", "Enemy turret destroyed.", and so on), then processed with FFmpeg (a bass shelf, a short echo, loudness normalisation) and encoded as Ogg Opus. Under OpenAI's terms the output belongs to the project; OpenAI's usage policies ask that players be told the voice is AI-generated, which this note does.
 
 ## Fonts
 

@@ -9,6 +9,8 @@ import { loadFieldAssets } from './field-assets.js'
 import { createFigure, loadFigures } from './figures.js'
 import { faction, keepModel, turretModel, unitModel } from './geometry.js'
 import { createStructureFx } from './structure-fx.js'
+import { createWardenModel } from './warden-model.js'
+import { WARDEN_X, WARDEN_Z } from '../game/warden.js'
 import { createBattleFog } from './battle-fog.js'
 import { terrain } from './terrain.js'
 import { createAtmosphere } from './atmosphere.js'
@@ -87,6 +89,8 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
   const heroEffects = createHeroEffects(scene)
   const damageNumbers = createDamageNumbers(root)
   const structureFx = createStructureFx(scene)
+  const wardenModel = createWardenModel(scene)
+  let lastWardenStrike = -1
 
   const labels = document.createElement('div')
   labels.className = 'arena-labels'
@@ -115,8 +119,11 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       marker: marker(`<i></i><span>${TURRET_NAMES[slot]}</span><b><em></em></b>`, x, 5.3, 0, `field-turret ${tint(side)}`),
     }
   }))
-  const midpoint = marker('<i></i><span>MIDFIELD</span>', 0, .25, -5, 'field-mid')
-  const allMarkers = [midpoint, ...centers.map(center => center.marker), ...turrets.map(turret => turret.marker)]
+  const midpoint = marker('<i></i><span>MIDFIELD</span>', 0, .25, 5.2, 'field-mid')
+  const wardenMarker = marker('<i></i><span>WARDEN</span><b><em></em></b><small></small>', WARDEN_X, 4.4, WARDEN_Z, 'field-warden')
+  wardenMarker.element.hidden = true
+  const wardenTimer = wardenMarker.element.querySelector('small')!
+  const allMarkers = [midpoint, wardenMarker, ...centers.map(center => center.marker), ...turrets.map(turret => turret.marker)]
   const fieldCamera = battleCamera()
   const camera = fieldCamera.camera
   const atmosphere = createAtmosphere(scene, renderer, camera)
@@ -270,6 +277,31 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
   }
   function shoot(x: number, y: number, z: number, hit: Strike, style: ShotStyle, arc: number) {
     vfx.shoot(x, y, z, hit.x, hit.z, style, arc)
+  }
+  function syncWarden(view: MatchView, inMatch: boolean, reset: boolean) {
+    const warden = inMatch ? view.warden : null
+    if (wardenModel.sync({ warden })) renderer.shadowMap.needsUpdate = true
+    if (reset) lastWardenStrike = -1
+    const hidden = !warden
+    if (wardenMarker.element.hidden !== hidden) {
+      wardenMarker.element.hidden = hidden
+      markerDirty = true
+    }
+    if (!warden) return
+    const dormant = warden.respawnAt > 0
+    wardenMarker.element.classList.toggle('dormant', dormant)
+    wardenMarker.element.classList.toggle('unseen', !dormant && !warden.visible)
+    wardenMarker.element.classList.toggle('provoked', Boolean(warden.provoked))
+    const seconds = Math.max(0, Math.ceil((warden.respawnAt - view.tick) / TICK_RATE))
+    wardenTimer.textContent = dormant ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : ''
+    if (wardenMarker.em) wardenMarker.em.style.width = `${dormant ? 0 : warden.hp !== undefined && warden.maxHp ? Math.max(0, warden.hp / warden.maxHp * 100) : 100}%`
+    const y = dormant ? 2.6 : 4.4
+    if (wardenMarker.y !== y) { wardenMarker.y = y; markerDirty = true }
+    if (warden.strike && warden.strike.tick > lastWardenStrike) {
+      lastWardenStrike = warden.strike.tick
+      const from = wardenModel.muzzle()
+      if (view.tick - warden.strike.tick < 3) shoot(from.x, from.y, from.z, warden.strike, 'arcane', .8)
+    }
   }
   function syncBombards(view: MatchView) {
     const current = new Set<string>()
@@ -432,6 +464,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       if (el.marker.em) el.marker.em.style.width = `${Math.max(0, turret.hp / turret.maxHp * 100)}%`
     }
     structureFx.sync(view, [centers[0].anchor.scale.y, centers[1].anchor.scale.y])
+    syncWarden(view, inMatch, reset)
     const active = new Set<number>()
     const foes: [Unit[], Unit[]] = [[], []]
     for (const unit of view.units) if (unit.hp > 0) foes[unit.side === 0 ? 1 : 0].push(unit)
@@ -523,6 +556,10 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
         pulse(event)
         heroEffects.event(event, now, view)
         vfx.event(event)
+        if (event.kind === 'warden' && event.side !== undefined) {
+          wardenModel.burst()
+          vfx.blast(WARDEN_X, WARDEN_Z, 1.2, 0xb18cff)
+        }
       }
       lastEvent = event.id
     }
@@ -553,7 +590,8 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       mesh.shadow.visible = hero.hp > 0
     }
     if (fieldCamera.update(delta / 1000, local?.motion.pose)) dirty = markerDirty = true
-    const castingFx = heroEffects.animate(time)
+    const wardenAnimating = wardenModel.update(time / 1000, delta / 1000)
+    const castingFx = heroEffects.animate(time) || wardenAnimating
     vfx.update(time, height * renderer.getPixelRatio())
     const ownIntent = !heroAim && local && local.hero.hp > 0 ? local.hero.castIntent : undefined
     const focusPoint = local?.hero.hp ? local.hero.focusPoint : undefined
@@ -705,6 +743,7 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       heroEffects.dispose()
       damageNumbers.dispose()
       structureFx.dispose()
+      wardenModel.dispose()
       vfx.dispose()
       pointInput.dispose()
       for (const [id, mesh] of [...units]) disposeUnitMesh(id, mesh)

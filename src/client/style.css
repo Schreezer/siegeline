@@ -187,6 +187,13 @@ p, h1, h2 { margin: 0; }
 .field-marker em { display: block; width: 100%; height: 100%; background: currentColor; transition: width .18s linear; }
 .field-keep { font-size: 10px; padding: 5px 6px 4px; }
 .field-mid { color: #e8c690; min-width: 0; }
+.field-warden { color: #c7adff; border-color: #6b4fb066; }
+.field-warden small { grid-column: 1 / -1; display: none; text-align: center; color: #e9dcff; font-size: 11px; letter-spacing: .04em; }
+.field-warden.dormant { opacity: .82; }
+.field-warden.dormant b { display: none; }
+.field-warden.dormant small { display: block; }
+.field-warden.unseen b { opacity: .35; }
+.field-warden.provoked { color: #ffad94; border-color: #ff7a5c88; }
 .aiming .arena-canvas, .aiming .field-turret { cursor: crosshair; }
 .aiming .field-turret { pointer-events: auto; }
 .target-hint {
@@ -1061,3 +1068,11 @@ body:has(.scoreboard:not([hidden])) :is(.announcer, .respawn) { visibility: hidd
 /* The title screen keeps the battlefield's name tags out of the logo's way. */
 #app:not(.in-match) .arena-labels { opacity: 0; }
 .income strong { white-space: nowrap; }
+
+/* Blessing timers hang just under the clock. */
+.match-clock { position: relative; }
+.buff-strip { position: absolute; top: calc(100% + 14px); left: 50%; translate: -50% 0; display: flex; gap: 6px; white-space: nowrap; pointer-events: auto; }
+.buff-strip[hidden] { display: none; }
+.buff { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px 4px 6px; border-radius: 999px; font: 700 10px/1 var(--mono); letter-spacing: .04em; background: #1b1526e8; border: 1px solid #9d7bff88; color: #dccbff; box-shadow: 0 0 14px #9d7bff44; }
+.buff svg { width: 12px; height: 12px; }
+.buff-enemy { border-color: #ff8a6b88; color: #ffc3b0; background: #2a1814e8; box-shadow: 0 0 14px #ff7a5c33; }

@@ -4,6 +4,7 @@ import {
 } from '../game/catalog.js'
 import { createBot } from '../game/bot.js'
 import { DEFAULT_DIFFICULTY, DIFFICULTIES, DIFFICULTY_LABELS, isDifficulty } from '../game/difficulty.js'
+import { WARDEN_RADIUS } from '../game/warden.js'
 import { HERO, HERO_DEPTH, HERO_ULT_UNLOCK_LEVEL, heroAtShop, heroSkillUnlocked } from '../game/heroes.js'
 import { keepDamageDealt } from '../game/outcome.js'
 import { matchView } from '../game/protocol.js'
@@ -81,6 +82,7 @@ root.innerHTML = `
         <ol class="phases" id="phases" aria-label="Match phases">
           ${Object.values(PHASE_NAMES).map((name, index) => `<li ${index === 0 ? 'class="current" ' : ''}title="${name}"></li>`).join('')}
         </ol>
+        <div class="buff-strip" id="buff-strip" aria-live="polite" hidden></div>
       </div>
       <div class="faction faction-right">
         <span class="faction-icon">${crest}</span>
@@ -224,6 +226,7 @@ root.innerHTML = `
       <dt>Move the camera</dt><dd>Click and drag in free camera. Alt-drag or middle-drag pans even while following a hero. In army-only mode, the arrow keys pan too. Scroll or pinch to zoom, or tap the minimap to jump.</dd>
       <dt>Play a hero</dt><dd>Right-click or tap open ground to move, or right-click/tap a visible enemy to focus-attack. Hold the arrow keys or drag while following your hero. Press Q, W, E or R, then click or tap to cast (out-of-range casts walk into range first; toggle Quick cast to fire at the cursor). Right-click cancels aim. Press B or Recall to channel back to your gate for fast healing. Heroes also regenerate slowly out of combat and gain brief haste after respawning or recalling. Press F to toggle follow.</dd>
       <dt>Buy gear</dt><dd>The four slots under your skills are gear: Warblade, Bulwark Plate, Striders and Runed Sigil, three ranks each. They glow when you are near your gate (or waiting to respawn) and can afford the next rank. Gear spends the same gold as your waves.</dd>
+      <dt>The Warden</dt><dd>From 3:00 a violet crystal guardian stands beside midfield. It ignores heroes until one strikes it, then fires back. Right-click it or hit it with skills; the side that finishes it earns 60 gold, hero XP and the Warden's Blessing: 20% more army damage for 90 seconds. It wakes again 2:30 later, and its timer shows on the field and the minimap.</dd>
       <dt>Scoreboard</dt><dd>Hold Tab to compare both sides: your Keep, upgrades and turrets, and whatever your scouts have seen of the rival's.</dd>
       <dt>Speak an order</dt><dd>With the general enabled, hold V or the microphone button, speak, then release. Review and send the transcript to queue the order for the next wave.</dd>
       <dt>Overtime at ${OVERTIME_MINUTE}:00</dt><dd>For five minutes, waves arrive every ${ENDGAME_WAVE_SECONDS} seconds and troops move ${OVERTIME_SPEED_BOOST * 100}% faster. Units cost less, Bombard strengthens, and fallen turrets stay down.</dd>
@@ -592,7 +595,10 @@ function focusTargetNear(view: MatchView, point: HeroPoint): HeroPoint | undefin
   const unit = view.units
     .filter(item => item.side !== view.side && item.hp > 0 && Math.hypot(item.x - point.x, item.z - point.z) <= 1.8)
     .sort((a, b) => Math.hypot(a.x - point.x, a.z - point.z) - Math.hypot(b.x - point.x, b.z - point.z) || a.id - b.id)[0]
-  return unit ? { x: unit.x, z: unit.z } : undefined
+  if (unit) return { x: unit.x, z: unit.z }
+  const warden = view.warden
+  if (warden?.visible && warden.respawnAt === 0 && Math.hypot(warden.x - point.x, warden.z - point.z) <= WARDEN_RADIUS + 1) return { x: warden.x, z: warden.z }
+  return undefined
 }
 // Desktop HUD: the General folds down to its header and latest reply until opened. Enter opens it
 // and puts the cursor in the order box, the way a chat line opens in other games; Escape folds it.
@@ -783,10 +789,28 @@ const FEED_ICONS: Partial<Record<GameEvent['kind'], string>> = {
   heroRespawn: feedSvg('<path d="M36 18a14 14 0 1 0 2 12" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/><path d="M38 6v13H25z"/>'),
   heroRecall: feedSvg('<path d="M36 18a14 14 0 1 0 2 12" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/><path d="M38 6v13H25z"/>'),
   heroLevel: feedSvg('<path d="M24 6l14 14h-9v18H19V20h-9z"/>'),
+  warden: feedSvg('<path d="M24 3l10 15-10 25-10-25z"/>'),
   heroGear: feedSvg('<path d="M24 4l5 6v20h-10V10z"/><path d="M13 30h22v4H13zM22 34h4v9h-4z"/>'),
   phase: feedSvg('<circle cx="24" cy="24" r="16" fill="none" stroke="currentColor" stroke-width="4"/><path d="M24 14v11l7 5" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>'),
   victory: feedSvg('<path d="M7 36l-2-22 10 9 9-15 9 15 10-9-2 22z"/>'),
   starved: feedSvg('<circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" stroke-width="4"/><path d="M14 34L34 14" stroke="currentColor" stroke-width="4"/>'),
+}
+let lastBuffs = ''
+/** Timers under the clock: the Warden's Blessing on either side. */
+function updateBuffs(view: MatchView) {
+  const crystal = '<svg viewBox="0 0 48 48" fill="currentColor" aria-hidden="true"><path d="M24 3l10 15-10 25-10-25z"/></svg>'
+  const left = (until: number | undefined) => until !== undefined && until > view.tick && view.winner === null ? Math.ceil((until - view.tick) / TICK_RATE) : 0
+  const own = left(view.own.blessingUntil)
+  const rival = left(view.players[view.side === 0 ? 1 : 0].blessingUntil)
+  const chips = [
+    own ? `<span class="buff buff-ally" title="Warden's Blessing: your army deals 20% more damage">${crystal}Blessing ${mmss(own)}</span>` : '',
+    rival ? `<span class="buff buff-enemy" title="The rival army deals 20% more damage">${crystal}Rival blessed ${mmss(rival)}</span>` : '',
+  ].join('')
+  if (chips === lastBuffs) return
+  lastBuffs = chips
+  const strip = element('buff-strip')
+  strip.innerHTML = chips
+  strip.hidden = !chips
 }
 function updateFeed(view: MatchView) {
   // Skill casts show on the battlefield; in the feed they would bury turrets, kills and waves.
@@ -950,6 +974,7 @@ function render(view: MatchView) {
   }
   combatAudio.update(view, arena.viewport().x)
   updateFeed(view)
+  updateBuffs(view)
   announceLosses(view)
   if (!training.active()) announcer.announce(collectAnnouncements(view, announcerMemory))
   if (!training.active()) recordView(matchRecord, view)

@@ -9,10 +9,11 @@ import { heroClassLabel, KEEP_ALERT_LEVELS } from './hero-readability.js'
  * Keep under siege. Pure, so the rules are tested without a DOM; announcer.ts draws them.
  */
 export type AnnouncementTone = 'ally' | 'enemy' | 'neutral' | 'epic'
-export type AnnouncementIcon = 'turret' | 'skull' | 'blood' | 'horn' | 'keep' | 'clock' | 'crown' | 'star'
+export type AnnouncementIcon = 'turret' | 'skull' | 'blood' | 'horn' | 'keep' | 'clock' | 'crown' | 'star' | 'crystal'
 export type AnnouncementVoice =
   | 'first-blood' | 'enemy-slain' | 'ally-slain' | 'turret-destroyed' | 'turret-lost'
   | 'armies-march' | 'late-game' | 'overtime' | 'sudden-death' | 'keep-siege' | 'enemy-keep' | 'ultimate'
+  | 'warden-awakens' | 'warden-ally' | 'warden-enemy'
 
 export interface Announcement {
   /** Unique per match, so one call-out never shows twice. */
@@ -80,6 +81,11 @@ function fromEvent(event: GameEvent, view: Pick<MatchView, 'side' | 'heroes'>, m
     case 'wave':
       if (!ours || !/^Wave 1 /.test(event.text)) return null
       return { key, title: 'The armies march', subtitle: 'First wave deployed', tone: 'neutral', icon: 'horn', voice: 'armies-march', priority: 2 }
+    case 'warden':
+      if (event.side === undefined) return { key, title: 'The Warden awakens', subtitle: 'Strike it with your hero to claim its blessing', tone: 'neutral', icon: 'crystal', voice: 'warden-awakens', priority: 3 }
+      return ours
+        ? { key, title: "Warden's Blessing", subtitle: 'Your army hits 20% harder for 90s', tone: 'epic', icon: 'crystal', voice: 'warden-ally', priority: 6 }
+        : { key, title: 'The enemy claims the Warden', subtitle: 'Their army hits 20% harder for 90s', tone: 'enemy', icon: 'crystal', voice: 'warden-enemy', priority: 6 }
     case 'phase': {
       const call = PHASE_CALLS[event.text]
       return call ? { key, ...call } : null

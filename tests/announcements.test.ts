@@ -77,3 +77,17 @@ test('Keep thresholds fire once each, and the rival Keep only while visible', ()
   assert.deepEqual(collectAnnouncements(view([], { enemy: 400, enemyVisible: false }), memory), [])
   assert.deepEqual(collectAnnouncements(view([], { enemy: 400 }), memory).map(item => item.title), ['Enemy Keep breached'])
 })
+
+test('the Warden waking and each claim get their own call', () => {
+  const memory = freshAnnouncerMemory()
+  const [wake, ours, theirs] = collectAnnouncements(view([
+    { kind: 'warden', text: 'The Warden awakens' },
+    { kind: 'warden', side: 0, text: "Warden's Blessing claimed (+60g)" },
+    { kind: 'warden', side: 1, text: "Warden's Blessing claimed (+60g)" },
+  ]), memory)
+  assert.equal(wake?.voice, 'warden-awakens')
+  assert.equal(ours?.voice, 'warden-ally')
+  assert.equal(ours?.tone, 'epic')
+  assert.equal(theirs?.voice, 'warden-enemy')
+  assert.equal(theirs?.tone, 'enemy')
+})

@@ -13,6 +13,7 @@ const ICONS: Record<AnnouncementIcon, string> = {
   clock: '<circle cx="24" cy="24" r="16" fill="none" stroke="currentColor" stroke-width="4"/><path d="M24 14v11l7 5" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>',
   crown: '<path d="M7 36l-2-22 10 9 9-15 9 15 10-9-2 22z"/><rect x="7" y="38" width="34" height="4"/>',
   star: '<path d="M24 4l5.6 13.6L44 18.6l-11 9.4 3.4 14.4L24 34.6l-12.4 7.8L15 28 4 18.6l14.4-1z"/>',
+  crystal: '<path d="M24 3l10 15-10 25-10-25z"/><path d="M8 40h32l-4-6H12z" opacity=".6"/>',
 }
 
 export function createAnnouncer(host: HTMLElement, onShow?: (announcement: Announcement) => void) {
