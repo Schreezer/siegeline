@@ -829,6 +829,7 @@ const FEED_ICONS: Partial<Record<GameEvent['kind'], string>> = {
 }
 let lastBuffs = ''
 let lastRecapKey = ''
+let lastUltVoice = 0
 /** The rival's hero class, remembered from the last sighting so recaps can name its skills in fog. */
 let rivalHeroKind: HeroKind | undefined
 /** Timers under the clock: the Warden's Blessing on either side. */
@@ -1019,6 +1020,13 @@ function render(view: MatchView) {
     text('army-count', `${friendly} allies · ${enemy} rivals seen`)
   }
   combatAudio.update(view, arena.viewport().x)
+  // Heroes shout when they unleash an ultimate (yours, or the rival's when it is in sight).
+  for (const event of view.events) {
+    if (event.id <= lastUltVoice) continue
+    lastUltVoice = event.id
+    const caster = event.side === undefined ? undefined : view.heroes?.[event.side]
+    if (event.kind === 'heroSkill' && event.skill === 3 && caster && view.tick - event.tick < TICK_RATE) sound.play(`voice-hero-${caster.kind}-ult`)
+  }
   updateFeed(view)
   updateBuffs(view)
   announceLosses(view)
@@ -1179,9 +1187,15 @@ function buildHeroCards() {
   host.addEventListener('click', event => {
     const card = (event.target as HTMLElement).closest<HTMLElement>('.hero-card')
     if (!card?.dataset.kind) return
+    const changed = select.value !== card.dataset.kind
     select.value = card.dataset.kind
     select.dispatchEvent(new Event('change', { bubbles: true }))
     refresh()
+    // The hero introduces itself, the way a pick does in a hero game's draft.
+    if (changed || !card.dataset.spoke) {
+      card.dataset.spoke = '1'
+      sound.play(`voice-hero-${card.dataset.kind as HeroKind}-pick`)
+    }
   })
   select.addEventListener('change', refresh)
   refresh()
@@ -1360,6 +1374,7 @@ function resetDisplay() {
   setHidden('result-rank', true)
   lastRecapKey = ''
   lastBuffs = ''
+  lastUltVoice = 0
   lastSeenKeep.fill(null)
   clearArrowMovement(false)
   localPaused = false

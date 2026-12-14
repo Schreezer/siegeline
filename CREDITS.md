@@ -134,6 +134,10 @@ Pack licence copies: `public/assets/licenses/kenney-impact-sounds-license.txt`, 
 
 The twenty-one lines in `public/assets/audio/announcer/` are AI-generated speech, not a recording of a person. They were produced with OpenAI's `gpt-4o-mini-tts` model (voice `onyx`) from short scripted lines ("First blood!", "Enemy turret destroyed.", and so on), then processed with FFmpeg (a bass shelf, a short echo, loudness normalisation) and encoded as Ogg Opus. Under OpenAI's terms the output belongs to the project; OpenAI's usage policies ask that players be told the voice is AI-generated, which this note does.
 
+## Hero voices (added 2026-12-14)
+
+The eight lines in `public/assets/audio/heroes-voice/` (a pick quote and an ultimate battle cry for each hero) are AI-generated speech from the same `gpt-4o-mini-tts` model, with one voice per hero: `ash` for Aldric Vowshield, `nova` for Mira Thornwake, `shimmer` for Sera Nyx and `verse` for Brass Tessel. They were loudness-normalised with FFmpeg and encoded as Ogg Opus. They are not recordings of any person.
+
 ## Fonts
 
 License: [SIL Open Font License 1.1](https://openfontlicense.org/). Font binaries are verbatim copies from the commit-pinned primary `google/fonts` URLs below, renamed only for simpler web paths. The required OFL text is stored beside each family.

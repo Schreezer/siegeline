@@ -96,7 +96,15 @@
     "voice-killing-spree": "assets/audio/announcer/killing-spree.ogg",
     "voice-rampage": "assets/audio/announcer/rampage.ogg",
     "voice-unstoppable": "assets/audio/announcer/unstoppable.ogg",
-    "voice-shutdown": "assets/audio/announcer/shutdown.ogg"
+    "voice-shutdown": "assets/audio/announcer/shutdown.ogg",
+    "voice-hero-vanguard-pick": "assets/audio/heroes-voice/vanguard-pick.ogg",
+    "voice-hero-vanguard-ult": "assets/audio/heroes-voice/vanguard-ult.ogg",
+    "voice-hero-ranger-pick": "assets/audio/heroes-voice/ranger-pick.ogg",
+    "voice-hero-ranger-ult": "assets/audio/heroes-voice/ranger-ult.ogg",
+    "voice-hero-arcanist-pick": "assets/audio/heroes-voice/arcanist-pick.ogg",
+    "voice-hero-arcanist-ult": "assets/audio/heroes-voice/arcanist-ult.ogg",
+    "voice-hero-engineer-pick": "assets/audio/heroes-voice/engineer-pick.ogg",
+    "voice-hero-engineer-ult": "assets/audio/heroes-voice/engineer-ult.ogg"
   },
   "music": {
     "battle": "assets/audio/music/battle.ogg",

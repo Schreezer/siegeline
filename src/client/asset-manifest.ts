@@ -11,6 +11,7 @@ export const soundCues = [
   'voice-enemy-keep', 'voice-ultimate', 'voice-victory', 'voice-defeat',
   'voice-warden-awakens', 'voice-warden-ally', 'voice-warden-enemy',
   'voice-killing-spree', 'voice-rampage', 'voice-unstoppable', 'voice-shutdown',
+  'voice-hero-vanguard-pick', 'voice-hero-vanguard-ult', 'voice-hero-ranger-pick', 'voice-hero-ranger-ult', 'voice-hero-arcanist-pick', 'voice-hero-arcanist-ult', 'voice-hero-engineer-pick', 'voice-hero-engineer-ult',
 ] as const
 export type SoundCue = typeof soundCues[number]
 export const musicMoods = ['battle', 'tense'] as const
