@@ -24,6 +24,9 @@ export function setViewInsets(top: number, bottom: number) {
   for (const listener of insetListeners) listener()
 }
 
+/** The current HUD insets, for overlays that should stay out from under the HUD. */
+export function viewInsets() { return { top: insetTop, bottom: insetBottom } }
+
 // A phone held sideways is a short, wide window under a lot of HUD. Army-only players, who watch the
 // whole lane rather than one hero, get a slightly farther camera there so the keep and towers fit.
 let armyDistanceScale = 1

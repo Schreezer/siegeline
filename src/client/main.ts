@@ -1013,6 +1013,8 @@ function setScoreboard(open: boolean) {
 // Hold Tab for the scoreboard, the way most real-time games show one.
 window.addEventListener('keydown', event => {
   if (event.key !== 'Tab' || event.repeat || gameStatus.mode === 'lobby' || isTextControl(event.target) || document.querySelector('dialog[open]')) return
+  // Leave Tab to move focus after the match ends, or while someone is already tabbing through buttons.
+  if (element('app').classList.contains('match-over') || document.activeElement?.matches(':focus-visible')) return
   event.preventDefault()
   setScoreboard(true)
 })

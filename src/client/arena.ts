@@ -13,7 +13,7 @@ import { createBattleFog } from './battle-fog.js'
 import { terrain } from './terrain.js'
 import { createAtmosphere } from './atmosphere.js'
 import { lightQuality } from './quality.js'
-import { battleCamera, bindBattleInput, type ArenaInput } from './camera.js'
+import { battleCamera, viewInsets, bindBattleInput, type ArenaInput } from './camera.js'
 import { createDamageNumbers } from './damage-numbers.js'
 import { createBattleVfx, type ShotStyle } from './battle-vfx.js'
 import { createHeroArt } from './hero-art.js'
@@ -652,10 +652,13 @@ export function createArena(root: HTMLElement, select: (target: Target) => void,
       }
     }
     warningMaterial.opacity = .48 + Math.sin(time / 110) * .23
-    if (markerDirty) for (const item of allMarkers) {
+    // Name tags that would land under the HUD's top strip or bottom console are hidden.
+    const insets = markerDirty ? viewInsets() : null
+    if (markerDirty && insets) for (const item of allMarkers) {
       projected.set(item.x, item.y, item.z).project(camera)
+      const screenY = (.5 - projected.y / 2) * height
       item.element.style.visibility = projected.z < -1 || projected.z > 1 || Math.abs(projected.x) > 1.06
-        || Math.abs(projected.y) > 1.08 ? 'hidden' : ''
+        || Math.abs(projected.y) > 1.08 || (insets.top && screenY < insets.top + 24) || (insets.bottom && screenY > height - insets.bottom) ? 'hidden' : ''
       item.element.style.transform = `translate3d(${(projected.x / 2 + .5) * width}px,${(.5 - projected.y / 2) * height}px,0) translate(-50%,-100%)`
     }
     markerDirty = false
