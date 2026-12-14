@@ -1,5 +1,5 @@
 import { assetUrl, loadAssetManifest } from './asset-manifest.js'
-import type { MusicMood, SoundCue } from './asset-manifest.js'
+import { soundCues, type MusicMood, type SoundCue } from './asset-manifest.js'
 import { VoiceBudget } from './combat-audio.js'
 
 export interface CueOptions {
@@ -29,6 +29,10 @@ interface CueSpec {
   duckMs?: number
 }
 
+// The announcer's spoken lines: one voice at a time, ducking the battle underneath.
+const ANNOUNCER_VOICES = soundCues.filter((cue): cue is AnnouncerVoiceCue => cue.startsWith('voice-'))
+type AnnouncerVoiceCue = Extract<SoundCue, `voice-${string}`>
+
 const CUE_SPEC: Record<SoundCue, CueSpec> = {
   click: { volume: .45, throttle: 60, maxVoices: 2 },
   wave: { volume: .6, throttle: 450, maxVoices: 1 },
@@ -57,12 +61,14 @@ const CUE_SPEC: Record<SoundCue, CueSpec> = {
   'hero-engineer': { volume: .7, throttle: 150, maxVoices: 2, jitter: .05 },
   'level-up': { volume: .8, throttle: 400, maxVoices: 1 },
   'low-keep': { volume: .8, throttle: 1500, maxVoices: 1 },
+  ...Object.fromEntries(ANNOUNCER_VOICES.map(cue => [cue, { volume: 1.05, throttle: 400, maxVoices: 1, duckMs: 1400 }])) as Record<AnnouncerVoiceCue, CueSpec>,
 }
 
 const WARM_CUES: SoundCue[] = [
   'melee-hit', 'arrow-hit', 'arrow-fire', 'magic-hit', 'death', 'hoof', 'ram-impact',
   'turret-arrow', 'mortar-fire', 'mortar-blast', 'frost-hit', 'turret-destroyed', 'keep-hit',
   'wave-horn', 'hero-vanguard', 'hero-ranger', 'hero-arcanist', 'hero-engineer', 'level-up', 'low-keep',
+  ...ANNOUNCER_VOICES,
 ]
 const MAX_VOICES = 22
 const MAX_DISTANCE = 120
@@ -393,6 +399,8 @@ export function createSound(): SoundController {
         return
       }
       if (!clips.length) {
+        // A missing voice line stays silent rather than standing in with a synth tone.
+        if (cue.startsWith('voice-')) { finish(); return }
         synthCue(audioContext, sfxBus, cue, finish)
         return
       }

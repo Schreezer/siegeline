@@ -305,7 +305,7 @@ const arena = createArena(element('field'), ({ x, slot }) => {
 }, { move: moveHero, cast: castHero, frame: driveArrowMovement })
 const announcer = createAnnouncer(element('field'), playAnnouncementCue)
 function playAnnouncementCue(announcement: Announcement) {
-  sound.play(announcement.tone === 'enemy' ? 'low-keep' : announcement.tone === 'neutral' ? 'wave-horn' : 'level-up')
+  sound.play(`voice-${announcement.voice}`)
 }
 const minimap = createMinimap(element<HTMLButtonElement>('minimap'), point => arena.focus(point))
 const heroHud = createHeroHud(element('hero-hud'), selectHeroSkill, recallHero)
@@ -858,6 +858,7 @@ function render(view: MatchView) {
     element('result').dataset.outcome = view.winner === 'draw' ? 'draw' : won ? 'victory' : 'defeat'
     setHidden('result', false)
     sound.play(won ? 'victory' : 'defeat')
+    if (view.winner !== 'draw') window.setTimeout(() => sound.play(won ? 'voice-victory' : 'voice-defeat'), 700)
     setAim(null)
   }
 }

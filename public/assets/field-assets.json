@@ -75,7 +75,21 @@
     "hero-arcanist": "assets/audio/hero/arcanist-cast.ogg",
     "hero-engineer": "assets/audio/hero/engineer-cast.ogg",
     "level-up": "assets/audio/events/level-up.ogg",
-    "low-keep": "assets/audio/events/low-keep.ogg"
+    "low-keep": "assets/audio/events/low-keep.ogg",
+    "voice-first-blood": "assets/audio/announcer/first-blood.ogg",
+    "voice-enemy-slain": "assets/audio/announcer/enemy-slain.ogg",
+    "voice-ally-slain": "assets/audio/announcer/ally-slain.ogg",
+    "voice-turret-destroyed": "assets/audio/announcer/turret-destroyed.ogg",
+    "voice-turret-lost": "assets/audio/announcer/turret-lost.ogg",
+    "voice-armies-march": "assets/audio/announcer/armies-march.ogg",
+    "voice-late-game": "assets/audio/announcer/late-game.ogg",
+    "voice-overtime": "assets/audio/announcer/overtime.ogg",
+    "voice-sudden-death": "assets/audio/announcer/sudden-death.ogg",
+    "voice-keep-siege": "assets/audio/announcer/keep-siege.ogg",
+    "voice-enemy-keep": "assets/audio/announcer/enemy-keep.ogg",
+    "voice-ultimate": "assets/audio/announcer/ultimate.ogg",
+    "voice-victory": "assets/audio/announcer/victory.ogg",
+    "voice-defeat": "assets/audio/announcer/defeat.ogg"
   },
   "music": {
     "battle": "assets/audio/music/battle.ogg",
