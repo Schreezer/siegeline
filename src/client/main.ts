@@ -27,7 +27,7 @@ import { createMinimap } from './minimap.js'
 import { createPhone, enterLandscapeFullscreen, leaveLandscapeFullscreen, rotateBlocked, type PhoneMode } from './phone.js'
 import { createPlanner } from './plans.js'
 import { recordedSpeechRecognition, recordingFormat, uploadRecording } from './recorded-speech.js'
-import { createSound } from './sound.js'
+import { createSound, type VolumeKind } from './sound.js'
 import { createTraining } from './training.js'
 import { UPKEEP_HINT, treasuryState } from './treasury.js'
 import { createTutorial } from './tutorial.js'
@@ -55,6 +55,7 @@ root.innerHTML = `
     <button type="button" class="utility menu-toggle" id="menu" aria-label="Menu" aria-expanded="false" aria-controls="tools"><span aria-hidden="true"></span></button>
     <nav class="tools" id="tools" aria-label="Game utilities">
       <button type="button" class="utility" id="help" aria-label="Field guide"><span class="long-label">Field guide</span><span class="short-label">Guide</span></button>
+      <button type="button" class="utility" id="settings" aria-label="Settings"><span class="long-label">Settings</span><span class="short-label">Settings</span></button>
       <button type="button" class="utility" id="sound" aria-pressed="false">Sound off</button>
       <button type="button" class="utility" id="music" aria-pressed="false">Music off</button>
       <button type="button" class="utility" id="plans" aria-label="Standing orders" hidden><span class="long-label">Standing orders</span><span class="short-label">Orders</span></button>
@@ -223,7 +224,22 @@ root.innerHTML = `
     </dl>
     <button type="button" class="utility replay-tutorial" id="replay-tutorial">Replay tutorial</button>
   </dialog>
-  <dialog class="guide planner" id="planner"></dialog>`
+  <dialog class="guide planner" id="planner"></dialog>
+  <dialog class="guide settings" id="settings-dialog" aria-label="Settings">
+    <form method="dialog"><button type="submit" class="utility close-guide" aria-label="Close settings">×</button></form>
+    <span class="eyebrow">OPTIONS</span>
+    <h2>Settings</h2>
+    <section class="settings-group">
+      <h3>Sound</h3>
+      <label class="settings-toggle"><input type="checkbox" id="set-sound"> Sound effects and announcer</label>
+      <label class="settings-toggle"><input type="checkbox" id="set-music"> Music</label>
+      ${(['master', 'effects', 'voice', 'music'] as const).map(kind => `<label class="settings-slider"><span>${{ master: 'Master', effects: 'Effects', voice: 'Announcer', music: 'Music' }[kind]}</span><input type="range" min="0" max="100" step="1" data-volume="${kind}"><output data-volume-out="${kind}"></output></label>`).join('')}
+    </section>
+    <section class="settings-group">
+      <h3>Heroes</h3>
+      <label class="settings-toggle"><input type="checkbox" id="set-quick-cast"> Quick cast: Q, W, E and R cast at the cursor at once</label>
+    </section>
+  </dialog>`
 function element<T extends HTMLElement = HTMLElement>(id: string) {
   return document.getElementById(id) as T
 }
@@ -1350,6 +1366,28 @@ function showInvite(url: string) {
 }
 onClick('plans', () => { if (activeView) planner.open(activeView) })
 onClick('help', () => element<HTMLDialogElement>('guide').showModal())
+function refreshSettings() {
+  element<HTMLInputElement>('set-sound').checked = sound.enabled()
+  element<HTMLInputElement>('set-music').checked = sound.musicEnabled()
+  element<HTMLInputElement>('set-quick-cast').checked = quickCast
+  for (const input of document.querySelectorAll<HTMLInputElement>('[data-volume]')) {
+    const kind = input.dataset.volume as VolumeKind
+    input.value = String(Math.round(sound.volume(kind) * 100))
+    document.querySelector(`[data-volume-out="${kind}"]`)!.textContent = `${input.value}%`
+  }
+}
+onClick('settings', () => { refreshSettings(); element<HTMLDialogElement>('settings-dialog').showModal() })
+element('set-sound').addEventListener('change', () => { sound.toggle(); refreshSound(); refreshSettings(); sound.play('click') })
+element('set-music').addEventListener('change', () => { sound.toggleMusic(); refreshSound(); refreshSettings() })
+element('set-quick-cast').addEventListener('change', () => { quickCast = element<HTMLInputElement>('set-quick-cast').checked; saveQuickCast(quickCast); refreshQuickCast() })
+for (const input of document.querySelectorAll<HTMLInputElement>('[data-volume]')) {
+  input.addEventListener('input', () => {
+    sound.setVolume(input.dataset.volume as VolumeKind, Number(input.value) / 100)
+    document.querySelector(`[data-volume-out="${input.dataset.volume}"]`)!.textContent = `${input.value}%`
+  })
+  // A short sample on release, so the level can be heard.
+  input.addEventListener('change', () => sound.play(input.dataset.volume === 'voice' ? 'voice-armies-march' : 'click'))
+}
 onClick('sound', () => { sound.toggle(); refreshSound(); sound.play('click') })
 onClick('music', () => { sound.toggleMusic(); refreshSound() })
 onClick('zoom', () => {

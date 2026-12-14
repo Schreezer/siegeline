@@ -19,6 +19,25 @@ export interface SoundController {
   startMusic(): void
   setMusicMood(mood: MusicMood): void
   stopMusic(): void
+  volume(kind: VolumeKind): number
+  setVolume(kind: VolumeKind, value: number): void
+}
+
+export type VolumeKind = 'master' | 'effects' | 'voice' | 'music'
+const VOLUME_KEY = 'siegeline:volumes'
+const DEFAULT_VOLUMES: Record<VolumeKind, number> = { master: .85, effects: 1, voice: 1, music: 1 }
+function readVolumes(): Record<VolumeKind, number> {
+  try {
+    const stored = JSON.parse(globalThis.localStorage?.getItem(VOLUME_KEY) ?? 'null') as Partial<Record<VolumeKind, unknown>> | null
+    const volumes = { ...DEFAULT_VOLUMES }
+    for (const kind of Object.keys(DEFAULT_VOLUMES) as VolumeKind[]) {
+      const value = stored?.[kind]
+      if (typeof value === 'number' && Number.isFinite(value)) volumes[kind] = clamp(0, value, 1)
+    }
+    return volumes
+  } catch {
+    return { ...DEFAULT_VOLUMES }
+  }
 }
 
 interface CueSpec {
@@ -220,6 +239,9 @@ export function createSound(): SoundController {
   let context: AudioContext | null = null
   let master: GainNode | null = null
   let sfxBus: GainNode | null = null
+  let voiceBus: GainNode | null = null
+  let effectsBus: GainNode | null = null
+  const volumes = readVolumes()
   let musicBus: GainNode | null = null
   let listenerX = 0
   let warmed = false
@@ -242,13 +264,20 @@ export function createSound(): SoundController {
     if (!constructor) return null
     context = new constructor()
     master = context.createGain()
-    master.gain.value = .85
+    master.gain.value = volumes.master
     master.connect(context.destination)
     sfxBus = context.createGain()
     sfxBus.gain.value = sfxOn ? 1 : 0
     sfxBus.connect(master)
+    // Effects and the announcer share the sound switch but have their own levels.
+    voiceBus = context.createGain()
+    voiceBus.gain.value = volumes.voice
+    voiceBus.connect(sfxBus)
+    effectsBus = context.createGain()
+    effectsBus.gain.value = volumes.effects
+    effectsBus.connect(sfxBus)
     musicBus = context.createGain()
-    musicBus.gain.value = musicOn ? MUSIC_LEVEL * musicDuck : 0
+    musicBus.gain.value = musicOn ? MUSIC_LEVEL * musicDuck * volumes.music : 0
     musicBus.connect(master)
     return context
   }
@@ -303,7 +332,7 @@ export function createSound(): SoundController {
 
   const applyMusicBus = () => {
     if (!context || !musicBus) return
-    musicBus.gain.setTargetAtTime(musicOn ? MUSIC_LEVEL * musicDuck : 0, context.currentTime, .08)
+    musicBus.gain.setTargetAtTime(musicOn ? MUSIC_LEVEL * musicDuck * volumes.music : 0, context.currentTime, .08)
   }
 
   const duck = (duration: number) => {
@@ -401,7 +430,7 @@ export function createSound(): SoundController {
       if (!clips.length) {
         // A missing voice line stays silent rather than standing in with a synth tone.
         if (cue.startsWith('voice-')) { finish(); return }
-        synthCue(audioContext, sfxBus, cue, finish)
+        synthCue(audioContext, effectsBus ?? sfxBus, cue, finish)
         return
       }
       const clip = clips[Math.floor(Math.random() * clips.length)]!
@@ -418,7 +447,7 @@ export function createSound(): SoundController {
         tail = panner
       }
       source.connect(gain)
-      tail.connect(sfxBus)
+      tail.connect((cue.startsWith('voice-') ? voiceBus : effectsBus) ?? sfxBus)
       source.onended = () => {
         finish()
         source.disconnect()
@@ -489,6 +518,17 @@ export function createSound(): SoundController {
       if (mood === musicMood) return
       musicMood = mood
       if (musicWanted && musicOn) void switchTrack(mood, 1.6)
+    },
+    volume(kind) {
+      return volumes[kind]
+    },
+    setVolume(kind, value) {
+      volumes[kind] = clamp(0, value, 1)
+      try { globalThis.localStorage?.setItem(VOLUME_KEY, JSON.stringify(volumes)) } catch { /* Storage unavailable. */ }
+      if (!context) return
+      const bus = kind === 'master' ? master : kind === 'voice' ? voiceBus : kind === 'effects' ? effectsBus : null
+      if (bus) bus.gain.setTargetAtTime(volumes[kind], context.currentTime, .04)
+      if (kind === 'music') applyMusicBus()
     },
     stopMusic() {
       musicWanted = false
