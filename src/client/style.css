@@ -992,3 +992,29 @@ p, h1, h2 { margin: 0; }
   .in-match.cursor-attack:not(.aiming):not(.hero-aiming) .arena-canvas { cursor: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><path d='M3 3l4 1 15 15-3 3L4 7z' fill='%23ffd2c2' stroke='%233a0f08' stroke-width='1.8' stroke-linejoin='round'/><path d='M17 24l7-7 2 2-2 2 4 4-3 3-4-4-2 2z' fill='%23ff6a4a' stroke='%233a0f08' stroke-width='1.8' stroke-linejoin='round'/></svg>") 3 3, crosshair; }
 }
 .field:has(.versus:not([hidden])) :is(.hero-hud, .minimap, .field-top, .phone-rail, .announcer, .target-hint) { visibility: hidden; }
+
+/* Lobby record strip and match history. */
+.lobby-record { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; margin-top: 12px; color: #ddc8ac; font: 11px var(--mono); }
+.lobby-record[hidden] { display: none; }
+.lobby-record b { color: #fff1d6; }
+.record-streak { padding: 2px 7px; border-radius: 99px; border: 1px solid currentColor; font-size: 10px; }
+.record-streak.is-victory { color: var(--mint); }
+.record-streak.is-defeat { color: var(--ember); }
+.record-recent { display: inline-flex; gap: 3px; }
+.record-recent i { display: grid; place-items: center; width: 17px; height: 17px; border-radius: 4px; font: 700 9px/1 var(--mono); font-style: normal; color: #120e0c; }
+.record-recent .is-victory { background: var(--mint); }
+.record-recent .is-defeat { background: var(--ember); }
+.record-recent .is-draw { background: #c9b48f; }
+.link-button { padding: 0; border: 0; background: none; color: var(--gold); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.history { width: min(520px, 94vw); }
+.history-total { margin: 0 0 10px; color: #e8d6bb; font: 13px var(--mono); }
+.history-total b { color: #fff1d6; }
+.history-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.history-list li { display: grid; grid-template-columns: 74px 1fr; gap: 2px 10px; padding: 8px 10px; border-left: 3px solid #c9b48f; border-radius: 6px; background: #ffffff08; }
+.history-list li.is-victory { border-left-color: var(--mint); }
+.history-list li.is-defeat { border-left-color: var(--ember); }
+.history-list b { grid-row: 1 / 3; align-self: center; font: 650 15px/1 var(--display); }
+.history-list li.is-victory b { color: var(--mint); }
+.history-list li.is-defeat b { color: var(--ember); }
+.history-list span { color: #efe0c7; font: 12px/1.3 var(--sans); }
+.history-list small { color: var(--muted); font: 10px/1.3 var(--mono); }

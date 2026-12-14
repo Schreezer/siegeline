@@ -41,6 +41,7 @@ import { createAnnouncer } from './announcer.js'
 import { freshMatchRecord, keepChart, recordView, resultRows } from './match-stats.js'
 import { heroColor, heroCrest, skillIcon } from './skill-icons.js'
 import { scoreboardHtml } from './scoreboard.js'
+import { addHistory, readHistory, summarize, type MatchEntry } from './history.js'
 import { installTooltips } from './tooltip.js'
 import { registerGameTips } from './tips.js'
 
@@ -157,6 +158,7 @@ root.innerHTML = `
               </div>
             </div>
             <div class="hero-cards" id="hero-cards" role="radiogroup" aria-label="Choose hero" hidden></div>
+            <div class="lobby-record" id="lobby-record" hidden></div>
             <p class="training-nudge" id="training-nudge" hidden>New here? <button type="button" id="training-nudge-start">Start with Training</button></p>
             <p id="lobby-info" class="lobby-info" role="status"></p>
             <p class="landscape-note" id="landscape-note">Best played in landscape — turn your phone sideways.</p>
@@ -228,6 +230,12 @@ root.innerHTML = `
     <button type="button" class="utility replay-tutorial" id="replay-tutorial">Replay tutorial</button>
   </dialog>
   <dialog class="guide planner" id="planner"></dialog>
+  <dialog class="guide history" id="history-dialog" aria-label="Match history">
+    <form method="dialog"><button type="submit" class="utility close-guide" aria-label="Close match history">×</button></form>
+    <span class="eyebrow">YOUR RECORD</span>
+    <h2>Match history</h2>
+    <div id="history-body"></div>
+  </dialog>
   <dialog class="guide settings" id="settings-dialog" aria-label="Settings">
     <form method="dialog"><button type="submit" class="utility close-guide" aria-label="Close settings">×</button></form>
     <span class="eyebrow">OPTIONS</span>
@@ -458,6 +466,8 @@ function selectMode(mode: typeof gameStatus.mode) {
   if (inLobby) orderConsole.resetVoice(true)
   root.classList.toggle('in-match', !inLobby)
   if (!inLobby) stopAttract()
+  // A match's last toast does not follow the player back to the lobby.
+  if (inLobby) { window.clearTimeout(toastTimer); setHidden('toast', true) }
   setHidden('lobby', !inLobby)
   for (const id of ['back', 'plans', 'dispatch', 'orders', 'zoom', 'field-bottom', 'minimap', 'phone-rail']) setHidden(id, inLobby)
   setDrawer(null)
@@ -921,6 +931,16 @@ function render(view: MatchView) {
       text('result-enemy-damage', damageFormat.format(keepDamageDealt(view, otherSide(view.side))))
     }
     renderResultStats(view)
+    addHistory({
+      at: Date.now(),
+      result: view.winner === 'draw' ? 'draw' : won ? 'victory' : 'defeat',
+      mode: gameStatus.mode === 'online' ? 'online' : 'ai',
+      ...(gameStatus.mode === 'online' ? {} : { difficulty: selectedDifficulty() }),
+      ...(view.heroes?.[view.side] ? { hero: view.heroes[view.side]!.kind } : {}),
+      seconds: second,
+      keepDamage: Math.round(keepDamageDealt(view, view.side)),
+      turrets: view.players[view.side].stats?.turretKills ?? 0,
+    })
     element('result').dataset.outcome = view.winner === 'draw' ? 'draw' : won ? 'victory' : 'defeat'
     setHidden('result', false)
     sound.play(won ? 'victory' : 'defeat')
@@ -971,6 +991,34 @@ window.addEventListener('keydown', event => {
 })
 window.addEventListener('keyup', event => { if (event.key === 'Tab' && scoreboardOpen) setScoreboard(false) })
 window.addEventListener('blur', () => { if (scoreboardOpen) setScoreboard(false) })
+// The lobby shows the record against the selected AI level and the last few results; History lists them all.
+const RESULT_MARK = { victory: 'W', defeat: 'L', draw: 'D' } as const
+function refreshRecord() {
+  const entries = readHistory()
+  const host = element('lobby-record')
+  if (!entries.length) { setHidden('lobby-record', true); return }
+  const level = selectedDifficulty()
+  const vs = summarize(entries, entry => entry.mode === 'ai' && entry.difficulty === level)
+  const streak = summarize(entries).streak
+  host.innerHTML = `<span>vs ${DIFFICULTY_LABELS[level].split(' · ')[0]} <b>${vs.wins}–${vs.losses}</b></span>
+    ${streak && streak.count > 1 && streak.result !== 'draw' ? `<span class="record-streak is-${streak.result}">${streak.count} ${streak.result === 'victory' ? 'wins' : 'losses'} in a row</span>` : ''}
+    <span class="record-recent" aria-label="Recent results">${entries.slice(0, 8).map(entry => `<i class="is-${entry.result}" title="${new Date(entry.at).toLocaleString()} · ${historyLabel(entry)}">${RESULT_MARK[entry.result]}</i>`).join('')}</span>
+    <button type="button" id="open-history" class="link-button">History</button>`
+  setHidden('lobby-record', false)
+}
+function historyLabel(entry: MatchEntry) {
+  const against = entry.mode === 'online' ? 'Online rival' : entry.difficulty ? DIFFICULTY_LABELS[entry.difficulty].split(' · ')[0] : 'AI'
+  return `${against}${entry.hero ? ` · ${HERO[entry.hero].name}` : ''} · ${formatTime(entry.seconds)}`
+}
+function openHistory() {
+  const entries = readHistory()
+  const all = summarize(entries)
+  element('history-body').innerHTML = `<p class="history-total"><b>${all.wins}</b> wins · <b>${all.losses}</b> losses${all.draws ? ` · <b>${all.draws}</b> draws` : ''}</p>
+    <ol class="history-list">${entries.map(entry => `<li class="is-${entry.result}"><b>${entry.result === 'victory' ? 'Victory' : entry.result === 'defeat' ? 'Defeat' : 'Draw'}</b>
+      <span>${historyLabel(entry)}</span><small>${entry.keepDamage.toLocaleString()} Keep damage · ${entry.turrets} turret${entry.turrets === 1 ? '' : 's'} · ${new Date(entry.at).toLocaleDateString()}</small></li>`).join('')}</ol>`
+  element<HTMLDialogElement>('history-dialog').showModal()
+}
+element('lobby-record').addEventListener('click', event => { if ((event.target as HTMLElement).id === 'open-history') openHistory() })
 function popGold(amount: number) {
   const pop = document.createElement('span')
   pop.className = 'gold-pop'
@@ -1248,6 +1296,7 @@ function returnToLobby() {
   const empty = matchView(createGame(), 0)
   arena.update(empty)
   startAttract()
+  refreshRecord()
 }
 function requestLeave() {
   if (gameStatus.mode === 'lobby') return
@@ -1403,6 +1452,7 @@ try {
 } catch { /* Storage unavailable. */ }
 element('difficulty').addEventListener('change', () => {
   try { localStorage.setItem('siegeline.difficulty', selectedDifficulty()) } catch { /* Storage unavailable. */ }
+  refreshRecord()
 })
 registerGameTips()
 installTooltips()
@@ -1572,6 +1622,7 @@ function stopAttract() {
   attractTimer = 0
 }
 startAttract()
+refreshRecord()
 function configureLobby(message = '') {
   if (roomParameter && roomParameter !== connection.seat?.room) connection.forget()
   setWaiting(false, message || ((unlocked || guestRoom === roomParameter) && roomParameter
