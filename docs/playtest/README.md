@@ -169,3 +169,35 @@ Same bench (local match at 6×, suggested waves, 5 s sample; phone = 844×390 wi
 
 Draw calls fell because terrain rocks, markers, keeps, turrets and units now merge into far fewer meshes;
 particles, projectiles, banners and flames are pooled `Points` / `InstancedMesh` draws.
+
+## League-style polish pass
+
+Branch `overnight/league-polish` reworks how a match looks and reads, with League of Legends as the bar, and makes the two easiest bots beatable by beginners.
+
+| | |
+| --- | --- |
+| [Full-screen battle HUD](league-hud.jpg) | [Lobby hero cards](league-lobby.jpg) |
+| [Post-match report](league-result.jpg) | [Hold-Tab scoreboard](league-scoreboard.jpg) |
+| [Skill hover card](league-tooltip.jpg) | [Landscape phone](league-phone.jpg) |
+
+- **Full-screen desktop HUD** (`desktop.css`) for windows of at least 1100×640: the battlefield fills the window and every control floats over it. The camera frames the lane between the top strip and the console, and army-only play pulls back (×1.3) to keep the lane in view. The lobby also floats over the whole battlefield.
+- **Hero bar:** a painted icon for each of the 16 skills (`skill-icons.ts`), with cooldown sweeps, a flash when a skill is ready, a class crest with the level, and a grey battlefield with a respawn countdown while the hero is down. Under 30% health, a red edge pulses.
+- **Army console:** icons for unit cards and command abilities. A full wave now reads "No free slot" instead of "Wave full".
+- **Readability:** the Kenney unit palette is repainted per team at runtime (`figures.ts`). Before, both armies wore copper cloth that read as Ember. The feed drops hero casts and gains icons. Bounty gold rises by the treasury, right-clicks leave a move or attack ring, and the cursor becomes a sword over an attackable enemy.
+- **Announcer** (`announcements.ts`, `announcer.ts`): banners and AI-generated voice lines for first blood, kills, turrets, phases, Keep thresholds, the ultimate unlock, and victory or defeat.
+- **Around the match:** a versus card at the start, lobby hero cards, a hold-Tab scoreboard, hover cards for skills, units and abilities, a Settings dialog with volume buses, and a post-match report with a Keep-health chart.
+
+### Beginner bots
+
+`npx tsx scripts/newcomer.ts --seeds=16` plays two scripted beginners on both sides of 16 seeds, army-only. One stays idle and never touches the console. The other follows the in-game hints: Suggested wave, the Keep when gold piles up, Weapons or Armor once the wave is full, and a mine when it is cheap.
+
+| Bot | Player | Before: wins · median end | After: wins · median end |
+| --- | --- | ---: | ---: |
+| Recruit | idle | 0/16 · 8:44 | 0/16 · 17:16 |
+| Recruit | hinted | 0/16 · 8:55 | 15/16 · 11:47 |
+| Scout | idle | 0/16 · 8:13 | 0/16 · 11:51 |
+| Scout | hinted | 0/16 · 8:31 | 6/16 · 19:12 |
+
+The hint-following player had been losing because Recruit reached Keep II at 2:00, took a doctrine and stacked Weapons and Armor, and no hint ever pointed at Weapons or Armor. Bots now take optional pacing settings: a gap between purchases, Keep and forge caps, and switches for doctrine and turret refits. Recruit buys once every 90 s, stops at Keep II and forge 1, never refits turrets or takes a doctrine, and drafts 65% of its slots. Scout buys once every 75 s, stops at Keep II and forge 2, and drafts 70%. The gold hint now also suggests Weapons or Armor.
+
+The army ladder still rises: on seeds 1–8 the harder side won 87.5% of 160 games, Scout beat Recruit 81%, and Captain beat Scout 100%. Marshal against Captain stays at 50%, as it was before this pass. New players start on Recruit, and the lobby remembers the level they choose.

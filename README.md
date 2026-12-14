@@ -11,9 +11,9 @@ npm ci
 npm run dev
 ```
 
-Open **http://localhost:5173**, choose an AI difficulty, and select **Play vs AI**. The five levels are Recruit (Beginner), Scout (Easy), Captain (Normal), Marshal (Hard), and Warlord (Expert). Higher levels react sooner, adapt their formations more often, and use abilities more readily. Without an enabled player general, the rival runs in your browser.
+Open **http://localhost:5173**, choose an AI difficulty, and select **Play vs AI**. The five levels are Recruit (Beginner), Scout (Easy), Captain (Normal), Marshal (Hard), and Warlord (Expert). Higher levels react sooner, adapt their formations more often, and use abilities more readily. Recruit and Scout also pace their spending like beginners and stop at Keep II. A first visit starts on Recruit, and the lobby remembers the level you pick. Without an enabled player general, the rival runs in your browser.
 
-Enable **Heroes** in the lobby and pick a class to fight alongside your army. Leave it unchecked for army-only play. An invite uses the host's mode and lets the guest pick their own hero. Quick matchmaking pairs players who picked the same mode.
+Enable **Heroes** in the lobby and pick a hero card to fight alongside your army. Leave it unchecked for army-only play. An invite uses the host's mode and lets the guest pick their own hero. Quick matchmaking pairs players who picked the same mode.
 
 For a friend on the same local network, run the build and start the game server:
 
@@ -27,6 +27,13 @@ Open the app using the host computer's LAN address on port **8787**. Select **In
 ## Command
 
 Your first match against the AI opens a four-step guide, and the battle waits while it is open. Replay it from the Field guide.
+
+On a desktop or tablet window at least 1100×640, the battlefield fills the screen. Gold, the next wave and the field dispatch sit top-left; the Keeps and clock hang from the top edge; the Army, Keep and Defenses console docks at the bottom; the General and the minimap take the right column. Smaller windows keep the stacked layout, and phones play in landscape (see the [playtest notes](docs/playtest/README.md#phones)).
+
+- **Announcer.** Big moments get a banner and a spoken line: first blood, heroes slain, turrets falling, the first wave, late game, overtime, sudden death, and either Keep crossing 75, 50 and 25%. The voice is AI-generated (see [CREDITS.md](CREDITS.md)).
+- **Hold Tab** for a scoreboard: your Keep, doctrine, upgrades and turrets against whatever your scouts have seen of the rival's.
+- **Settings** sets master, effects, announcer and music volume and quick cast. Hover a skill, unit card or ability for its stats.
+- **After the match**, a report compares both sides (Keep damage, turrets, kills, troops, heroes) and charts both Keeps' health over time.
 
 - **Army** changes the draft for the next wave. The first wave leaves at eight seconds, with a new wave every 15 seconds after that. Each unit occupies slots and costs gold at deployment.
 - **Hold at midfield** stages your formations. **Release** sends them together. Each formation held at midfield reduces passive income by 10%.
@@ -80,7 +87,10 @@ npm run check
 npm test
 npm run balance -- --seeds=8
 npm run balance -- --seeds=8 --heroes
+npx tsx scripts/newcomer.ts --seeds=16
 ```
+
+`scripts/newcomer.ts` plays an idle player and one who follows the in-game hints against the easy bots, to keep Recruit and Scout beatable by beginners.
 
 In the Vite dev server, add `?speed=N` (up to 40) to the URL to run a local vs-AI battle N times faster, which makes overtime and sudden death reachable in a few minutes. Production builds ignore it.
 
