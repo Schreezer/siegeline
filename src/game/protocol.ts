@@ -175,6 +175,7 @@ export function matchView(state: GameState, side: Side, options: { reveal?: bool
       destination: { x: unit.x, z: unit.z }, moveSequence: 0, cooldowns: [0, 0, 0, 0] as Hero['cooldowns'],
       nextAttack: 0, respawnAt: 0, lastHurtAt: 0, strike: safeStrike(unit.strike),
       ...(unit.gear ? { gear: { ...unit.gear } } : {}),
+      ...(unit.streak ? { streak: unit.streak } : {}),
       ...(recalling ? { recalling: true } : {}),
       ...(windup ? { windup } : {}),
       ...(stunned ? { stunned: true } : {}),

@@ -10,6 +10,7 @@ export const soundCues = [
   'voice-armies-march', 'voice-late-game', 'voice-overtime', 'voice-sudden-death', 'voice-keep-siege',
   'voice-enemy-keep', 'voice-ultimate', 'voice-victory', 'voice-defeat',
   'voice-warden-awakens', 'voice-warden-ally', 'voice-warden-enemy',
+  'voice-killing-spree', 'voice-rampage', 'voice-unstoppable', 'voice-shutdown',
 ] as const
 export type SoundCue = typeof soundCues[number]
 export const musicMoods = ['battle', 'tense'] as const

@@ -73,6 +73,8 @@ export interface Hero extends HeroPoint {
   strike?: Strike
   /** Gear ranks bought at the gate, 0-3 each. */
   gear?: HeroGearRanks
+  /** Hero kills since this hero last died. */
+  streak?: number
 }
 export type Composition = Partial<Record<UnitKind, number>>
 export type Purchase =
@@ -197,6 +199,9 @@ export interface GameEvent {
   z?: number
   visibleIds?: Pair<number>
   text: string
+  /** heroDown: the killer's streak after this kill, and any shutdown gold paid. */
+  streak?: number
+  shutdown?: number
 }
 export interface PendingAbility {
   side: Side

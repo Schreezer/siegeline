@@ -14,6 +14,7 @@ export type AnnouncementVoice =
   | 'first-blood' | 'enemy-slain' | 'ally-slain' | 'turret-destroyed' | 'turret-lost'
   | 'armies-march' | 'late-game' | 'overtime' | 'sudden-death' | 'keep-siege' | 'enemy-keep' | 'ultimate'
   | 'warden-awakens' | 'warden-ally' | 'warden-enemy'
+  | 'killing-spree' | 'rampage' | 'unstoppable' | 'shutdown'
 
 export interface Announcement {
   /** Unique per match, so one call-out never shows twice. */
@@ -70,6 +71,17 @@ function fromEvent(event: GameEvent, view: Pick<MatchView, 'side' | 'heroes'>, m
           key, title: 'First blood', tone: ours ? 'enemy' : 'epic', icon: 'blood', voice: 'first-blood', priority: 8,
           subtitle: ours ? `Your ${label} fell` : `Enemy ${label} slain${bounty ? ` · +${bounty} gold` : ''}`,
         }
+      }
+      if (event.shutdown) {
+        return ours
+          ? { key, title: 'Shut down', subtitle: `Your ${label}'s streak is over`, tone: 'enemy', icon: 'skull', voice: 'shutdown', priority: 8 }
+          : { key, title: 'Shut down!', subtitle: `Enemy ${label} · +${bounty} gold`, tone: 'epic', icon: 'skull', voice: 'shutdown', priority: 8 }
+      }
+      if (event.streak && event.streak >= 3) {
+        const call = event.streak >= 7 ? ['Unstoppable', 'unstoppable'] as const : event.streak >= 5 ? ['Rampage', 'rampage'] as const : ['Killing spree', 'killing-spree'] as const
+        return ours
+          ? { key, title: `Enemy ${call[0].toLowerCase()}`, subtitle: `Their hero has ${event.streak} kills · end it for bonus gold`, tone: 'enemy', icon: 'skull', voice: call[1], priority: 8 }
+          : { key, title: call[0], subtitle: `${event.streak} kills without dying${bounty ? ` · +${bounty} gold` : ''}`, tone: 'epic', icon: 'skull', voice: call[1], priority: 8 }
       }
       return ours
         ? { key, title: 'Your hero has fallen', subtitle: label, tone: 'enemy', icon: 'skull', voice: 'ally-slain', priority: 7 }

@@ -20,7 +20,7 @@ import {
   unitCost,
   unitStructureDamage,
 } from './catalog.js'
-import { awardUnitDeathXp, clearHeroStatuses, grantHeroXp, heroBountyGold, heroKillXp, heroRespawnTicks, isHeroTaunting } from './heroes.js'
+import { awardUnitDeathXp, clearHeroStatuses, grantHeroXp, heroBountyGold, heroKillXp, heroRespawnTicks, heroShutdownGold, isHeroTaunting } from './heroes.js'
 import { finishGame } from './outcome.js'
 import type { GameState, Hero, Keep, Side, Turret, Unit } from './types.js'
 import { WARDEN_BLESSING_DAMAGE, blessed, damageWarden, wardenAlive } from './warden.js'
@@ -532,7 +532,7 @@ function creditHeroKill(
   damageBySide: Map<Side, number> | undefined,
   pendingKillXp: Array<{ side: Side; amount: number }>,
 ) {
-  if (!damageBySide) return 0
+  if (!damageBySide) return { bounty: 0, shutdown: 0, streak: 0 }
   let credit: Side | null = null
   let best = 0
   for (const side of SIDES) {
@@ -542,13 +542,17 @@ function creditHeroKill(
       credit = side
     }
   }
-  if (credit === null || credit === hero.side) return 0
+  if (credit === null || credit === hero.side) return { bounty: 0, shutdown: 0, streak: 0 }
   const player = state.players[credit]
-  const bounty = heroBountyGold(victimLevel)
+  const shutdown = heroShutdownGold(hero.streak)
+  const bounty = heroBountyGold(victimLevel) + shutdown
   player.stats.kills += 1
   player.gold = quantize(player.gold + bounty)
   pendingKillXp.push({ side: credit, amount: heroKillXp(victimLevel) })
-  return bounty
+  const killer = state.heroes?.[credit]
+  const streak = killer ? (killer.streak ?? 0) + 1 : 0
+  if (killer) killer.streak = streak
+  return { bounty, shutdown, streak }
 }
 
 function resolveDamage(
@@ -641,7 +645,8 @@ function resolveDamage(
     if (!heroWasAlive.get(hero) || hero.hp > EPSILON) continue
     const victimLevel = heroLevels.get(hero) ?? hero.level
     hero.hp = 0
-    const bounty = creditHeroKill(state, hero, victimLevel, damageByHero.get(hero), pendingKillXp)
+    const { bounty, shutdown, streak } = creditHeroKill(state, hero, victimLevel, damageByHero.get(hero), pendingKillXp)
+    delete hero.streak
     hero.respawnAt = state.tick + heroRespawnTicks(victimLevel)
     hero.destination = { x: hero.x, z: hero.z }
     delete hero.pendingCast
@@ -652,6 +657,9 @@ function resolveDamage(
     clearHeroStatuses(hero)
     delete hero.strike
     emit(state, 'heroDown', bounty > 0 ? `${heroTitle(hero)} slain (+${bounty}g)` : `${heroTitle(hero)} falls`, hero.side, hero.x, hero.z)
+    const downed = state.events[state.events.length - 1]
+    if (streak) downed.streak = streak
+    if (shutdown) downed.shutdown = shutdown
   }
   for (const reward of pendingKillXp) {
     const killerHero = state.heroes?.[reward.side]

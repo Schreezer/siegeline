@@ -1,5 +1,5 @@
 import { DOCTRINE, TURRET_NAMES, otherSide } from '../game/catalog.js'
-import { HERO, HERO_GEAR, HERO_GEAR_SPEC, gearRank } from '../game/heroes.js'
+import { HERO, HERO_GEAR, HERO_GEAR_SPEC, gearRank, heroBountyGold, heroShutdownGold } from '../game/heroes.js'
 import type { HeroView, MatchView } from '../game/protocol.js'
 import { gearIcon } from './skill-icons.js'
 import type { MatchRecord } from './match-stats.js'
@@ -38,6 +38,8 @@ export function scoreboardHtml(view: MatchView, record: MatchRecord, rivalLabel:
   ]
   if (view.heroes) {
     rows.push(['Hero', ownHero ? `${HERO[ownHero.kind].name} · Lv ${ownHero.level}` : '—', rivalHero ? `${HERO[rivalHero.kind].name} · Lv ${rivalHero.level}` : unknown])
+    const bounty = (hero: HeroView) => `${heroBountyGold(hero.level) + heroShutdownGold(hero.streak)}g${hero.streak && hero.streak >= 2 ? ` · streak ${hero.streak}` : ''}`
+    rows.push(['Bounty', ownHero ? bounty(ownHero) : '—', rivalHero ? bounty(rivalHero) : unknown])
     rows.push(['Gear', ownHero ? gearStrip(ownHero) : '—', rivalHero ? gearStrip(rivalHero) : unknown])
     rows.push(['Heroes slain', String(record.heroKills[you]), String(record.heroKills[rival])])
     if (view.warden) rows.push(['Wardens claimed', String(view.warden.claims[you]), String(view.warden.claims[rival])])

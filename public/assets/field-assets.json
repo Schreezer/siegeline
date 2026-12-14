@@ -92,7 +92,11 @@
     "voice-defeat": "assets/audio/announcer/defeat.ogg",
     "voice-warden-awakens": "assets/audio/announcer/warden-awakens.ogg",
     "voice-warden-ally": "assets/audio/announcer/warden-ally.ogg",
-    "voice-warden-enemy": "assets/audio/announcer/warden-enemy.ogg"
+    "voice-warden-enemy": "assets/audio/announcer/warden-enemy.ogg",
+    "voice-killing-spree": "assets/audio/announcer/killing-spree.ogg",
+    "voice-rampage": "assets/audio/announcer/rampage.ogg",
+    "voice-unstoppable": "assets/audio/announcer/unstoppable.ogg",
+    "voice-shutdown": "assets/audio/announcer/shutdown.ogg"
   },
   "music": {
     "battle": "assets/audio/music/battle.ogg",

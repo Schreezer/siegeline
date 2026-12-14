@@ -193,7 +193,7 @@ export function endMessage(event: Pick<GameEvent, 'side' | 'text'>, side: Side):
 }
 
 export function formatFeedEvent(
-  event: Pick<GameEvent, 'kind' | 'side' | 'text'>,
+  event: Pick<GameEvent, 'kind' | 'side' | 'text'> & Partial<Pick<GameEvent, 'shutdown'>>,
   view: Pick<MatchView, 'side' | 'heroes'>,
 ): { text: string; tone: 'normal' | 'critical' | 'positive' } {
   if (event.kind === 'heroDown' && event.side !== undefined) {
@@ -205,8 +205,8 @@ export function formatFeedEvent(
         ? `${matched[0].toUpperCase()}${matched.slice(1).toLowerCase()}`
         : 'Hero'
     const bounty = /\(\+\d+g\)/.exec(event.text)?.[0]
-    if (event.side === view.side) return { text: `Your ${victim} fell`, tone: 'critical' }
-    return { text: `Enemy ${victim} slain${bounty ? ` ${bounty}` : ''}`, tone: 'positive' }
+    if (event.side === view.side) return { text: `Your ${victim} fell${event.shutdown ? ' · streak ended' : ''}`, tone: 'critical' }
+    return { text: `Enemy ${victim} slain${bounty ? ` ${bounty}` : ''}${event.shutdown ? ' · shut down' : ''}`, tone: 'positive' }
   }
   if (event.kind === 'warden') {
     if (event.side === undefined) return { text: event.text, tone: 'normal' }

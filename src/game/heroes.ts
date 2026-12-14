@@ -306,6 +306,11 @@ export function heroBountyGold(victimLevel: number) {
   return 30 + 8 * victimLevel
 }
 
+/** Extra gold for ending a streak: nothing for one kill, then 40 more per kill, up to 160. */
+export function heroShutdownGold(streak: number | undefined) {
+  return Math.min(160, Math.max(0, (streak ?? 0) - 1) * 40)
+}
+
 export function heroKillXp(victimLevel: number) {
   return 80 + 25 * victimLevel
 }
