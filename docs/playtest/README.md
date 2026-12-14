@@ -185,7 +185,7 @@ Branch `overnight/league-polish` reworks how a match looks and reads, with Leagu
 - **Army console:** icons for unit cards and command abilities. A full wave now reads "No free slot" instead of "Wave full".
 - **Readability:** the Kenney unit palette is repainted per team at runtime (`figures.ts`). Before, both armies wore copper cloth that read as Ember. The feed drops hero casts and gains icons. Bounty gold rises by the treasury, right-clicks leave a move or attack ring, and the cursor becomes a sword over an attackable enemy.
 - **Announcer** (`announcements.ts`, `announcer.ts`): banners and AI-generated voice lines for first blood, kills, turrets, phases, Keep thresholds, the ultimate unlock, and victory or defeat.
-- **Around the match:** a versus card at the start, lobby hero cards, a hold-Tab scoreboard, hover cards for skills, units and abilities, a Settings dialog with volume buses, and a post-match report with a Keep-health chart.
+- **Around the match:** a live bot-vs-bot battle behind the title screen, a versus card at the start, lobby hero cards, a match history with the record against each AI level, a hold-Tab scoreboard, hover cards for skills, units and abilities, a Settings dialog with volume buses, a General that folds away until Enter opens it, and a post-match report with a Keep-health chart and a review mode.
 
 ### Beginner bots
 
@@ -201,3 +201,11 @@ Branch `overnight/league-polish` reworks how a match looks and reads, with Leagu
 The hint-following player had been losing because Recruit reached Keep II at 2:00, took a doctrine and stacked Weapons and Armor, and no hint ever pointed at Weapons or Armor. Bots now take optional pacing settings: a gap between purchases, Keep and forge caps, and switches for doctrine and turret refits. Recruit buys once every 90 s, stops at Keep II and forge 1, never refits turrets or takes a doctrine, and drafts 65% of its slots. Scout buys once every 75 s, stops at Keep II and forge 2, and drafts 70%. The gold hint now also suggests Weapons or Armor.
 
 The army ladder still rises: on seeds 1–8 the harder side won 87.5% of 160 games, Scout beat Recruit 81%, and Captain beat Scout 100%. Marshal against Captain stays at 50%, as it was before this pass. New players start on Recruit, and the lobby remembers the level they choose.
+
+### Newcomer playtest of the polish pass
+
+An agent tester played the new build as a first-time player: the guide, Training lesson 1, an army-only match against Recruit (won by following the hints, and the Keep was never damaged), a Ranger match, Settings, the scoreboard, the report and history, a landscape phone, and 1180 and 1024 px windows. There were no page errors. Its favourites were the announcer and death overlay, the hover cards, and the paced first lesson.
+
+Fixed from its report: unit cards that ran off the console (now a compact 4×2 grid), a review mode that left live-looking controls and a stale banner, the guide opening over the versus card, hover cards covering guide steps, the announcer showing through the scoreboard, the unexplained "Hidden" rival Keep (now "Not in sight", with a fog hint on hover), Suggested wave drafting a wave the treasury could not pay for after a purchase, no hint for gold piling up once everything was bought, map name tags behind the title, and the narrow-window console clipping Repair and Recall.
+
+Still open: a first win against Recruit takes about 15 minutes because Keep armor fades until 15:00, a few battlefield name tags show through the HUD's edges, and with heroes on a phone's open Army drawer leaves only a strip of battlefield.
