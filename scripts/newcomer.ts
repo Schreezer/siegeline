@@ -1,17 +1,19 @@
 // How beginner-style players fare against the easy bots. "idle" never touches the console; "hinted"
 // follows the in-game nudges a few seconds late: Suggested wave, Keep upgrades when gold piles up,
 // and a mine when it is cheap relative to the treasury.
-// Usage: npx tsx scripts/newcomer.ts [--seeds=24] [--levels=recruit,scout]
+// Usage: npx tsx scripts/newcomer.ts [--seeds=24] [--levels=recruit,scout] [--heroes]
 import { createBot } from '../src/game/bot.js'
 import { MAX_TICKS, TICK_RATE, compositionCost, compositionSlots, incomeAfterUpkeep, upgradeCost, waveSlots } from '../src/game/catalog.js'
 import { isDifficulty, type Difficulty } from '../src/game/difficulty.js'
 import { applyCommand, createGame, stepGame } from '../src/game/sim.js'
-import type { GameState, Side } from '../src/game/types.js'
+import { HERO_KINDS, type GameState, type Side } from '../src/game/types.js'
 import { suggestWave } from '../src/client/suggested-wave.js'
 
 const arg = (name: string) => process.argv.find(value => value.startsWith(`--${name}=`))?.split('=')[1]
 const seeds = Number(arg('seeds') ?? 24)
 const levels = (arg('levels') ?? 'recruit,scout').split(',').filter(isDifficulty) as Difficulty[]
+// With --heroes both sides get a hero; the scripted beginner's hero stays at the gate (a pessimistic case).
+const heroes = process.argv.includes('--heroes')
 
 type Player = (state: GameState, side: Side) => void
 const idle: Player = () => {}
@@ -43,7 +45,7 @@ function hinted(): Player {
 }
 
 function play(level: Difficulty, seed: number, make: () => Player, side: Side) {
-  const state = createGame()
+  const state = createGame(heroes ? { heroes: true, heroClasses: [HERO_KINDS[seed % 4], HERO_KINDS[(seed >> 2) % 4]] } : {})
   const human = make()
   const bot = createBot(level, Math.imul(seed, 2654435761))
   while (state.winner === null && state.tick < MAX_TICKS + 20) {
