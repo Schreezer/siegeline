@@ -299,8 +299,22 @@
       background: var(--hud-glass-strong);
       box-shadow: 0 8px 30px #000b;
     }
-    & .hero-skills button { min-height: 62px; font-size: 11px; border-radius: 9px; }
-    & .hero-recall { border-radius: 8px; }
+    & .hero-vitals { grid-template-columns: 1fr auto auto; }
+    & .hero-crest { width: 40px; height: 40px; border-width: 2px; box-shadow: 0 0 12px color-mix(in srgb, var(--hero-glow) 35%, transparent); }
+    & .hero-identity { position: relative; gap: 9px; }
+    & .hero-level { position: absolute; left: 22px; top: 25px; padding: 1px 4px; font-size: 9px; background: #1b1610; box-shadow: 0 1px 4px #000; }
+    & .hero-vitals strong { font-size: 14px; }
+    & .hero-health { height: 9px; border-radius: 5px; overflow: hidden; background: #ffffff14; box-shadow: inset 0 1px 2px #0009; }
+    & .hero-health i { background: linear-gradient(180deg, #b6f0d2, #5fb991); }
+    & .hero-xp { height: 4px; border-radius: 2px; }
+    & .hero-skills { grid-template-columns: repeat(4, 66px); justify-content: space-between; gap: 6px; margin-top: 8px; }
+    & .hero-skills button { height: 66px; min-height: 0; padding: 0; font-size: 9px; border-radius: 10px; border-width: 2px; }
+    & .hero-skills button span { opacity: 0; transition: opacity .12s; }
+    & .hero-skills button:hover span, & .hero-skills button.locked span { opacity: 1; }
+    & .hero-skills button kbd { font-size: 10px; }
+    & .hero-recall { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px 3px 3px; border-radius: 8px; }
+    & .recall-art { display: block; width: 20px; height: 20px; border-radius: 5px; overflow: hidden; }
+    & .hero-statuses { position: absolute; left: 0; bottom: calc(100% + 6px); margin: 0; }
 
     /* Console: the formation commands sit on top of the Army / Keep / Defenses sheet. */
     & #orders {

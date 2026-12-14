@@ -748,3 +748,19 @@ p, h1, h2 { margin: 0; }
   .hero-skills button { min-height: 40px; padding-top: 4px; padding-bottom: 4px; }
   .field:has(.hero-hud:not([hidden])) .target-hint { top: 52px; bottom: auto; z-index: 5; }
 }
+
+/* Painted skill icons (skill-icons.ts): the art fills the button, the key and timer sit on top. */
+.hero-skills button .skill-art { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.skill-art svg, .hero-crest svg, .recall-art svg { display: block; width: 100%; height: 100%; }
+.hero-skills button { background: #14110f; isolation: isolate; }
+.hero-skills button span { position: absolute; inset: auto 0 0; z-index: 2; padding: 10px 2px 3px; background: linear-gradient(0deg, #0b0908e0, transparent); color: #fff2dc; text-shadow: 0 1px 2px #000; }
+.hero-skills button kbd { position: absolute; z-index: 2; top: 3px; left: 3px; margin: 0; padding: 1px 4px; border-radius: 3px; background: #0b0908c4; color: #ffd695; font-size: 9px; }
+.hero-skills button.cooling .skill-art, .hero-skills button.locked .skill-art { filter: grayscale(.75) brightness(.55); }
+.hero-skills button.cooling small { inset: 0; display: grid; place-items: center; padding-bottom: 8px; font: 700 18px/1 var(--mono); color: #fff; text-shadow: 0 1px 4px #000, 0 0 10px #000; }
+.hero-skills button.locked small { inset: 3px 3px auto auto; font-size: 8px; }
+.hero-skills button.ready { border-color: color-mix(in srgb, var(--hero-glow, #ffd695) 70%, transparent); box-shadow: inset 0 0 10px color-mix(in srgb, var(--hero-glow, #ffd695) 35%, transparent); }
+.hero-skills button.ready:hover { box-shadow: inset 0 0 16px color-mix(in srgb, var(--hero-glow, #ffd695) 60%, transparent), 0 0 10px color-mix(in srgb, var(--hero-glow, #ffd695) 40%, transparent); }
+.hero-skills button[aria-pressed="true"] { outline: 2px solid #ffe4ad; outline-offset: -2px; }
+.hero-skills button.cooling::before { z-index: 1; }
+.hero-crest { display: inline-block; flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%; overflow: hidden; border: 1px solid color-mix(in srgb, var(--hero-glow, #ffd695) 60%, transparent); }
+.recall-art { display: none; }
