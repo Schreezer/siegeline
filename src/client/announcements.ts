@@ -78,7 +78,7 @@ function fromEvent(event: GameEvent, view: Pick<MatchView, 'side' | 'heroes'>, m
           : { key, title: 'Shut down!', subtitle: `Enemy ${label} · +${bounty} gold`, tone: 'epic', icon: 'skull', voice: 'shutdown', priority: 8 }
       }
       if (event.streak && event.streak >= 3) {
-        const call = event.streak >= 7 ? ['Unstoppable', 'unstoppable'] as const : event.streak >= 5 ? ['Rampage', 'rampage'] as const : ['Killing spree', 'killing-spree'] as const
+        const call = event.streak >= 5 ? ['Unstoppable', 'unstoppable'] as const : event.streak >= 4 ? ['Rampage', 'rampage'] as const : ['Killing spree', 'killing-spree'] as const
         return ours
           ? { key, title: `Enemy ${call[0].toLowerCase()}`, subtitle: `Their hero has ${event.streak} kills · end it for bonus gold`, tone: 'enemy', icon: 'skull', voice: call[1], priority: 8 }
           : { key, title: call[0], subtitle: `${event.streak} kills without dying${bounty ? ` · +${bounty} gold` : ''}`, tone: 'epic', icon: 'skull', voice: call[1], priority: 8 }
@@ -89,7 +89,7 @@ function fromEvent(event: GameEvent, view: Pick<MatchView, 'side' | 'heroes'>, m
     }
     case 'heroLevel':
       if (!ours || event.text !== `Level ${HERO_ULT_UNLOCK_LEVEL}`) return null
-      return { key, title: 'Ultimate unlocked', subtitle: 'Press R', tone: 'epic', icon: 'star', voice: 'ultimate', priority: 4 }
+      return { key, title: 'Ultimate unlocked', subtitle: 'R is ready', tone: 'epic', icon: 'star', voice: 'ultimate', priority: 4 }
     case 'wave':
       if (!ours || !/^Wave 1 /.test(event.text)) return null
       return { key, title: 'The armies march', subtitle: 'First wave deployed', tone: 'neutral', icon: 'horn', voice: 'armies-march', priority: 2 }

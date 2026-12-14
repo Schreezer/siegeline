@@ -264,7 +264,7 @@ export const FLASH_COOLDOWN_TICKS = 90 * TICK_RATE
 
 export const SKILL_MAX_RANK = 4
 /** An unspent skill point is spent for you after this long. */
-export const SKILL_POINT_AUTO_TICKS = 12 * TICK_RATE
+export const SKILL_POINT_AUTO_TICKS = 20 * TICK_RATE
 // Ranks replace the old per-level skill scaling: a fully ranked skill matches what level 10 gave.
 const RANK_POWER = .06
 const RANK_COOLDOWN = .03

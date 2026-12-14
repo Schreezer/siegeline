@@ -482,7 +482,7 @@
   & .hero-skills button:nth-child(2) { grid-column: 2; }
   & .hero-skills button:nth-child(3) { grid-column: 3; }
   & .hero-skills button:nth-child(4) { grid-column: 4; }
-  & .hero-skills .rank-up { grid-row: 5; min-height: 0; height: 18px; padding: 0; border-radius: 6px; font-size: 13px; translate: 0 -55%; }
+  & .hero-skills .rank-up { grid-row: 5; min-height: 0; height: 18px; padding: 0; border-radius: 6px; font-size: 13px; translate: 0 2px; animation: none; }
   & .skill-pips b { width: 5px; }
   /* Flash and Recall share the fifth column, one above the other. */
   & .hero-flash { grid-column: 5; grid-row: 5; align-self: start; justify-content: center; height: 21px; min-height: 0; padding: 0 4px; }
@@ -638,7 +638,8 @@
   & .slc-ai { position: relative; }
 
   /* Result screen. */
-  & .result { padding: 6px 12px; }
+  & .result { padding: 6px 12px; max-height: 100dvh; overflow-y: auto; }
+  & .result-rank { margin: 6px 0 2px; padding: 5px 10px; }
   & .result h2 { margin-top: 0; font-size: clamp(34px, 12dvh, 56px); }
   & .result .eyebrow { font-size: 8px; }
   & .result p { margin: 3px 0 8px; font-size: 12px; }

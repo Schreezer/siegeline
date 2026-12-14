@@ -54,7 +54,7 @@ test('the announcer calls sprees and shutdowns from either side', () => {
     ...base, side: 0, keeps: base.keeps as never,
     events: [
       { id: 1, tick: 100, kind: 'heroDown', side: 1, text: 'Vanguard hero slain (+62g)', streak: 3 },
-      { id: 2, tick: 100, kind: 'heroDown', side: 0, text: 'Ranger hero slain (+142g)', streak: 5 },
+      { id: 2, tick: 100, kind: 'heroDown', side: 0, text: 'Ranger hero slain (+142g)', streak: 4 },
       { id: 3, tick: 100, kind: 'heroDown', side: 1, text: 'Vanguard hero slain (+142g)', shutdown: 80, streak: 1 },
     ],
   }, memory)

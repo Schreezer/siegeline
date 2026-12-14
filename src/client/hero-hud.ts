@@ -1,5 +1,5 @@
 import { TICK_RATE } from '../game/catalog.js'
-import { HERO, HERO_GEAR, HERO_GEAR_MAX_RANK, HERO_GEAR_SPEC, HERO_MAX_LEVEL, HERO_RECALL_TICKS, HERO_ULT_UNLOCK_LEVEL, SKILL_MAX_RANK, gearRank, heroGearCost, heroSkillUnlocked, heroXpProgress, skillCooldown, skillRank } from '../game/heroes.js'
+import { HERO, HERO_GEAR, HERO_GEAR_MAX_RANK, HERO_GEAR_SPEC, HERO_MAX_LEVEL, HERO_RECALL_TICKS, HERO_ULT_UNLOCK_LEVEL, SKILL_MAX_RANK, SKILL_POINT_AUTO_TICKS, gearRank, heroGearCost, heroSkillUnlocked, heroXpProgress, skillCooldown, skillRank } from '../game/heroes.js'
 import type { HeroView } from '../game/protocol.js'
 import type { HeroGear, HeroSkill } from '../game/types.js'
 import { activeHeroStatuses, cooldownFraction } from './hero-readability.js'
@@ -18,7 +18,7 @@ export function gearSummary(gear: HeroGear, rank: number) {
 export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => void, recall: () => void, buyGear: (gear: HeroGear) => void = () => {}, rankUp: (skill: 0 | 1 | 2) => void = () => {}, flash: () => void = () => {}) {
   root.innerHTML = `<div class="hero-vitals"><div class="hero-identity"><i class="hero-crest" aria-hidden="true"></i><b class="hero-level"></b><strong></strong></div><span></span><button type="button" class="hero-recall" title="Channel for 4s to return to your gate (B)" aria-label="Recall to gate (B)"><i class="recall-art" aria-hidden="true">${recallIcon()}</i><kbd>B</kbd> <span>Recall</span></button><button type="button" class="hero-flash" aria-label="Flash (D)"><i class="recall-art" aria-hidden="true">${flashIcon()}</i><kbd>D</kbd> <span>Flash</span></button><div class="hero-health"><i></i></div><div class="hero-xp"><i></i></div><div class="hero-recall-bar" hidden><i></i><span></span></div></div>
     <div class="hero-statuses" aria-label="Hero statuses" hidden></div>
-    <div class="hero-skills">${KEYS.map((key, index) => `<button type="button"><i class="skill-art" aria-hidden="true"></i><kbd>${key}</kbd><span></span><small></small><em class="skill-pips" aria-hidden="true">${'<b></b>'.repeat(index === 3 ? 3 : SKILL_MAX_RANK)}</em></button>`).join('')}${KEYS.slice(0, 3).map((key, index) => `<button type="button" class="rank-up" data-rank="${index}" aria-label="Rank up skill ${key} (Shift+${key})" hidden>+</button>`).join('')}</div>
+    <div class="hero-skills">${KEYS.map((key, index) => `<button type="button"><i class="skill-art" aria-hidden="true"></i><kbd>${key}</kbd><span></span><small></small><em class="skill-pips" aria-hidden="true">${'<b></b>'.repeat(index === 3 ? 3 : SKILL_MAX_RANK)}</em></button>`).join('')}${KEYS.slice(0, 3).map((key, index) => `<button type="button" class="rank-up" data-rank="${index}" aria-label="Rank up skill ${key} (Shift+${key})" hidden>+</button>`).join('')}<em class="rank-auto" hidden></em></div>
     <div class="hero-gear" aria-label="Gear, bought at your gate">${HERO_GEAR.map(gear => `<button type="button" data-gear="${gear}" data-tip=""><i class="gear-art" aria-hidden="true">${gearIcon(gear)}</i><span class="gear-pips">${'<b></b>'.repeat(HERO_GEAR_MAX_RANK)}</span><small></small></button>`).join('')}</div>`
   const levelBadge = root.querySelector<HTMLElement>('.hero-level')!
   const name = root.querySelector<HTMLElement>('.hero-vitals strong')!
@@ -52,6 +52,7 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
   rankButtons.forEach((button, index) => button.addEventListener('click', () => rankUp(index as 0 | 1 | 2)))
   const pips = buttons.map(button => Array.from(button.querySelectorAll<HTMLElement>('.skill-pips b')))
   let lastRankKey = ''
+  const rankAuto = root.querySelector<HTMLElement>('.rank-auto')!
   const gearRow = root.querySelector<HTMLElement>('.hero-gear')!
   const gearButtons = HERO_GEAR.map(gear => gearRow.querySelector<HTMLButtonElement>(`[data-gear="${gear}"]`)!)
   gearButtons.forEach((button, index) => button.addEventListener('click', () => {
@@ -165,10 +166,14 @@ export function createHeroHud(root: HTMLElement, select: (skill: HeroSkill) => v
         buttons[skill].setAttribute('aria-pressed', String(armed === skill))
       }
       const points = ended ? 0 : hero.points ?? 0
-      const rankKey = `${points}|${SKILLS.map(skill => skillRank(hero, skill)).join('')}`
+      const autoIn = points > 0 ? Math.max(0, Math.ceil(((hero.pointSince ?? tick) + SKILL_POINT_AUTO_TICKS - tick) / TICK_RATE)) : 0
+      const rankKey = `${points}|${autoIn}|${SKILLS.map(skill => skillRank(hero, skill)).join('')}`
       if (rankKey !== lastRankKey) {
         lastRankKey = rankKey
         root.classList.toggle('has-points', points > 0)
+        rankAuto.hidden = points <= 0
+        rankAuto.textContent = `${points > 1 ? `${points} points` : 'Skill point'} · auto in ${autoIn}s`
+        rankAuto.classList.toggle('soon', autoIn <= 5)
         SKILLS.forEach(skill => pips[skill].forEach((pip, at) => pip.classList.toggle('on', at < skillRank(hero, skill))))
         rankButtons.forEach((button, index) => {
           const rank = skillRank(hero, index as 0 | 1 | 2)

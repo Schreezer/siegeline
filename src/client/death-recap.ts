@@ -11,7 +11,7 @@ export function recapRows(recap: readonly HurtEntry[] | undefined, rivalKind: He
   for (const entry of recap ?? []) {
     const [type, detail] = entry.source.split(':')
     let row: RecapRow | null = null
-    if (type === 'basic') row = { label: rivalKind ? `${HERO[rivalKind].name} · attacks` : 'Hero attacks', amount: entry.amount, group: 'hero' }
+    if (type === 'basic') row = { label: 'Basic attacks', amount: entry.amount, group: 'hero' }
     else if (type === 'skill') {
       const skill = rivalKind ? HERO[rivalKind].skills[Number(detail) as 0 | 1 | 2 | 3] : undefined
       row = { label: skill ? skill.name : 'Hero skill', amount: entry.amount, group: 'hero' }

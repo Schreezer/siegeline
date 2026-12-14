@@ -218,7 +218,7 @@ Still open: a first win against Recruit takes about 15 minutes because Keep armo
 | [Death recap](league-recap.jpg) | [Skill ranks and gear slots](league-ranks.jpg) |
 
 - **Gear** (`HERO_GEAR_SPEC` in `heroes.ts`): Warblade, Bulwark Plate, Striders and Runed Sigil, three ranks each, bought near your gate or while your hero is down, with the same gold as the army. Bots buy by difficulty: Recruit never, Scout to rank I, Captain to rank II.
-- **Skill ranks:** a point per level, spent with Shift+Q/W/E or the + badge. Q, W and E go from rank 1 to 4, and the ultimate ranks itself at levels 4, 7 and 10. Ranks replace the old per-level skill scaling, and a point left for 12 s is spent on the hero's main skill.
+- **Skill ranks:** a point per level, spent with Shift+Q/W/E or the + badge. Q, W and E go from rank 1 to 4, and the ultimate ranks itself at levels 4, 7 and 10. Ranks replace the old per-level skill scaling, and a point left for 20 s (with a countdown) is spent on the hero's main skill.
 - **The Warden** (`warden.ts`, `warden-model.ts`): a neutral crystal guardian behind midfield. It wakes at 3:00, fights only heroes that strike it, and resets if they leave. The side that finishes it gets 60 gold, hero XP and +20% army damage for 90 s. It respawns 2:30 later. Players always see its timer and see its health while it is in sight. Captain and harder heroes contest it.
 - **Streaks and shutdowns:** hero kills without dying build a streak, and ending a streak of two or more pays 40 gold per kill past the first, up to 160. The announcer calls sprees, rampages and shutdowns (seven new AI voice lines in total with the Warden calls).
 - **Flash:** every hero's blink on D, 4.5 toward the cursor, with a 90 s cooldown. Bots flash away when nearly dead.

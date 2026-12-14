@@ -289,6 +289,7 @@
     }
 
     /* Hero: portrait, health and skills in the bottom-left corner. */
+    & .hero-hud .rank-auto { bottom: calc(100% + 94px); right: -2px; font-size: 10px; padding: 3px 8px; }
     & .hero-hud {
       position: fixed;
       z-index: 12;
@@ -508,4 +509,9 @@
     & .lobby h1 { font-size: clamp(96px, 11vw, 170px); }
     & .lobby-footer { position: fixed; z-index: 5; left: 0; right: 0; bottom: 18px; padding: 0; }
   }
+}
+
+/* Call-outs sit just under the top strip, clear of the hero the camera follows. */
+@media (min-width: 1100px) and (min-height: 640px) {
+  :root:not([data-phone]) #app.in-match .announcer { top: 112px; }
 }

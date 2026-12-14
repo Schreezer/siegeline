@@ -72,7 +72,7 @@
 @media (prefers-reduced-motion: reduce) {
   .announce, .announce.leaving, .announce::after { animation-duration: .01s; }
 }
-:root[data-phone="landscape"] .announcer { top: 24%; }
+:root[data-phone="landscape"] .announcer { top: 88px; }
 :root[data-phone="landscape"] .announce { padding: 6px 24px 6px 8px; gap: 8px; }
 :root[data-phone="landscape"] .announce-icon { width: 32px; height: 32px; margin-left: 14px; }
 :root[data-phone="landscape"] .announce-icon svg { width: 20px; height: 20px; }

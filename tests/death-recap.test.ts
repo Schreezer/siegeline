@@ -28,7 +28,7 @@ test('a death leaves a recap of the last ten seconds, biggest source first, for 
   assert.equal((matchView(state, 0).heroes?.[0] as { hurtLog?: unknown }).hurtLog, undefined)
 
   const rows = recapRows(ranger.deathRecap, 'arcanist')
-  assert.deepEqual(rows.map(row => row.label), ['Starfall', 'Isolde Vey · attacks', 'Arrow turret'].map((label, index) => index === 1 ? rows[1].label : label))
+  assert.deepEqual(rows.map(row => row.label), ['Starfall', 'Basic attacks', 'Arrow turret'])
   assert.match(recapHeadline(rows, 'arcanist'), /^Slain by /)
   assert.match(recapHtml(rows, 'arcanist'), /recap-hero/)
 })

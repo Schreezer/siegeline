@@ -64,6 +64,7 @@ root.innerHTML = `
       <button type="button" class="utility" id="settings" aria-label="Settings"><span class="long-label">Settings</span><span class="short-label">Settings</span></button>
       <button type="button" class="utility" id="sound" aria-pressed="false">Sound off</button>
       <button type="button" class="utility" id="music" aria-pressed="false">Music off</button>
+      <button type="button" class="utility" id="score-button" aria-label="Scoreboard (hold Tab)" aria-pressed="false" hidden><span class="long-label">Scoreboard</span><span class="short-label">Score</span></button>
       <button type="button" class="utility" id="plans" aria-label="Standing orders" hidden><span class="long-label">Standing orders</span><span class="short-label">Orders</span></button>
       <button type="button" class="utility back" id="back" aria-label="Leave match" hidden><span class="long-label">Leave match</span><span class="short-label">Leave</span></button>
     </nav>
@@ -234,7 +235,7 @@ root.innerHTML = `
       <dt>Command the field</dt><dd>Fire Bombard by choosing a point on the lane. Aim Repair at one of your own damaged turrets. Rally and Recall act immediately.</dd>
       <dt>Move the camera</dt><dd>Click and drag in free camera. Alt-drag or middle-drag pans even while following a hero. In army-only mode, the arrow keys pan too. Scroll or pinch to zoom, or tap the minimap to jump.</dd>
       <dt>Play a hero</dt><dd>Right-click or tap open ground to move, or right-click/tap a visible enemy to focus-attack. Hold the arrow keys or drag while following your hero. Press Q, W, E or R, then click or tap to cast (out-of-range casts walk into range first; toggle Quick cast to fire at the cursor). Right-click cancels aim. Press D to Flash a short way toward the cursor (90-second cooldown). Press B or Recall to channel back to your gate for fast healing. Heroes also regenerate slowly out of combat and gain brief haste after respawning or recalling. Press F to toggle follow.</dd>
-      <dt>Rank up skills</dt><dd>Each level gives a skill point: press Shift+Q, Shift+W or Shift+E, or click the + badge above a skill, to raise its rank (more power, a shorter cooldown). The ultimate ranks up by itself at levels 4, 7 and 10. An unspent point is spent for you after 12 seconds.</dd>
+      <dt>Rank up skills</dt><dd>Each level gives a skill point: press Shift+Q, Shift+W or Shift+E, or click the + badge above a skill, to raise its rank (more power, a shorter cooldown). The ultimate ranks up by itself at levels 4, 7 and 10. An unspent point is spent for you after 20 seconds (the HUD counts down).</dd>
       <dt>Buy gear</dt><dd>The four slots under your skills are gear: Warblade, Bulwark Plate, Striders and Runed Sigil, three ranks each. They glow when you are near your gate (or waiting to respawn) and can afford the next rank. Gear spends the same gold as your waves.</dd>
       <dt>Streaks and bounties</dt><dd>Every hero kill without dying builds a streak and raises your bounty. Ending a rival's streak pays extra gold. Hold Tab to see both bounties.</dd>
       <dt>The Warden</dt><dd>From 3:00 a violet crystal guardian stands beside midfield. It ignores heroes until one strikes it, then fires back. Right-click it or hit it with skills; the side that finishes it earns 60 gold, hero XP and the Warden's Blessing: 20% more army damage for 90 seconds. It wakes again 2:30 later, and its timer shows on the field and the minimap.</dd>
@@ -518,7 +519,7 @@ function selectMode(mode: typeof gameStatus.mode) {
   // A match's last toast does not follow the player back to the lobby.
   if (inLobby) { window.clearTimeout(toastTimer); setHidden('toast', true); setHidden('review-bar', true); root.classList.remove('match-over') }
   setHidden('lobby', !inLobby)
-  for (const id of ['back', 'plans', 'dispatch', 'orders', 'zoom', 'field-bottom', 'minimap', 'phone-rail']) setHidden(id, inLobby)
+  for (const id of ['back', 'plans', 'score-button', 'dispatch', 'orders', 'zoom', 'field-bottom', 'minimap', 'phone-rail']) setHidden(id, inLobby)
   setDrawer(null)
   setMenu(false)
   refreshFraming()
@@ -837,13 +838,17 @@ let lastRecapKey = ''
 let lastUltVoice = 0
 /** The rival's hero class, remembered from the last sighting so recaps can name its skills in fog. */
 let rivalHeroKind: HeroKind | undefined
+let lastRivalHero: HeroView | null = null
 /** Timers under the clock: the Warden's Blessing on either side. */
 function updateBuffs(view: MatchView) {
   const crystal = '<svg viewBox="0 0 48 48" fill="currentColor" aria-hidden="true"><path d="M24 3l10 15-10 25-10-25z"/></svg>'
   const left = (until: number | undefined) => until !== undefined && until > view.tick && view.winner === null ? Math.ceil((until - view.tick) / TICK_RATE) : 0
   const own = left(view.own.blessingUntil)
   const rival = left(view.players[view.side === 0 ? 1 : 0].blessingUntil)
+  const warden = view.warden
+  const fighting = warden && warden.visible && warden.respawnAt === 0 && warden.provoked && warden.hp !== undefined && warden.maxHp
   const chips = [
+    fighting ? `<span class="buff buff-warden" title="The Warden's health">${crystal}Warden <i><em style="width:${Math.max(0, warden.hp! / warden.maxHp! * 100).toFixed(1)}%"></em></i>${Math.ceil(warden.hp!)}</span>` : '',
     own ? `<span class="buff buff-ally" title="Warden's Blessing: your army deals 20% more damage">${crystal}Blessing ${mmss(own)}</span>` : '',
     rival ? `<span class="buff buff-enemy" title="The rival army deals 20% more damage">${crystal}Rival blessed ${mmss(rival)}</span>` : '',
   ].join('')
@@ -930,8 +935,8 @@ function render(view: MatchView) {
   }
   heroHud.update(hero, view.tick, heroAim, view.winner !== null, gearShop(view, hero))
   const seenRival = view.heroes?.[otherSide(view.side)]
-  if (seenRival) rivalHeroKind = seenRival.kind
-  if (view.tick < TICK_RATE) rivalHeroKind = seenRival?.kind
+  if (seenRival) { rivalHeroKind = seenRival.kind; lastRivalHero = seenRival }
+  if (view.tick < TICK_RATE) { rivalHeroKind = seenRival?.kind; lastRivalHero = seenRival ?? null }
   // A fallen hero greys the battlefield and counts down to the respawn; a wounded one tints the edges.
   const heroDown = Boolean(hero && hero.hp <= 0 && view.winner === null)
   root.classList.toggle('hero-dead', heroDown)
@@ -1098,18 +1103,23 @@ function showVersus(view: MatchView) {
 let scoreboardOpen = false
 function renderScoreboard(view: MatchView) {
   const rival = gameStatus.mode === 'online' ? 'Rival commander' : `${DIFFICULTY_LABELS[selectedDifficulty()]} AI`
-  element('scoreboard').innerHTML = scoreboardHtml(view, matchRecord, rival)
+  element('scoreboard').innerHTML = scoreboardHtml(view, matchRecord, rival, lastRivalHero)
 }
 function setScoreboard(open: boolean) {
   scoreboardOpen = open && activeView !== null && gameStatus.mode !== 'lobby'
   if (scoreboardOpen && activeView) renderScoreboard(activeView)
   setHidden('scoreboard', !scoreboardOpen)
 }
+let pointerFocused: Element | null = null
+document.addEventListener('pointerdown', event => { pointerFocused = (event.target as Element | null)?.closest('button, a, input, select, [tabindex]') ?? null }, true)
 // Hold Tab for the scoreboard, the way most real-time games show one.
 window.addEventListener('keydown', event => {
   if (event.key !== 'Tab' || event.repeat || gameStatus.mode === 'lobby' || isTextControl(event.target) || document.querySelector('dialog[open]')) return
   // Leave Tab to move focus after the match ends, or while someone is already tabbing through buttons.
-  if (element('app').classList.contains('match-over') || document.activeElement?.matches(':focus-visible')) return
+  // A button that was just clicked keeps focus, but that is not keyboard navigation.
+  const focused = document.activeElement
+  const tabbing = focused instanceof HTMLElement && focused !== document.body && focused !== pointerFocused && focused.matches(':focus-visible')
+  if (element('app').classList.contains('match-over') || tabbing) return
   event.preventDefault()
   setScoreboard(true)
 })
@@ -1652,6 +1662,9 @@ function showInvite(url: string) {
   field.select()
 }
 onClick('plans', () => { if (activeView) planner.open(activeView) })
+// Touch screens have no Tab key: the Scoreboard button (in the phone menu) toggles it, and a tap on it closes it.
+onClick('score-button', () => { setScoreboard(!scoreboardOpen); element('score-button').setAttribute('aria-pressed', String(scoreboardOpen)) })
+element('scoreboard').addEventListener('click', () => { setScoreboard(false); element('score-button').setAttribute('aria-pressed', 'false') })
 onClick('help', () => element<HTMLDialogElement>('guide').showModal())
 function refreshSettings() {
   element<HTMLInputElement>('set-sound').checked = sound.enabled()
